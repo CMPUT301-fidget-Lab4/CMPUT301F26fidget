@@ -4,14 +4,18 @@ import android.content.Context
 import android.location.Address
 import android.location.Geocoder
 import android.os.Build
+import androidx.annotation.RequiresApi
 import com.example.myapplication.features.campsite.AddressGeocoder
 import com.example.myapplication.features.campsite.Coordinates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.Locale
 import kotlin.coroutines.resume
+
+private const val GEOCODING_TIMEOUT_MILLIS = 15_000L
 
 /**
  * Looks up addresses with Android's built-in Geocoder.
@@ -52,15 +56,22 @@ class AndroidAddressGeocoder(
         val geocoder = Geocoder(appContext, locale)
 
         val match: Address? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            findWithListener(geocoder, address)
+            withTimeoutOrNull(GEOCODING_TIMEOUT_MILLIS) {
+                findWithListener(geocoder, address)
+            }
         } else {
             findBlocking(geocoder, address)
         }
 
-        return match?.let { Coordinates(it.latitude, it.longitude) }
+        if (match == null || !match.hasLatitude() || !match.hasLongitude()) {
+            return null
+        }
+
+        return Coordinates(match.latitude, match.longitude)
     }
 
     /** Android 13+: the Geocoder calls back when it's done. */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun findWithListener(geocoder: Geocoder, address: String): Address? =
         suspendCancellableCoroutine { continuation ->
             try {
