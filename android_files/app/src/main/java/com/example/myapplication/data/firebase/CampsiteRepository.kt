@@ -30,16 +30,30 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     /** Reading the revision makes screens that read campsites redraw when it changes. */
     private fun readRelationsRevision(): Int = relationsRevision
 
+    // Copies handed to screens; replaced whenever the revision changes.
+    private var exposedRevision = -1
+    private var exposedCampsites: List<Campsite> = emptyList()
+    private var exposedCampsitesMap: Map<String, Campsite> = emptyMap()
+
+    private fun refreshExposedCopies() {
+        val revision = readRelationsRevision()
+        if (revision != exposedRevision) {
+            exposedCampsites = _campsites.toList()
+            exposedCampsitesMap = _campsitesMap.toMap()
+            exposedRevision = revision
+        }
+    }
+
     val campsites: List<Campsite>
         get() {
-            readRelationsRevision()
-            return _campsites
+            refreshExposedCopies()
+            return exposedCampsites
         }
 
     val campsitesMap: Map<String, Campsite>
         get() {
-            readRelationsRevision()
-            return _campsitesMap
+            refreshExposedCopies()
+            return exposedCampsitesMap
         }
 
     var bookingSchedules by mutableStateOf(BookingScheduleRepository.Catalog())
