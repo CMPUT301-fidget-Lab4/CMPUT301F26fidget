@@ -25,10 +25,10 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
 
 
     /** Changes whenever lotteries or schedules attached to campsites change. */
-    private var relationsRevision by mutableStateOf(0)
+    private var campsitesRevision by mutableStateOf(0)
 
     /** Reading the revision makes screens that read campsites redraw when it changes. */
-    private fun readRelationsRevision(): Int = relationsRevision
+    private fun readRelationsRevision(): Int = campsitesRevision
 
     // Copies handed to screens; replaced whenever the revision changes.
     private var exposedRevision = -1
@@ -67,7 +67,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
             campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
             campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty()
         }
-        relationsRevision++
+        campsitesRevision++
     }
 
     private var scheduleListener: ListenerRegistration? = null
@@ -108,7 +108,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         lotteryRepository.startListening()
         retryBookingSchedules()
         campsiteListener = campsiteRef.addSnapshotListener { snapshot, error ->
-            if(error != null){
+            if (error != null) {
                 return@addSnapshotListener
             }
 
@@ -117,13 +117,13 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
 
             snapshot?.documents?.forEach { document ->
                 val campsite = document.toObject(Campsite::class.java)
-                if (campsite!= null){
+                if (campsite != null) {
                     _campsites.add(campsite)
                     _campsitesMap[document.id] = campsite
-
                 }
-
             }
+
+            campsitesRevision++   // campsites changed: make the exposed copies refresh
             lotteryRepository.refreshReferences()
             populateCollections()
         }
