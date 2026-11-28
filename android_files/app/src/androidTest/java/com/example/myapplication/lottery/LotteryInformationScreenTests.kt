@@ -105,10 +105,15 @@ class LotteryInformationScreenTests {
 
     @Test fun searchRowSeparatesCampsiteOccupancyFromLiveWaitlistCapacity() {
         camp.lotteryCollection = listOf(lottery())
-        compose.setContent { CampsiteListScreen(rememberNavController(), entrant, campsites, false) }
+        // The model is no longer observable; like the repository, the test signals changes
+        val liveCampsites = mutableStateOf(campsites)
+        compose.setContent { CampsiteListScreen(rememberNavController(), entrant, liveCampsites.value, false) }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 5 joined")
         node("campsiteCapacity_Pine").assertExists()
-        compose.runOnIdle { camp.lotteryCollection = listOf(lottery().copy(waitlistCapacity = 1)) }
+        compose.runOnIdle {
+            camp.lotteryCollection = listOf(lottery().copy(waitlistCapacity = 1))
+            liveCampsites.value = campsites.toMap()   // new map, so the screen redraws
+        }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 1 joined (full)")
     }
 
