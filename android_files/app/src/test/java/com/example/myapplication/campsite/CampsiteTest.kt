@@ -8,7 +8,7 @@ import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.GeoPoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -20,12 +20,11 @@ import java.time.LocalDateTime
  * Local JUnit 4 tests for the Campsite model.
  *
  * These test model defaults, stored information, mutable properties,
- * related lotteries/booking schedules, copying with [Campsite.withRelations],
- * equality, and Firestore annotations.
+ * related lotteries/booking schedules, identity, and Firestore annotations.
  * They do not access Firebase or require an Android emulator.
  *
  * Updated in November 2026 for the refactored Campsite: related lotteries and
- * booking schedules are now non-null lists (empty by default) instead of
+ * booking schedules are now plain non-null lists (empty by default) instead of
  * Compose state that could be null. Updated with help from Claude (Anthropic).
  */
 class CampsiteTest {
@@ -138,6 +137,15 @@ class CampsiteTest {
 
         campsite.rating = 4.75
         assertEquals(4.75, campsite.rating, 0.0001)
+    }
+
+    @Test
+    fun ratingTotals_canBeUpdated() {
+        campsite.ratingTotal = 12
+        campsite.ratingCount = 3
+
+        assertEquals(12L, campsite.ratingTotal)
+        assertEquals(3L, campsite.ratingCount)
     }
 
     @Test
@@ -271,68 +279,16 @@ class CampsiteTest {
         assertSame(booking, schedule.getBookings().single())
     }
 
-    // -------------------- withRelations --------------------
+    // -------------------- Identity --------------------
 
     @Test
-    fun withRelations_attachesLotteriesAndSchedules() {
-        val lotteries = listOf(makeLottery())
-        val schedules = listOf(makeSchedule())
-
-        val updated = campsite.withRelations(lotteries, schedules)
-
-        assertSame(lotteries, updated.lotteryCollection)
-        assertSame(schedules, updated.bookingSchedules)
-    }
-
-    @Test
-    fun withRelations_returnsNewObjectAndLeavesOriginalUnchanged() {
-        val updated = campsite.withRelations(listOf(makeLottery()), listOf(makeSchedule()))
-
-        assertNotSame(campsite, updated)
-        assertTrue(campsite.lotteryCollection.isEmpty())
-        assertTrue(campsite.bookingSchedules.isEmpty())
-    }
-
-    @Test
-    fun withRelations_keepsAllStoredDetails() {
-        val original = Campsite(
-            name = "Pine Ridge",
-            occupancy = 6,
-            ownerID = "device-456",
-            rating = 4.5,
-            inLottery = true,
-            ratingTotal = 9,
-            ratingCount = 2
-        )
-
-        val updated = original.withRelations(listOf(makeLottery()), emptyList())
-
-        assertEquals("Pine Ridge", updated.name)
-        assertEquals(6, updated.occupancy)
-        assertEquals("device-456", updated.ownerID)
-        assertEquals(4.5, updated.rating, 0.0001)
-        assertTrue(updated.inLottery)
-        assertEquals(9L, updated.ratingTotal)
-        assertEquals(2L, updated.ratingCount)
-    }
-
-    // -------------------- Equality --------------------
-
-    @Test
-    fun campsitesWithSameDetails_areEqual() {
+    fun campsitesWithSameDetails_areDifferentObjects() {
+        // Each campsite is one shared object updated in place, so it is compared by identity.
         val first = Campsite(name = "Lakeview", occupancy = 4, ownerID = "owner-123")
         val second = Campsite(name = "Lakeview", occupancy = 4, ownerID = "owner-123")
 
-        assertEquals(first, second)
-        assertEquals(first.hashCode(), second.hashCode())
-    }
-
-    @Test
-    fun equality_ignoresAttachedLotteriesAndSchedules() {
-        val withRelations = campsite.withRelations(listOf(makeLottery()), listOf(makeSchedule()))
-
-        // Lotteries and campsites refer to each other, so relations are left out of equals()
-        assertEquals(campsite, withRelations)
+        assertNotEquals(first, second)
+        assertEquals(first, first)
     }
 
     // -------------------- Object Independence --------------------

@@ -24,11 +24,23 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private val _campsitesMap = mutableStateMapOf<String, Campsite>()
 
 
-    val campsites : List<Campsite>
-        get() = _campsites
+    /** Changes whenever lotteries or schedules attached to campsites change. */
+    private var relationsRevision by mutableStateOf(0)
+
+    /** Reading the revision makes screens that read campsites redraw when it changes. */
+    private fun readRelationsRevision(): Int = relationsRevision
+
+    val campsites: List<Campsite>
+        get() {
+            readRelationsRevision()
+            return _campsites
+        }
 
     val campsitesMap: Map<String, Campsite>
-        get() = _campsitesMap
+        get() {
+            readRelationsRevision()
+            return _campsitesMap
+        }
 
     var bookingSchedules by mutableStateOf(BookingScheduleRepository.Catalog())
         private set
@@ -37,16 +49,11 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private val lotteryCollectionListener = lotteryRepository.observeLotteries { populateCollections() }
 
     private fun populateCollections() {
-        val updated = _campsitesMap.mapValues { (id, campsite) ->
-            campsite.withRelations(
-                lotteries = lotteryRepository.allLotteries.values.filter { id in it.campsites },
-                schedules = bookingSchedules.byCampsite?.get(id).orEmpty()
-            )
+        _campsitesMap.forEach { (id, campsite) ->
+            campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
+            campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty()
         }
-        _campsitesMap.putAll(updated)
-        for (i in _campsites.indices) {
-            updated[_campsites[i].name]?.let { _campsites[i] = it }
-        }
+        relationsRevision++
     }
 
     private var scheduleListener: ListenerRegistration? = null

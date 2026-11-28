@@ -10,12 +10,14 @@ import com.google.firebase.firestore.Exclude
  * Stores the campsite's information: location, capacity, owner, rating, and
  * terms and conditions. It is a plain model: it doesn't depend on the UI library,
  * and it doesn't read or write the database itself. CampsiteRepository loads and
- * saves campsites; controllers expose them to the screens.
+ * saves campsites, and notifies the screens when they change.
  *
  * The lotteries and booking schedules a campsite is part of are attached by the
- * repository after loading (see [withRelations]). They are not stored in the
- * campsite's own document, and they are left out of equals()/hashCode() so that
- * campsites and lotteries, which refer to each other, can still be compared.
+ * repository after loading. They are not stored in the campsite's own document.
+ *
+ * This is a regular class rather than a data class on purpose: campsites and lotteries
+ * refer to each other, and each campsite is one shared object that the repository
+ * updates in place, so campsites are compared by identity.
  *
  * Outstanding issues:
  * - The campsite name is used as its document ID, so renaming a campsite breaks its
@@ -40,7 +42,7 @@ import com.google.firebase.firestore.Exclude
  * @param ratingTotal Sum of all ratings' stars, used to update [rating].
  * @param ratingCount Number of ratings, used to update [rating].
  */
-data class Campsite(
+class Campsite(
     val name: String = "",
     val location: CampsiteLocation? = null,
     val description: String = "",
@@ -56,32 +58,15 @@ data class Campsite(
 ) {
     /**
      * Current and past lotteries that include this campsite.
-     * Attached by the repository; not saved in the campsite document.
+     * Set by the repository; not saved in the campsite document.
      */
     @get:Exclude
     var lotteryCollection: List<Lottery> = emptyList()
 
     /**
      * Booking schedules of every lottery that includes this campsite.
-     * Attached by the repository; not saved in the campsite document.
+     * Set by the repository; not saved in the campsite document.
      */
     @get:Exclude
     var bookingSchedules: List<BookingSchedule<*>> = emptyList()
-
-    /**
-     * A new copy of this campsite with its lotteries and booking schedules attached.
-     *
-     * Returns a new object rather than changing this one, so whoever holds the
-     * list of campsites can replace the old object and observers notice the change.
-     *
-     * @param lotteries The lotteries that include this campsite.
-     * @param schedules The booking schedules of those lotteries.
-     */
-    fun withRelations(
-        lotteries: List<Lottery>,
-        schedules: List<BookingSchedule<*>>
-    ): Campsite = copy().also {
-        it.lotteryCollection = lotteries
-        it.bookingSchedules = schedules
-    }
 }
