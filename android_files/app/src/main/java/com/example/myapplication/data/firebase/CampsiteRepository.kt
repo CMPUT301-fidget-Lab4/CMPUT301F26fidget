@@ -37,9 +37,15 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private val lotteryCollectionListener = lotteryRepository.observeLotteries { populateCollections() }
 
     private fun populateCollections() {
-        _campsitesMap.forEach { (id, campsite) ->
-            campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
-            campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty().toMutableList()
+        val updated = _campsitesMap.mapValues { (id, campsite) ->
+            campsite.withRelations(
+                lotteries = lotteryRepository.allLotteries.values.filter { id in it.campsites },
+                schedules = bookingSchedules.byCampsite?.get(id).orEmpty()
+            )
+        }
+        _campsitesMap.putAll(updated)
+        for (i in _campsites.indices) {
+            updated[_campsites[i].name]?.let { _campsites[i] = it }
         }
     }
 

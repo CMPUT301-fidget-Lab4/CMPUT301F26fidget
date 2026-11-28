@@ -23,6 +23,9 @@ import com.example.myapplication.features.profile.User
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.data.geocoding.AndroidAddressGeocoder
+import com.example.myapplication.features.campsite.AddressGeocoder
 
 /**
  * RegisterCampsiteScreen allows a campsite owner to register a new campsite in the app.
@@ -47,7 +50,10 @@ fun RegisterCampsiteScreen(
     navController: NavController,
     userProfile: User?,
     onAddCampsite: (Campsite) -> Unit,
-    findCampsite: (String) -> Campsite?
+    findCampsite: (String) -> Campsite?,
+    geocoder: AddressGeocoder = LocalContext.current.let { context ->
+        remember(context) { AndroidAddressGeocoder(context) }
+    }
 ) {
     val canRegister = userProfile != null &&
             (userProfile.userType == "campsite owner" || userProfile.userType == "admin")
@@ -64,7 +70,7 @@ fun RegisterCampsiteScreen(
             }
         }
     } else {
-        RegisterCampsiteForm(navController, userProfile, onAddCampsite, findCampsite)
+        RegisterCampsiteForm(navController, userProfile, onAddCampsite, findCampsite, geocoder)
     }
 }
 
@@ -73,7 +79,10 @@ private fun RegisterCampsiteForm(
     navController: NavController,
     userProfile: User,
     onAddCampsite: (Campsite) -> Unit,
-    findCampsite: (String) -> Campsite?
+    findCampsite: (String) -> Campsite?,
+    geocoder: AddressGeocoder = LocalContext.current.let { context ->
+        remember(context) { AndroidAddressGeocoder(context) }
+    }
 ) {
     var name by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
     var addressNumber by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
@@ -201,18 +210,16 @@ private fun RegisterCampsiteForm(
                     isSaving = true
 
                     scope.launch {
-                        val newLocation = withContext(Dispatchers.IO) {
-                            CampsiteLocation(newAddress).also { it.lookUpAddress() }
-                        }
+                        val coordinates = geocoder.findCoordinates(newAddress)
 
-                        if (!newLocation.isValid) {
+                        if (coordinates == null) {
                             errorMessage = "Could not find that address. Enter a full street address," +
-                                    "e.g 20922 62 Ave NW"
+                                    " e.g. 20922 62 Ave NW"
                             isSaving = false
                         } else {
                             val newCampsite = Campsite(
                                 name = newName,
-                                location = newLocation,
+                                location = CampsiteLocation(newAddress).withCoordinates(coordinates),
                                 description = newDescription,
                                 occupancy = newOccupancy,
                                 photo = "",
@@ -222,7 +229,6 @@ private fun RegisterCampsiteForm(
                             )
 
                             onAddCampsite(newCampsite)
-
                             navController.popBackStack()
                         }
                     }
