@@ -164,7 +164,8 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         description: String,
         occupancy: Int,
         tags: String,
-        termsAndConditions: String? = null
+        termsAndConditions: String? = null,
+        photo: String? = null
     ): Boolean {
         if (!campsiteExists(campsiteName)) return false
         campsiteRef.document(campsiteName).update(
@@ -173,8 +174,15 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
                 "description" to description,
                 "occupancy" to occupancy,
                 "tags" to tags
-            ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap())
+            ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap()) +
+                    (photo?.let { mapOf("photo" to it) } ?: emptyMap())
         )
+        return true
+    }
+
+    fun updateCampsitePhoto(campsiteName: String, photo: String): Boolean {
+        if (!campsiteExists(campsiteName)) return false
+        campsiteRef.document(campsiteName).update("photo", photo)
         return true
     }
 

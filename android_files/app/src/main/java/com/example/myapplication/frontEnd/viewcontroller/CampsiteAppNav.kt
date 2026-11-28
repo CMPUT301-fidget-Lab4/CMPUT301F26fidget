@@ -44,6 +44,7 @@ fun CampsiteApp(
     findCampsite: (String) -> Campsite? = { null },
     onAddCampsite: (Campsite) -> Unit = {},
     onUpdateCampsite: (String, CampsiteLocation, String, Int, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdatePhoto: (String, String) -> Boolean = { _, _ -> false },
     reservationRepository: ReservationRepository,
     scheduleRepository: BookingScheduleRepository,
     lotteryRepository: LotteryRepository,
@@ -107,7 +108,8 @@ fun CampsiteApp(
                 campsiteName = campsiteName,
                 userProfile = user,
                 findCampsite = findCampsite,
-                lotteryRepository = lotteryRepository
+                lotteryRepository = lotteryRepository,
+                onUpdatePhoto = onUpdatePhoto
             )
         }
         composable("Reservations") {

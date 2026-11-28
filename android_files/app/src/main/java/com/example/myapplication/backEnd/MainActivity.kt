@@ -57,7 +57,8 @@ class MainActivity : ComponentActivity() {
                     reservationRepository = reservationRepository,
                     scheduleRepository = scheduleRepository,
                     lotteryRepository = lotteryRepository,
-                    notificationRepository = notificationRepository
+                    notificationRepository = notificationRepository,
+                    onUpdatePhoto = campsiteRepository::updateCampsitePhoto
                 )
             }
         }

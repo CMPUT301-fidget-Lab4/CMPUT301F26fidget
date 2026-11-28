@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import com.example.myapplication.backEnd.userModels.User
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import java.time.LocalDateTime
+import com.example.myapplication.backEnd.featureModels.CampsitePhotoCodec
 
 /**
  * Displays the details of a campsite.
@@ -61,7 +63,8 @@ fun CampsiteDetailsScreen(
     campsiteName: String,
     userProfile: User?,
     findCampsite: (String) -> Campsite?,
-    lotteryRepository: LotteryRepository? = null
+    lotteryRepository: LotteryRepository? = null,
+    onUpdatePhoto: (String, String) -> Boolean = { _, _ -> false }
 ) {
 
     val campsite = findCampsite(campsiteName)
@@ -305,14 +308,24 @@ fun CampsiteDetailsScreen(
                 }
             }
 
+
+
             /**
              * Keep the Edit Campsite button for the owner.
              */
             if (userProfile?.deviceID == campsite.ownerID) {
                 Spacer(modifier = Modifier.height(16.dp))
 
-                Button(
-                    onClick = {
+                CampsitePhotoPicker(
+                    photo = campsite.photo,
+                    onPhotoChosen = { onUpdatePhoto(campsite.name, it) },
+                    showPreview = false
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(onClick = {
+
                         navController.navigate(
                             "EditCampsite/${campsite.name}"
                         )
@@ -348,7 +361,7 @@ fun CampsiteDetailsScreen(
 private fun CampsiteDetails(campsite: Campsite) {
 
     val photoBitmap = remember(campsite.photo) {
-        decodePhoto(campsite.photo)
+        CampsitePhotoCodec.decode(campsite.photo)
     }
 
     Text(
@@ -356,27 +369,6 @@ private fun CampsiteDetails(campsite: Campsite) {
         style = MaterialTheme.typography.headlineSmall,
         modifier = Modifier.testTag("campsiteDetailsName")
     )
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    if (photoBitmap != null) {
-        Image(
-            bitmap = photoBitmap.asImageBitmap(),
-            contentDescription = "Photo of ${campsite.name}",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(200.dp)
-                .testTag("campsiteDetailsPhoto")
-        )
-    } else {
-        Text(
-            text = "No photo",
-            modifier = Modifier.testTag(
-                "campsiteDetailsNoPhoto"
-            )
-        )
-    }
 
     Spacer(modifier = Modifier.height(16.dp))
 
@@ -437,6 +429,36 @@ private fun CampsiteDetails(campsite: Campsite) {
         },
         tag = "campsiteDetailsLottery"
     )
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
+    ) {
+        Text(
+            text = "Photo",
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        if (photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap.asImageBitmap(),
+                contentDescription = "Photo of ${campsite.name}",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 400.dp)
+                    .testTag("campsiteDetailsPhoto")
+            )
+        } else {
+            Text(
+                text = "No photo",
+                modifier = Modifier.testTag(
+                    "campsiteDetailsNoPhoto"
+                )
+            )
+        }
+    }
 }
 
 /**
@@ -466,32 +488,4 @@ private fun DetailRow(
 }
 
 
-//  This should go into the image class. It is not the role of the CampsiteScreen.kt to
-//  decode the image though there is a image class which you can just place this as function.
-//  THough we should develop this in milestone 2 .
-/**
- * Converts a Base64 photo string into a Bitmap.
- *
- * @return Decoded Bitmap, or null if invalid.
- */
-private fun decodePhoto(photo: String): Bitmap? {
 
-    if (photo.isEmpty()) {
-        return null
-    }
-
-    return try {
-        val bytes = Base64.decode(
-            photo,
-            Base64.DEFAULT
-        )
-
-        BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size
-        )
-    } catch (_: Exception) {
-        null
-    }
-}

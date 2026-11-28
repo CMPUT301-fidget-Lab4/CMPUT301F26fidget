@@ -42,7 +42,7 @@ import kotlinx.coroutines.withContext
  * Only campsite owners and admins can use this screen. Entrants will not be allowed
  * access to this screen, and will get an error message.
  *
- * Image uploading and location picker are seperate cases, and will not be implemented here.
+ * Location picker is a separate case, and will not be implemented here.
  *
  * @param navController
  * @param userProfile The current user's [User] object.
@@ -103,6 +103,7 @@ private fun RegisterCampsiteForm(
     var policies by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
 
@@ -214,6 +215,13 @@ private fun RegisterCampsiteForm(
             minLines = 3, modifier = Modifier.fillMaxWidth().testTag("registerCampsitePolicies")
         )
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text("Photo (optional)", modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+
+        CampsitePhotoPicker(photo = photo, onPhotoChosen = { photo = it })
+
         if (errorMessage.isNotEmpty()) {
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -263,7 +271,7 @@ private fun RegisterCampsiteForm(
                                 location = newLocation,
                                 description = newDescription,
                                 occupancy = newOccupancy,
-                                photo = "",
+                                photo = photo,
                                 tags = tags.trim(),
                                 termsAndConditions = policies.trim(),
                                 ownerID = userProfile.deviceID
