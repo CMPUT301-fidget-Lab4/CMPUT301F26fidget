@@ -24,11 +24,37 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private val _campsitesMap = mutableStateMapOf<String, Campsite>()
 
 
-    val campsites : List<Campsite>
-        get() = _campsites
+    /** Changes whenever lotteries or schedules attached to campsites change. */
+    private var campsitesRevision by mutableStateOf(0)
+
+    /** Reading the revision makes screens that read campsites redraw when it changes. */
+    private fun readRelationsRevision(): Int = campsitesRevision
+
+    // Copies handed to screens; replaced whenever the revision changes.
+    private var exposedRevision = -1
+    private var exposedCampsites: List<Campsite> = emptyList()
+    private var exposedCampsitesMap: Map<String, Campsite> = emptyMap()
+
+    private fun refreshExposedCopies() {
+        val revision = readRelationsRevision()
+        if (revision != exposedRevision) {
+            exposedCampsites = _campsites.toList()
+            exposedCampsitesMap = _campsitesMap.toMap()
+            exposedRevision = revision
+        }
+    }
+
+    val campsites: List<Campsite>
+        get() {
+            refreshExposedCopies()
+            return exposedCampsites
+        }
 
     val campsitesMap: Map<String, Campsite>
-        get() = _campsitesMap
+        get() {
+            refreshExposedCopies()
+            return exposedCampsitesMap
+        }
 
     var bookingSchedules by mutableStateOf(BookingScheduleRepository.Catalog())
         private set
@@ -39,8 +65,9 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private fun populateCollections() {
         _campsitesMap.forEach { (id, campsite) ->
             campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
-            campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty().toMutableList()
+            campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty()
         }
+        campsitesRevision++
     }
 
     private var scheduleListener: ListenerRegistration? = null
@@ -81,7 +108,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         lotteryRepository.startListening()
         retryBookingSchedules()
         campsiteListener = campsiteRef.addSnapshotListener { snapshot, error ->
-            if(error != null){
+            if (error != null) {
                 return@addSnapshotListener
             }
 
@@ -90,13 +117,13 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
 
             snapshot?.documents?.forEach { document ->
                 val campsite = document.toObject(Campsite::class.java)
-                if (campsite!= null){
+                if (campsite != null) {
                     _campsites.add(campsite)
                     _campsitesMap[document.id] = campsite
-
                 }
-
             }
+
+            campsitesRevision++   // campsites changed: make the exposed copies refresh
             lotteryRepository.refreshReferences()
             populateCollections()
         }

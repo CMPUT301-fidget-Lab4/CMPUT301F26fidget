@@ -46,6 +46,7 @@ class CampsiteLotterySynchronizationTest {
             f.emitCampsites("a", "b", "unrelated")
             f.emitSchedules()
             f.emitLottery(waitlist = listOf("entrant"))
+            f.lotteries.listenerError?.let { throw AssertionError("Lottery listener failed", it) }
             f.representations("a", "b").forEach { camp ->
                 val lottery = camp.lotteryCollection!!.single()
                 assertEquals("lot", lottery.id)

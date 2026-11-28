@@ -3,6 +3,7 @@ package com.example.myapplication.lottery
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.Registration
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +23,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDateTime
 
-/** Tag-based tests for both leave entry points, using local fixtures instead of Firebase. */
+/**
+ * Tag-based tests for both leave entry points, using local fixtures instead of Firebase.
+ *
+ * Campsite is a plain model, so changing its lotteries does not redraw the screen by itself.
+ * Like CampsiteRepository's revision counter, the details fixture bumps [revision] after each
+ * change, and the screen's campsite lookup reads it so the screen redraws.
+ */
 @RunWith(AndroidJUnit4::class)
 class LeaveWaitlistScreenTests {
     @get:Rule val compose = createComposeRule()
@@ -35,20 +42,30 @@ class LeaveWaitlistScreenTests {
 
     private fun details(success: Boolean, drawn: Boolean = false, closed: Boolean = false): LotteryRepository {
         val repository = mockk<LotteryRepository>()
+        // Bumped after each change to the campsite's lotteries, so the screen redraws.
+        val revision = mutableIntStateOf(0)
         var saved = lottery().copy(drawn = drawn)
         if (closed) saved = saved.copy(period = Registration(LocalDateTime.now(AlbertaTime.zone).minusDays(2), LocalDateTime.now(AlbertaTime.zone).minusDays(1)))
         camp.lotteryCollection = listOf(saved)
         every { repository.leaveLotteryWaitlist(any(), any(), any(), any()) } answers {
             assertEquals("lot", arg<String>(2))
-            if (success) { saved = saved.copy(waitlist = emptyMap()); camp.lotteryCollection = listOf(saved) }
+            if (success) {
+                saved = saved.copy(waitlist = emptyMap())
+                camp.lotteryCollection = listOf(saved)
+                revision.intValue++
+            }
             arg<(Boolean) -> Unit>(3)(success)
         }
         every { repository.joinLotteryWaitlist(any(), any(), any(), any()) } answers {
             assertEquals("lot", arg<String>(2))
-            saved = saved.copy(waitlist = mapOf("entrant" to user)); camp.lotteryCollection = listOf(saved)
+            saved = saved.copy(waitlist = mapOf("entrant" to user))
+            camp.lotteryCollection = listOf(saved)
+            revision.intValue++
             arg<(JoinWaitlistResult) -> Unit>(3)(JoinWaitlistResult.JOINED)
         }
-        compose.setContent { CampsiteDetailsScreen(rememberNavController(), "Pine", user, { camp },
+        compose.setContent { CampsiteDetailsScreen(rememberNavController(), "Pine", user,
+            // Reading the revision makes the screen redraw when it changes.
+            { revision.intValue.let { camp } },
             onJoinWaitlist = repository::joinLotteryWaitlist,
             onLeaveWaitlist = { campsiteId, entrant, lotteryId, complete ->
                 repository.leaveLotteryWaitlist(campsiteId, entrant, lotteryId, complete)

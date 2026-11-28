@@ -36,6 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDateTime
+import androidx.compose.runtime.referentialEqualityPolicy
 
 /**
  * Tag-based UI tests for lottery information, owner/admin waitlists, and search counts.
@@ -105,10 +106,16 @@ class LotteryInformationScreenTests {
 
     @Test fun searchRowSeparatesCampsiteOccupancyFromLiveWaitlistCapacity() {
         camp.lotteryCollection = listOf(lottery())
-        compose.setContent { CampsiteListScreen(rememberNavController(), entrant, campsites, false) }
+        // Like CampsiteRepository, hand the screen a new map object after a change,
+        // so Compose doesn't skip it for receiving the same object.
+        val liveCampsites = mutableStateOf(campsites, referentialEqualityPolicy())
+        compose.setContent { CampsiteListScreen(rememberNavController(), entrant, liveCampsites.value, false) }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 5 joined")
         node("campsiteCapacity_Pine").assertExists()
-        compose.runOnIdle { camp.lotteryCollection = listOf(lottery().copy(waitlistCapacity = 1)) }
+        compose.runOnIdle {
+            camp.lotteryCollection = listOf(lottery().copy(waitlistCapacity = 1))
+            liveCampsites.value = campsites.toMap()
+        }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 1 joined (full)")
     }
 

@@ -8,7 +8,7 @@ import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.GeoPoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -20,8 +20,12 @@ import java.time.LocalDateTime
  * Local JUnit 4 tests for the Campsite model.
  *
  * These test model defaults, stored information, mutable properties,
- * related lotteries/booking schedules, and Firestore annotations.
+ * related lotteries/booking schedules, identity, and Firestore annotations.
  * They do not access Firebase or require an Android emulator.
+ *
+ * Updated in November 2026 for the refactored Campsite: related lotteries and
+ * booking schedules are now plain non-null lists (empty by default) instead of
+ * Compose state that could be null. Updated with help from Claude (Anthropic).
  */
 class CampsiteTest {
 
@@ -45,8 +49,8 @@ class CampsiteTest {
         waitlistCapacity = 10
     )
 
-    private fun makeSchedule(): BookingSchedule<Lottery> = BookingSchedule(
-        registration = makeLottery(),
+    private fun makeSchedule(lotteryId: String = "lottery-1"): BookingSchedule<Lottery> = BookingSchedule(
+        registration = makeLottery(lotteryId),
         bookingStart = LocalDateTime.of(2035, 7, 1, 0, 0),
         bookingEnd = LocalDateTime.of(2035, 7, 8, 0, 0)
     )
@@ -67,8 +71,10 @@ class CampsiteTest {
         assertEquals(0.0, emptyCampsite.rating, 0.0001)
         assertEquals("", emptyCampsite.termsAndConditions)
         assertFalse(emptyCampsite.inLottery)
-        assertNull(emptyCampsite.lotteryCollection)
-        assertNull(emptyCampsite.bookingSchedules)
+        assertEquals(0L, emptyCampsite.ratingTotal)
+        assertEquals(0L, emptyCampsite.ratingCount)
+        assertTrue(emptyCampsite.lotteryCollection.isEmpty())
+        assertTrue(emptyCampsite.bookingSchedules.isEmpty())
     }
 
     @Test
@@ -88,7 +94,10 @@ class CampsiteTest {
             tags = "forest, hiking",
             ownerID = "device-456",
             rating = 4.5,
-            termsAndConditions = "No fires after 10 PM"
+            termsAndConditions = "No fires after 10 PM",
+            inLottery = true,
+            ratingTotal = 9,
+            ratingCount = 2
         )
 
         assertEquals("Pine Ridge", fullCampsite.name)
@@ -102,6 +111,9 @@ class CampsiteTest {
         assertEquals("device-456", fullCampsite.ownerID)
         assertEquals(4.5, fullCampsite.rating, 0.0001)
         assertEquals("No fires after 10 PM", fullCampsite.termsAndConditions)
+        assertTrue(fullCampsite.inLottery)
+        assertEquals(9L, fullCampsite.ratingTotal)
+        assertEquals(2L, fullCampsite.ratingCount)
     }
 
     @Test
@@ -125,6 +137,15 @@ class CampsiteTest {
 
         campsite.rating = 4.75
         assertEquals(4.75, campsite.rating, 0.0001)
+    }
+
+    @Test
+    fun ratingTotals_canBeUpdated() {
+        campsite.ratingTotal = 12
+        campsite.ratingCount = 3
+
+        assertEquals(12L, campsite.ratingTotal)
+        assertEquals(3L, campsite.ratingCount)
     }
 
     @Test
@@ -158,8 +179,8 @@ class CampsiteTest {
     }
 
     @Test
-    fun lotteryCollection_startsNull() {
-        assertNull(campsite.lotteryCollection)
+    fun lotteryCollection_startsEmpty() {
+        assertTrue(campsite.lotteryCollection.isEmpty())
     }
 
     @Test
@@ -171,12 +192,12 @@ class CampsiteTest {
         campsite.lotteryCollection = lotteries
 
         assertSame(lotteries, campsite.lotteryCollection)
-        assertEquals(2, campsite.lotteryCollection?.size)
+        assertEquals(2, campsite.lotteryCollection.size)
         assertEquals(
             listOf("lottery-1", "lottery-2"),
-            campsite.lotteryCollection?.map { it.id }
+            campsite.lotteryCollection.map { it.id }
         )
-        assertTrue(campsite.lotteryCollection!!.contains(first))
+        assertTrue(campsite.lotteryCollection.contains(first))
     }
 
     @Test
@@ -184,10 +205,10 @@ class CampsiteTest {
         campsite.lotteryCollection = listOf(makeLottery("old"))
         campsite.lotteryCollection = listOf(makeLottery("new"))
 
-        assertEquals("new", campsite.lotteryCollection!!.single().id)
+        assertEquals("new", campsite.lotteryCollection.single().id)
 
-        campsite.lotteryCollection = null
-        assertNull(campsite.lotteryCollection)
+        campsite.lotteryCollection = emptyList()
+        assertTrue(campsite.lotteryCollection.isEmpty())
     }
 
     @Test
@@ -196,64 +217,54 @@ class CampsiteTest {
         assertFalse(campsite.inLottery)
 
         campsite.inLottery = true
-        campsite.lotteryCollection = null
+        campsite.lotteryCollection = emptyList()
         assertTrue(campsite.inLottery)
     }
 
     // -------------------- Booking Schedules --------------------
 
     @Test
-    fun bookingSchedules_startsNull() {
-        assertNull(campsite.bookingSchedules)
+    fun bookingSchedules_startsEmpty() {
+        assertTrue(campsite.bookingSchedules.isEmpty())
     }
 
     @Test
     fun bookingSchedules_canStoreARealSchedule() {
         val schedule = makeSchedule()
-        val schedules: MutableList<BookingSchedule<*>> = mutableListOf(schedule)
+        val schedules = listOf(schedule)
 
         campsite.bookingSchedules = schedules
 
-        assertNotNull(campsite.bookingSchedules)
         assertSame(schedules, campsite.bookingSchedules)
-        assertSame(schedule, campsite.bookingSchedules!!.single())
+        assertSame(schedule, campsite.bookingSchedules.single())
         assertEquals("lottery-1", schedule.registration.id)
     }
 
     @Test
-    fun bookingSchedules_canGrowAndShrink() {
-        val schedules: MutableList<BookingSchedule<*>> = mutableListOf()
-        campsite.bookingSchedules = schedules
+    fun bookingSchedules_canBeReplaced() {
+        val first = makeSchedule("lottery-1")
+        val second = makeSchedule("lottery-2")
 
-        val first = makeSchedule()
-        val second = BookingSchedule(
-            registration = makeLottery("lottery-2"),
-            bookingStart = LocalDateTime.of(2035, 8, 1, 0, 0),
-            bookingEnd = LocalDateTime.of(2035, 8, 8, 0, 0)
-        )
+        campsite.bookingSchedules = listOf(first, second)
+        assertEquals(2, campsite.bookingSchedules.size)
+        assertSame(second, campsite.bookingSchedules[1])
 
-        schedules.add(first)
-        schedules.add(second)
-        assertEquals(2, campsite.bookingSchedules!!.size)
-        assertSame(second, campsite.bookingSchedules!![1])
-
-        schedules.remove(first)
-        assertEquals(1, campsite.bookingSchedules!!.size)
-        assertSame(second, campsite.bookingSchedules!!.single())
+        campsite.bookingSchedules = listOf(second)
+        assertSame(second, campsite.bookingSchedules.single())
     }
 
     @Test
-    fun bookingSchedules_canBeResetToNull() {
-        campsite.bookingSchedules = mutableListOf(makeSchedule())
-        campsite.bookingSchedules = null
+    fun bookingSchedules_canBeCleared() {
+        campsite.bookingSchedules = listOf(makeSchedule())
+        campsite.bookingSchedules = emptyList()
 
-        assertNull(campsite.bookingSchedules)
+        assertTrue(campsite.bookingSchedules.isEmpty())
     }
 
     @Test
     fun storedBookingSchedule_retainsBookings() {
         val schedule = makeSchedule()
-        campsite.bookingSchedules = mutableListOf(schedule)
+        campsite.bookingSchedules = listOf(schedule)
 
         val booking = BookingSchedule.Booking(
             entrantId = "entrant-1",
@@ -264,8 +275,20 @@ class CampsiteTest {
 
         assertTrue(schedule.addBooking(booking, occupancy = campsite.occupancy))
         assertEquals(1, schedule.getBookings().size)
-        assertSame(schedule, campsite.bookingSchedules!!.single())
+        assertSame(schedule, campsite.bookingSchedules.single())
         assertSame(booking, schedule.getBookings().single())
+    }
+
+    // -------------------- Identity --------------------
+
+    @Test
+    fun campsitesWithSameDetails_areDifferentObjects() {
+        // Each campsite is one shared object updated in place, so it is compared by identity.
+        val first = Campsite(name = "Lakeview", occupancy = 4, ownerID = "owner-123")
+        val second = Campsite(name = "Lakeview", occupancy = 4, ownerID = "owner-123")
+
+        assertNotEquals(first, second)
+        assertEquals(first, first)
     }
 
     // -------------------- Object Independence --------------------
@@ -278,13 +301,13 @@ class CampsiteTest {
         campsite.termsAndConditions = "No pets"
         campsite.inLottery = true
         campsite.lotteryCollection = listOf(makeLottery())
-        campsite.bookingSchedules = mutableListOf(makeSchedule())
+        campsite.bookingSchedules = listOf(makeSchedule())
 
         assertEquals(0.0, another.rating, 0.0001)
         assertEquals("", another.termsAndConditions)
         assertFalse(another.inLottery)
-        assertNull(another.lotteryCollection)
-        assertNull(another.bookingSchedules)
+        assertTrue(another.lotteryCollection.isEmpty())
+        assertTrue(another.bookingSchedules.isEmpty())
         assertEquals(2, another.occupancy)
     }
 
@@ -306,5 +329,14 @@ class CampsiteTest {
     fun inLottery_getterIsNotExcludedFromFirestore() {
         val getter = Campsite::class.java.getMethod("getInLottery")
         assertFalse(getter.isAnnotationPresent(Exclude::class.java))
+    }
+
+    @Test
+    fun ratingTotals_areSavedToFirestore() {
+        val total = Campsite::class.java.getMethod("getRatingTotal")
+        val count = Campsite::class.java.getMethod("getRatingCount")
+
+        assertFalse(total.isAnnotationPresent(Exclude::class.java))
+        assertFalse(count.isAnnotationPresent(Exclude::class.java))
     }
 }

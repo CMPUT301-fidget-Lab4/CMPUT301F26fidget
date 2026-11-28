@@ -3,26 +3,44 @@ package com.example.myapplication.features.campsite
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.lottery.Lottery
 import com.google.firebase.firestore.Exclude
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-
 
 /**
- * Represents a campsite that can be owned by a campsite owner
- * and managed or edited by an authorized administrator.
- * Stores the campsite's information, including its location,
- * capacity, owner, rating, and terms and conditions.
+ * A campsite that a campsite owner lists and an admin can manage.
  *
- * @param name The campsite's name.
- * @param location The campsite's address and optional coordinates, or null when unset.
- * @param description A description of the campsite and its features.
- * @param occupancy The maximum number of people the campsite can accommodate.
- * @param photo The URL or reference to the campsite's photo.
- * @param tags Keywords or categories describing the campsite.
- * @param ownerID The identifier of the user who owns the campsite.
- * @param rating The campsite's rating, defaulting to 0.0.
- * @param termsAndConditions The rules and conditions for using the campsite.
+ * Stores the campsite's information: location, capacity, owner, rating, and
+ * terms and conditions. It is a plain model: it doesn't depend on the UI library,
+ * and it doesn't read or write the database itself. CampsiteRepository loads and
+ * saves campsites, and notifies the screens when they change.
+ *
+ * The lotteries and booking schedules a campsite is part of are attached by the
+ * repository after loading. They are not stored in the campsite's own document.
+ *
+ * This is a regular class rather than a data class on purpose: campsites and lotteries
+ * refer to each other, and each campsite is one shared object that the repository
+ * updates in place, so campsites are compared by identity.
+ *
+ * Outstanding issues:
+ * - The campsite name is used as its document ID, so renaming a campsite breaks its
+ *   links to lotteries, reservations, ratings and reviews. A generated ID (UUID)
+ *   would fix this but needs a data migration.
+ * - @get:Exclude still ties this model to Firestore; removing it would need the
+ *   repository to convert documents manually.
+ *
+ * Citation: refactored with help from Claude (Anthropic), November 2026, to remove
+ * the dependency on Jetpack Compose.
+ *
+ * @param name The campsite's name, also its document ID.
+ * @param location The campsite's address and coordinates, or null when unset.
+ * @param description A description of the campsite and its amenities.
+ * @param occupancy The maximum number of people the campsite holds.
+ * @param photo The campsite's photo as a Base64 string.
+ * @param tags Keywords describing the campsite.
+ * @param ownerID Device ID of the campsite's owner.
+ * @param rating The average rating, kept up to date by FeedbackRepository.
+ * @param termsAndConditions The rules and policies for staying at the campsite.
+ * @param inLottery true while the campsite has an undrawn lottery.
+ * @param ratingTotal Sum of all ratings' stars, used to update [rating].
+ * @param ratingCount Number of ratings, used to update [rating].
  */
 class Campsite(
     val name: String = "",
@@ -33,24 +51,22 @@ class Campsite(
     val tags: String = "",
     val ownerID: String = "",
     var rating: Double = 0.0,
-    var termsAndConditions: String = ""
-)
-{
+    var termsAndConditions: String = "",
+    var inLottery: Boolean = false,
+    var ratingTotal: Long = 0,
+    var ratingCount: Long = 0
+) {
     /**
-     * Current and past lotteries loaded live from this campsite's lottery subcollection.
-     * Write through LotteryRepository; these objects are not duplicated in the parent document.
+     * Current and past lotteries that include this campsite.
+     * Set by the repository; not saved in the campsite document.
      */
     @get:Exclude
-    var lotteryCollection: Collection<Lottery>? by mutableStateOf(null)
+    var lotteryCollection: List<Lottery> = emptyList()
 
     /**
-     * Live bookingSchedules documents for every lottery involving this campsite.
-     * Each schedule includes allowed stay windows and the bookings made across its campsites.
-     * LotteryRepository and ReservationRepository write Firebase; listeners refresh this view.
+     * Booking schedules of every lottery that includes this campsite.
+     * Set by the repository; not saved in the campsite document.
      */
     @get:Exclude
-    var bookingSchedules: MutableList<BookingSchedule<*>>? by mutableStateOf(null)
-
-    var inLottery: Boolean = false
-
+    var bookingSchedules: List<BookingSchedule<*>> = emptyList()
 }

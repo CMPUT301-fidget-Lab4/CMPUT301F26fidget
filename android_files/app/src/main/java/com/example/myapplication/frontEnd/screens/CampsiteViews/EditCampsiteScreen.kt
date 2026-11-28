@@ -26,13 +26,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.data.geocoding.AndroidAddressGeocoder
+import com.example.myapplication.features.campsite.AddressGeocoder
 
 @Composable
 fun EditCampsiteScreen(
     navController: NavController,
     userProfile: User?,
     campsite: Campsite?,
-    onUpdateCampsite: (String, CampsiteLocation, String, Int, String, String) -> Task<Void>
+    onUpdateCampsite: (String, CampsiteLocation, String, Int, String, String) -> Task<Void>,
+    geocoder: AddressGeocoder = LocalContext.current.let { context ->
+        remember(context) { AndroidAddressGeocoder(context) }
+    }
 ) {
     if (userProfile == null || campsite == null || campsite.ownerID != userProfile.deviceID) {
         CampsiteFormLayout {
@@ -108,17 +114,16 @@ fun EditCampsiteScreen(
                         try {
                             val addressChanged = newAddress != campsite.location?.address
                             val location = if (addressChanged) {
-                                withContext(Dispatchers.IO) {
-                                    CampsiteLocation(newAddress).also { it.lookUpAddress() }
+                                val coordinates = geocoder.findCoordinates(newAddress)
+                                if (coordinates == null) {
+                                    errorMessage = "Could not find that address"
+                                    return@launch
                                 }
+                                CampsiteLocation(newAddress).withCoordinates(coordinates)
                             } else {
                                 campsite.location ?: CampsiteLocation()
                             }
 
-                            if (addressChanged && !location.isValid) {
-                                errorMessage = "Could not find that address"
-                                return@launch
-                            }
                             onUpdateCampsite(
                                 campsite.name, location, newDescription, newOccupancy, tags.trim(), policies.trim()
                             ).await()
