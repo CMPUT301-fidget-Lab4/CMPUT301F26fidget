@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+/** Shared spacing, maximum form and content widths, and the width threshold for two-column layouts. */
 internal object AppLayout {
     val Small = 8.dp
     val Medium = 16.dp

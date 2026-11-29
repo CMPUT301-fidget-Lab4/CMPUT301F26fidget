@@ -5,6 +5,7 @@ import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.frontEnd.screens.campsiteViews.availabilityMessage
 import com.google.firebase.firestore.*
+import com.google.firebase.firestore.util.CustomClassMapper
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.ArgumentMatchers.*
@@ -113,6 +114,22 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    @Test fun tagArraysLoadAndRefreshTheLinkedLotteryCampsite() {
+        Fixture().use { f ->
+            val initialTags = listOf("Forest", "Hiking", "Lake")
+            f.emitCampsites("a", "b", tagsById = mapOf("a" to initialTags))
+            f.emitLottery(waitlist = emptyList())
+            assertEquals(initialTags, f.campsites.findCampsite("a")?.tags)
+            assertEquals(emptyList<String>(), f.campsites.findCampsite("b")?.tags)
+            assertEquals(initialTags, f.lotteries.allLotteries.getValue("lot").campsites["a"]?.tags)
+
+            val tags = listOf("Lake", "Pet friendly")
+            f.emitCampsites("a", "b", tagsById = mapOf("a" to tags))
+            f.representations("a").forEach { assertEquals(tags, it.tags) }
+            assertEquals(tags, f.lotteries.allLotteries.getValue("lot").campsites["a"]?.tags)
+        }
+    }
+
     private class Fixture : AutoCloseable {
         private val db = mock(FirebaseFirestore::class.java)
         private val campsiteQuery = mock(CollectionReference::class.java)
@@ -141,10 +158,18 @@ class CampsiteLotterySynchronizationTest {
             canonical = campsites
         }
 
-        fun emitCampsites(vararg ids: String) {
+        fun emitCampsites(vararg ids: String, tagsById: Map<String, List<String>> = emptyMap()) {
             val documents = ids.map { id ->
-                val camp = Campsite(name = id, ownerID = "owner-$id", occupancy = 4)
-                document(id, emptyMap()).also { `when`(it.toObject(Campsite::class.java)).thenReturn(camp) }
+                val fields = buildMap<String, Any> {
+                    put("name", id)
+                    put("ownerID", "owner-$id")
+                    put("occupancy", 4)
+                    tagsById[id]?.let { put("tags", it) }
+                }
+                val camp = CustomClassMapper.convertToCustomClass(
+                    fields, Campsite::class.java, mock(DocumentReference::class.java)
+                )
+                document(id, fields).also { `when`(it.toObject(Campsite::class.java)).thenReturn(camp) }
             }
             campsiteListener.onEvent(snapshot(documents), null)
         }

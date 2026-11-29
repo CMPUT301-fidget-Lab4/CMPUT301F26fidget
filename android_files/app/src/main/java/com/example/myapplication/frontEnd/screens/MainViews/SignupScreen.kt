@@ -34,6 +34,7 @@ import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
+/** Pairs the role value saved on a profile with its signup label and button test tag. */
 private data class AccountTypeOption(val value: String, val label: String, val testTag: String)
 
 private val accountTypeOptions = listOf(
@@ -42,7 +43,10 @@ private val accountTypeOptions = listOf(
     AccountTypeOption("admin", "Admin", "adminButton")
 )
 
-/** Registers a user for the current device and opens their main screen. */
+/**
+ * Collects a role and contact details, then passes a [User] with this device's Android ID to
+ * [onAddUser]. Submitting opens the dashboard and removes signup from the back stack.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Signup(

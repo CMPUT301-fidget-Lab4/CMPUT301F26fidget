@@ -3,6 +3,7 @@ package com.example.myapplication.campsite
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.campsite.normalizeCampsiteTags
 import com.example.myapplication.features.lottery.Lottery
 import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.GeoPoint
@@ -66,7 +67,7 @@ class CampsiteTest {
         assertEquals("", emptyCampsite.description)
         assertEquals(0, emptyCampsite.occupancy)
         assertEquals("", emptyCampsite.photo)
-        assertEquals("", emptyCampsite.tags)
+        assertTrue(emptyCampsite.tags.isEmpty())
         assertEquals("", emptyCampsite.ownerID)
         assertEquals(0.0, emptyCampsite.rating, 0.0001)
         assertEquals("", emptyCampsite.termsAndConditions)
@@ -91,7 +92,7 @@ class CampsiteTest {
             description = "Forest site with a fire pit",
             occupancy = 6,
             photo = "photo-reference",
-            tags = "forest, hiking",
+            tags = listOf("forest", "hiking"),
             ownerID = "device-456",
             rating = 4.5,
             termsAndConditions = "No fires after 10 PM",
@@ -107,7 +108,7 @@ class CampsiteTest {
         assertEquals("Forest site with a fire pit", fullCampsite.description)
         assertEquals(6, fullCampsite.occupancy)
         assertEquals("photo-reference", fullCampsite.photo)
-        assertEquals("forest, hiking", fullCampsite.tags)
+        assertEquals(listOf("forest", "hiking"), fullCampsite.tags)
         assertEquals("device-456", fullCampsite.ownerID)
         assertEquals(4.5, fullCampsite.rating, 0.0001)
         assertEquals("No fires after 10 PM", fullCampsite.termsAndConditions)
@@ -124,8 +125,16 @@ class CampsiteTest {
         assertEquals("owner-123", campsite.ownerID)
         assertNull(campsite.location)
         assertEquals("", campsite.photo)
-        assertEquals("", campsite.tags)
+        assertTrue(campsite.tags.isEmpty())
         assertEquals(0.0, campsite.rating, 0.0001)
+    }
+
+    @Test
+    fun tagsKeepFirstSpellingAndOrder() {
+        assertEquals(
+            listOf("Forest", "pet friendly"),
+            normalizeCampsiteTags(listOf(" Forest ", "", "forest", "pet friendly", " PET FRIENDLY "))
+        )
     }
 
     // -------------------- Mutable Details --------------------

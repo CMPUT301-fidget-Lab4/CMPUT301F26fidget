@@ -114,6 +114,7 @@ class MessageRepository(
         var sent: List<Message> = emptyList()
         var received: List<Message> = emptyList()
 
+        /** Combines sent and received messages by document ID and emits the newest messages first. */
         fun publish() {
             onChange((sent + received).distinctBy { it.id }.sortedByDescending { it.sentAt })
         }
@@ -132,24 +133,6 @@ class MessageRepository(
             receivedListener.remove()
         }
     }
-
-    /**
-     * Listens to how many unread messages a user has.
-     * Use this for an "Unread" badge on the messages button.
-     *
-     * @param userId The user's device ID.
-     * @param onChange Receives the unread count.
-     * @return Call remove() on this to stop listening.
-     */
-    fun listenToUnreadCount(
-        userId: String,
-        onChange: (Int) -> Unit
-    ): ListenerRegistration =
-        listen(
-            messagesCollection
-                .whereEqualTo("recipientId", userId)
-                .whereEqualTo("read", false)
-        ) { onChange(it.size) }
 
     /**
      * Listens to every message sent from an owner to an entrant,
@@ -222,6 +205,7 @@ class MessageRepository(
     // Helpers
     // ---------------------------------------------------------------
 
+    /** Emits decoded messages for each successful query snapshot and returns its listener registration. */
     private fun listen(
         query: Query,
         onChange: (List<Message>) -> Unit
@@ -233,6 +217,7 @@ class MessageRepository(
             onChange(toMessages(snapshot))
         }
 
+    /** Reads each message and sets its ID from its Firestore document so the conversation can reference it. */
     private fun toMessages(snapshot: QuerySnapshot): List<Message> =
         snapshot.documents.mapNotNull { document ->
             document.toObject(Message::class.java)?.apply { id = document.id }

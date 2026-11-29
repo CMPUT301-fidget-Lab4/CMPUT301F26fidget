@@ -7,9 +7,9 @@ import com.google.firebase.firestore.GeoPoint
  * A campsite's address and, once it has been looked up, its coordinates.
  *
  * This class only holds location data. Finding coordinates for an address is
- * done by an [AddressGeocoder] (see AndroidAddressGeocoder), coordinated by a
- * controller, so this model doesn't depend on Android or on any particular
- * geocoding service.
+ * done by an [AddressGeocoder]. Registration looks up the new address, and the edit
+ * route looks up an address when the owner changes it. Both use [withCoordinates] to
+ * attach the result before asking the repository to save the listing.
  *
  * Outstanding issue: geoPoint uses Firestore's GeoPoint type so existing campsite
  * documents keep loading unchanged. Replacing it with [Coordinates] would remove

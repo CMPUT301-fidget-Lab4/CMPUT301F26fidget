@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
+/** Places campsite form fields in a scrollable, centered column within the shared form width. */
 @Composable
 internal fun CampsiteFormLayout(content: @Composable ColumnScope.() -> Unit) {
     AdaptiveContent(maxWidth = AppLayout.FormWidth) {

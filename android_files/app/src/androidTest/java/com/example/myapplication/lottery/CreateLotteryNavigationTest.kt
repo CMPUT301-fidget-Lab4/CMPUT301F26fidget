@@ -49,7 +49,11 @@ class CreateLotteryNavigationTest {
                         Button(onClick = { nav.navigate("CreateLottery") }) { Text("New lottery") }
                     }
                     composable("CreateLottery") {
-                        CreateLotteryFlow(nav, controller, owner, campsites, initialCampsiteName = "Pine")
+                        CreateLotteryFlow(
+                            controller, owner, campsites,
+                            onBack = { nav.popBackStack() },
+                            initialCampsiteName = "Pine"
+                        )
                     }
                 }
             }

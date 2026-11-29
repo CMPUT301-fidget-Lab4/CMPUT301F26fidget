@@ -13,11 +13,13 @@ import com.example.myapplication.R
 
 private const val LOTTERY_RESULTS_CHANNEL_ID = "lottery_results"
 
+/** Posts lottery results to Android's notification tray when posting is allowed on the lottery results channel. */
 internal class AndroidLotteryNotificationPresenter(
     private val manager: NotificationManager,
     private val canPost: () -> Boolean,
     private val buildNotification: (AppNotification) -> Notification
 ) {
+    /** Posts [notification] using [id] as its tag, returning false when posting is disabled. */
     fun post(id: String, notification: AppNotification): Boolean {
         if (!canPost()) return false
         manager.notify(id, 0, buildNotification(notification))
@@ -25,6 +27,7 @@ internal class AndroidLotteryNotificationPresenter(
     }
 
     companion object {
+        /** Creates the lottery results channel and a presenter, or returns null if the notification service is unavailable. */
         fun create(context: Context): AndroidLotteryNotificationPresenter? {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return null
             manager.createNotificationChannel(

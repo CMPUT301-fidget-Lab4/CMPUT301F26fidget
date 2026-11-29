@@ -1,0 +1,471 @@
+package com.example.myapplication.frontEnd.viewcontroller
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.myapplication.core.datetime.AlbertaTime
+import com.example.myapplication.data.firebase.CampsiteRepository
+import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.campsite.AddressGeocoder
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.campsite.normalizeCampsiteTags
+import com.example.myapplication.features.feedback.Rating
+import com.example.myapplication.features.feedback.Review
+import com.example.myapplication.features.lottery.JoinWaitlistResult
+import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedbackState
+import java.time.LocalDateTime
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Supplies campsite screen data and handles the actions sent by [CampsiteRoute].
+ * It reads the current repository snapshots, checks permissions and input, and sends
+ * validated data to the repositories. The repositories enforce their write rules in Firestore.
+ */
+internal class CampsiteController(
+    private val campsiteRepository: CampsiteRepository,
+    private val geocoder: AddressGeocoder,
+    private val lotteryRepository: LotteryRepository? = null,
+    private val feedbackRepository: FeedbackRepository? = null,
+    private val findUser: (String) -> User? = { null }
+) {
+    /**
+     * Search starts with all campsites. The owned list looks up each ID in the user's
+     * [User.campsiteIds] and skips any campsite that is missing or now has another owner.
+     */
+    fun visibleCampsites(user: User?, ownedOnly: Boolean): Map<String, Campsite> {
+        val campsites = campsiteRepository.campsitesMap
+        if (!ownedOnly) return campsites
+        if (user == null) return emptyMap()
+
+        return buildMap {
+            for (id in user.campsiteIds) {
+                val campsite = campsites[id] ?: continue
+                if (isOwner(campsite, user)) put(id, campsite)
+            }
+        }
+    }
+
+    /** Supplies the list's date filter with the latest availability catalog. */
+    val bookingSchedules get() = campsiteRepository.bookingSchedules
+
+    /** Requests a fresh availability catalog after a load failure. */
+    fun retryBookingSchedules() = campsiteRepository.retryBookingSchedules()
+
+    /** Looks up the selected campsite by its name, which is also its document ID. */
+    fun findCampsite(name: String): Campsite? = campsiteRepository.findCampsite(name)
+
+    /** Supplies the current undrawn lottery summary for a campsite row. */
+    fun currentLottery(campsite: Campsite): Lottery? = LotteryRepository.currentCampsiteLottery(campsite)
+
+    /** Campsite owners and admins may register a new site. */
+    fun canRegister(user: User?): Boolean = user?.userType == "campsite owner" || user?.userType == "admin"
+
+    /** The details screen offers editing and photo replacement to the campsite's owner. */
+    fun isOwner(campsite: Campsite?, user: User?): Boolean =
+        campsite != null && user != null && campsite.ownerID == user.deviceID
+
+    /** Loads the latest campsite details for an owner opening or submitting the edit form. */
+    fun editableCampsite(name: String, user: User?): Campsite? =
+        findCampsite(name)?.takeIf { isOwner(it, user) }
+
+    /** Rechecks ownership before passing the encoded photo to the repository. */
+    fun updatePhoto(name: String, user: User?, photo: String) {
+        if (editableCampsite(name, user) != null) campsiteRepository.updateCampsitePhoto(name, photo)
+    }
+
+    /** Values entered on the registration screen. Occupancy stays text until [registerCampsite] validates it. */
+    data class RegistrationDraft(
+        val name: String,
+        val addressNumber: String,
+        val streetName: String,
+        val city: String,
+        val province: String,
+        val description: String,
+        val occupancy: String,
+        val tags: List<String>,
+        val policies: String,
+        val photo: String
+    )
+
+    /**
+     * Validates the registering user's role and the draft, then resolves the street address.
+     * The repository creates the campsite and records its ID on the owner's profile in one
+     * transaction. Returns after that write succeeds so the flow can safely close the form.
+     */
+    suspend fun registerCampsite(user: User?, draft: RegistrationDraft) {
+        require(user != null && canRegister(user)) { "Only campsite owners can register a campsite" }
+        val name = draft.name.trim()
+        val description = draft.description.trim()
+        require(name.isNotEmpty() && draft.addressNumber.isNotBlank() && draft.streetName.isNotBlank() &&
+                draft.city.isNotBlank() && draft.province.isNotBlank() && description.isNotEmpty()) {
+            "Fill in the name, address, city, province and description"
+        }
+        require('/' !in name) { "The name cannot contain a /" }
+        val occupancy = positiveOccupancy(draft.occupancy)
+        require(!campsiteRepository.campsiteExists(name)) { "A campsite with that name already exists" }
+
+        val address = "${draft.addressNumber.trim()} ${draft.streetName.trim()}, ${draft.city.trim()}, ${draft.province.trim()}"
+        val coordinates = requireNotNull(geocoder.findCoordinates(address)) {
+            "Could not find that address. Enter a full street address, e.g. 20922 62 Ave NW"
+        }
+        val campsite = Campsite(
+            name = name,
+            location = CampsiteLocation(address).withCoordinates(coordinates),
+            description = description,
+            occupancy = occupancy,
+            photo = draft.photo,
+            tags = normalizeCampsiteTags(draft.tags),
+            termsAndConditions = draft.policies.trim(),
+            ownerID = user.deviceID
+        )
+        campsiteRepository.addCampsite(campsite).await()
+    }
+
+    /**
+     * Checks that [user] owns [campsiteName] and validates the editor's raw field values.
+     * Reuses the coordinates when the address is unchanged. A new address must resolve before
+     * the repository saves the details. Validation and write errors travel back to the form.
+     */
+    suspend fun saveCampsiteEdits(
+        campsiteName: String,
+        user: User?,
+        address: String,
+        description: String,
+        occupancy: String,
+        tags: List<String>,
+        policies: String
+    ) {
+        val campsite = requireNotNull(editableCampsite(campsiteName, user)) { "You can only edit your own campsites" }
+        val newAddress = address.trim()
+        val newDescription = description.trim()
+        require(newAddress.isNotEmpty() && newDescription.isNotEmpty()) { "Fill in the address and description" }
+        val newOccupancy = positiveOccupancy(occupancy)
+        val currentLocation = campsite.location
+        val location = if (currentLocation != null && newAddress == currentLocation.address) {
+            currentLocation
+        } else {
+            val coordinates = requireNotNull(geocoder.findCoordinates(newAddress)) { "Could not find that address" }
+            requireNotNull(editableCampsite(campsiteName, user)) { "You can only edit your own campsites" }
+            CampsiteLocation(newAddress).withCoordinates(coordinates)
+        }
+        campsiteRepository.updateCampsiteDetails(
+            campsiteName = campsiteName,
+            location = location,
+            description = newDescription,
+            occupancy = newOccupancy,
+            tags = normalizeCampsiteTags(tags),
+            termsAndConditions = policies.trim()
+        ).await()
+    }
+
+    /** Both campsite forms accept a positive whole number for maximum occupancy. */
+    private fun positiveOccupancy(text: String): Int {
+        val occupancy = text.trim().toIntOrNull()
+        require(occupancy != null && occupancy > 0) { "Maximum occupancy must be a positive number" }
+        return occupancy
+    }
+
+    private var waitlistOperation by mutableStateOf<WaitlistOperation?>(null)
+
+    /**
+     * Supplies the waitlist section for an entrant or admin viewing [campsite].
+     * The displayed lottery ID travels with the button so a tap always identifies the listing
+     * the user actually saw. A missing lottery can mean loading, a load failure or no listing.
+     */
+    fun waitlistState(campsite: Campsite?, user: User?): CampsiteWaitlistState? {
+        if (user == null || !LotteryRepository.canEnterLottery(user.userType)) return null
+
+        val lottery = displayedLottery(campsite)
+        val operation = waitlistOperation
+        val listingOperation = operation?.takeIf { it.lotteryId == lottery?.id }
+        val committedMembership = listingOperation?.committedMembership
+        val listenerHasMember = lottery != null && user.deviceID in lottery.waitlist
+        val awaitingListener = committedMembership != null && committedMembership != listenerHasMember
+        val refreshFailed = lotteryRepository?.listenerError != null
+        val canChangeMembership = lotteryRepository != null && user.deviceID.isNotBlank()
+        val status = when {
+            refreshFailed && lottery == null -> CampsiteWaitlistStatus.LOAD_FAILED
+            lotteryRepository?.lotteriesLoaded == false -> CampsiteWaitlistStatus.LOADING
+            lottery == null -> CampsiteWaitlistStatus.UNAVAILABLE
+            lottery.drawn -> CampsiteWaitlistStatus.DRAWN
+            committedMembership ?: listenerHasMember -> CampsiteWaitlistStatus.JOINED
+            else -> joinStatus(lottery, user.deviceID)
+        }
+        return CampsiteWaitlistState(
+            lotteryId = lottery?.id,
+            status = status,
+            canChangeMembership = canChangeMembership,
+            actionEnabled = canChangeMembership && operation?.pending == null && !awaitingListener,
+            pending = operation?.pending,
+            refreshFailed = refreshFailed && lottery != null,
+            joinResult = listingOperation?.joinResult
+                ?: operation?.joinResult?.takeIf { it == JoinWaitlistResult.LISTING_CHANGED },
+            leaveResult = listingOperation?.leaveResult
+        )
+    }
+
+    /**
+     * Handles Join or Leave from a details button. Rechecks the selected listing and the
+     * user's eligibility, then sends the campsite name, user and displayed lottery ID to
+     * [LotteryRepository.joinLotteryWaitlist] or [LotteryRepository.leaveLotteryWaitlist].
+     * The repository checks the persisted records again when it performs the transaction.
+     */
+    fun changeWaitlist(
+        action: CampsiteWaitlistAction,
+        campsiteName: String,
+        user: User?,
+        displayedLotteryId: String?
+    ) {
+        val repository = lotteryRepository ?: return
+        if (user == null || displayedLotteryId == null || waitlistOperation?.pending != null) return
+
+        val current = waitlistState(findCampsite(campsiteName), user) ?: return
+        if (current.lotteryId != displayedLotteryId) {
+            if (action == CampsiteWaitlistAction.JOIN) {
+                waitlistOperation = WaitlistOperation(displayedLotteryId, joinResult = JoinWaitlistResult.LISTING_CHANGED)
+            }
+            return
+        }
+        if (!current.actionEnabled || current.status != action.requiredStatus) return
+
+        val request = WaitlistOperation(displayedLotteryId, pending = action)
+        waitlistOperation = request
+        when (action) {
+            CampsiteWaitlistAction.JOIN -> repository.joinLotteryWaitlist(campsiteName, user, displayedLotteryId) { result ->
+                if (waitlistOperation === request) {
+                    waitlistOperation = WaitlistOperation(
+                        displayedLotteryId,
+                        committedMembership = if (result == JoinWaitlistResult.JOINED) true else null,
+                        joinResult = result
+                    )
+                }
+            }
+            CampsiteWaitlistAction.LEAVE -> repository.leaveLotteryWaitlist(campsiteName, user, displayedLotteryId) { success ->
+                if (waitlistOperation === request) {
+                    waitlistOperation = WaitlistOperation(
+                        displayedLotteryId,
+                        committedMembership = if (success) false else null,
+                        leaveResult = success
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * Returns membership decisions to the Firestore listener once it agrees with a successful
+     * write. Until then [waitlistState] shows the confirmed result and holds the next tap.
+     */
+    fun reconcileWaitlist(campsite: Campsite?, user: User?) {
+        val operation = waitlistOperation ?: return
+        val membership = operation.committedMembership ?: return
+        val lottery = displayedLottery(campsite) ?: return
+        if (user != null && lottery.id == operation.lotteryId && (user.deviceID in lottery.waitlist) == membership) {
+            waitlistOperation = operation.copy(committedMembership = null)
+        }
+    }
+
+    /** Discards this details visit's button result and detaches any outstanding write callback. */
+    fun clearWaitlist() {
+        waitlistOperation = null
+    }
+
+    /** Chooses the most recent matching undrawn lottery, or the latest draw to explain that entry has ended. */
+    private fun displayedLottery(campsite: Campsite?): Lottery? {
+        if (campsite == null) return null
+        return LotteryRepository.currentCampsiteLottery(campsite)
+            ?: campsite.lotteryCollection.filter { campsite.name in it.campsiteIds }
+                .maxByOrNull { it.period.registrationStart }
+    }
+
+    /** Checks all participating owners and registration rules, then supplies the reason the Join button is unavailable. */
+    private fun joinStatus(lottery: Lottery, userId: String): CampsiteWaitlistStatus {
+        val now = LocalDateTime.now(AlbertaTime.zone)
+        // After a successful leave the listener may still count the entrant against capacity.
+        val availableLottery = if (userId in lottery.waitlist) lottery.copy(waitlist = lottery.waitlist - userId) else lottery
+        val ownerIds = lottery.campsiteIds.mapNotNull { findCampsite(it)?.ownerID }
+        return when {
+            LotteryRepository.canJoinWaitlist(availableLottery, userId, ownerIds, now) -> CampsiteWaitlistStatus.OPEN
+            now.isBefore(lottery.period.registrationStart) -> CampsiteWaitlistStatus.NOT_OPEN
+            !lottery.period.registrationIsOpen(now) -> CampsiteWaitlistStatus.CLOSED
+            availableLottery.waitlistCapacity > 0 && availableLottery.waitlist.size >= availableLottery.waitlistCapacity ->
+                CampsiteWaitlistStatus.FULL
+            else -> CampsiteWaitlistStatus.INELIGIBLE
+        }
+    }
+
+    /** Whether the details screen can show live reviews and ratings. */
+    internal val hasFeedback: Boolean get() = feedbackRepository != null
+
+    /** Opens the feedback section for one campsite and viewer when feedback is available. */
+    internal fun feedbackFor(campsiteName: String, user: User?): Feedback? =
+        feedbackRepository?.let { Feedback(campsiteName, user, it) }
+
+    /**
+     * Connects the ratings and reviews on one details screen to [FeedbackRepository].
+     * The campsite name is the Firestore campsite ID. The viewer's device ID identifies their
+     * own feedback, while [findUser] resolves the public display names of other authors.
+     */
+    internal inner class Feedback(
+        private val campsiteName: String,
+        private val user: User?,
+        private val repository: FeedbackRepository
+    ) {
+        private var reviews by mutableStateOf(emptyList<Review>())
+        private var ratings by mutableStateOf(emptyList<Rating>())
+        private var message by mutableStateOf<CampsiteFeedbackState.Message?>(null)
+        private var active = false
+
+        /** A reserved stay at this campsite must have started before the viewer can post. */
+        var canSubmit by mutableStateOf(false)
+            private set
+
+        /** Admins may remove ratings and reviews, including feedback left by other users. */
+        val canModerate = user?.userType?.trim().equals("admin", ignoreCase = true)
+
+        val state: CampsiteFeedbackState
+            get() {
+                val authorIds = reviews.map { it.entrantId } + ratings.map { it.entrantId }
+                val authorNames = buildMap {
+                    for (id in authorIds.distinct()) {
+                        val name = findUser(id)?.name?.trim()
+                        if (!name.isNullOrEmpty()) put(id, name)
+                    }
+                }
+                return CampsiteFeedbackState(
+                    reviews = reviews,
+                    ratings = ratings,
+                    authorNames = authorNames,
+                    ownRating = ratings.firstOrNull { it.entrantId == user?.deviceID },
+                    ownReview = reviews.firstOrNull { it.entrantId == user?.deviceID },
+                    showStayRequired = user != null && !canSubmit && !canModerate,
+                    message = message
+                )
+            }
+
+        /**
+         * Starts both Firestore listeners and checks the viewer's reservation. The flow calls
+         * the returned function when the section leaves composition, so later callbacks for
+         * this campsite or viewer cannot change the feedback shown on screen.
+         */
+        fun observe(): () -> Unit {
+            active = true
+            val reviewListener = repository.listenToReviews(campsiteName) { if (active) reviews = it }
+            val ratingListener = repository.listenToRatings(campsiteName) { if (active) ratings = it }
+            if (user != null) {
+                repository.canGiveFeedback(user, campsiteName) { if (active) canSubmit = it }
+            }
+            return {
+                active = false
+                reviewListener.remove()
+                ratingListener.remove()
+            }
+        }
+
+        /** Saves the viewer's stars. The repository rechecks eligibility before writing. */
+        fun submitRating(stars: Int) {
+            if (!active || !canSubmit || user == null) return
+            repository.submitRating(user, campsiteName, stars) { showResult(it, "Thanks! Your rating was saved.") }
+        }
+
+        /** Posts or updates the viewer's written review for this campsite. */
+        fun submitReview(draft: String) {
+            if (!active || !canSubmit || user == null) return
+            repository.submitReview(user, campsiteName, draft) { showResult(it, "Thanks! Your review was posted.") }
+        }
+
+        /** Removes a rating by its document ID when the viewer is an admin. */
+        fun removeRating(ratingId: String) {
+            if (!active || !canModerate || user == null) return
+            repository.removeRating(user, ratingId) { showResult(it, "Rating removed.") }
+        }
+
+        /** Removes a review by its document ID when the viewer is an admin. */
+        fun removeReview(reviewId: String) {
+            if (!active || !canModerate || user == null) return
+            repository.removeReview(user, reviewId) { showResult(it, "Review removed.") }
+        }
+
+        private fun showResult(error: String?, confirmation: String) {
+            if (active) message = CampsiteFeedbackState.Message(error ?: confirmation, isError = error != null)
+        }
+    }
+}
+
+/**
+ * Drives the waitlist section of the campsite details screen. [CampsiteController.waitlistState]
+ * selects one status for the displayed lottery and user. Only [OPEN] and [JOINED] display buttons.
+ */
+internal enum class CampsiteWaitlistStatus {
+    /** The lottery listener is loading its first set of listings. */
+    LOADING,
+    /** The listener failed before it supplied a matching listing. */
+    LOAD_FAILED,
+    /** Loading finished without a lottery for this campsite. */
+    UNAVAILABLE,
+    /** The selected lottery has already been drawn. */
+    DRAWN,
+    /** The user belongs to the waitlist. They can leave an undrawn lottery even after registration closes. */
+    JOINED,
+    /** Registration starts in the future. */
+    NOT_OPEN,
+    /** The registration period has ended. */
+    CLOSED,
+    /** The waitlist has reached its configured capacity. */
+    FULL,
+    /** Another entry rule prevents joining, such as owning one of the participating campsites. */
+    INELIGIBLE,
+    /** The entrant can join the displayed listing. */
+    OPEN
+}
+
+/**
+ * The action sent when a user taps a waitlist button. [CampsiteController.changeWaitlist]
+ * rechecks [requiredStatus] against the latest listing before submitting the request.
+ */
+internal enum class CampsiteWaitlistAction(val requiredStatus: CampsiteWaitlistStatus) {
+    /** The Join Waitlist button asks to add the user to an open lottery. */
+    JOIN(CampsiteWaitlistStatus.OPEN),
+    /** The Leave waitlist button asks to remove the user from a lottery they have joined. */
+    LEAVE(CampsiteWaitlistStatus.JOINED)
+}
+
+/**
+ * Describes what the campsite details screen displays and what its button can do.
+ *
+ * @property lotteryId Identifies the listing the user saw when they tapped Join or Leave.
+ * @property status Selects a button or an explanation of why membership cannot change.
+ * @property canChangeMembership The controller has a lottery repository and an identified user.
+ * @property actionEnabled The button can accept a tap with no outstanding membership change.
+ * @property pending Action being submitted, used to label the button while it completes.
+ * @property refreshFailed The screen is showing a previous listing after a refresh error.
+ * @property joinResult Outcome of the last join, including when the displayed listing changed.
+ * @property leaveResult True after a successful leave, false after failure, or null before a result.
+ */
+internal data class CampsiteWaitlistState(
+    val lotteryId: String?,
+    val status: CampsiteWaitlistStatus,
+    val canChangeMembership: Boolean,
+    val actionEnabled: Boolean,
+    val pending: CampsiteWaitlistAction?,
+    val refreshFailed: Boolean,
+    val joinResult: JoinWaitlistResult?,
+    val leaveResult: Boolean?
+)
+
+/**
+ * Tracks a single request while its write and the lottery listener finish independently.
+ * [committedMembership] is true after joining and false after leaving. The controller clears
+ * it when the listener reports the same membership, keeping the result message visible.
+ */
+private data class WaitlistOperation(
+    val lotteryId: String,
+    val pending: CampsiteWaitlistAction? = null,
+    val committedMembership: Boolean? = null,
+    val joinResult: JoinWaitlistResult? = null,
+    val leaveResult: Boolean? = null
+)

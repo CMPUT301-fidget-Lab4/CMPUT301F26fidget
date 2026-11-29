@@ -83,5 +83,6 @@ internal fun LotteryDateTimeFields(
     }
 }
 
+/** Initial Alberta date and time, rounded down to the minute, when the field has no parseable value. */
 private fun defaultPickerTime(): LocalDateTime =
     LocalDateTime.now(AlbertaTime.zone).withSecond(0).withNano(0)

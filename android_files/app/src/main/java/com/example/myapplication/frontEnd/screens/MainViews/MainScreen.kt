@@ -25,8 +25,14 @@ import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATION
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
+/** Associates a dashboard button's label with its navigation destination and Compose test tag. */
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
+/**
+ * Builds the dashboard for [userProfile] and shows its latest supplied notification.
+ * Search for campsites opens the full catalog. Owners and admins also see View my campsites,
+ * which opens the listings they own. Selecting a row in either list leads to the same details screen.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(

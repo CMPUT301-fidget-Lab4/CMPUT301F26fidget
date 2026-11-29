@@ -48,6 +48,11 @@ class AndroidAddressGeocoder(
 
     private val appContext = context.applicationContext
 
+    /**
+     * Returns latitude and longitude from the first matching address, or null for an empty address,
+     * an unavailable geocoder, or a result without coordinates. On Android 13 and later the callback
+     * has a timeout. Earlier releases run the blocking lookup on an I/O dispatcher.
+     */
     override suspend fun findCoordinates(address: String): Coordinates? {
         if (address.isBlank() || !Geocoder.isPresent()) {
             return null
@@ -76,10 +81,12 @@ class AndroidAddressGeocoder(
         suspendCancellableCoroutine { continuation ->
             try {
                 geocoder.getFromLocationName(address, 1, object : Geocoder.GeocodeListener {
+                    /** Delivers the first address match if the caller is still waiting. */
                     override fun onGeocode(addresses: MutableList<Address>) {
                         if (continuation.isActive) continuation.resume(addresses.firstOrNull())
                     }
 
+                    /** Completes a pending lookup with null when the Android geocoder reports a failure. */
                     override fun onError(errorMessage: String?) {
                         if (continuation.isActive) continuation.resume(null)
                     }

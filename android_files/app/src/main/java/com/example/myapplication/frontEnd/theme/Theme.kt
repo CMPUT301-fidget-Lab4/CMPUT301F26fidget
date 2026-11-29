@@ -32,6 +32,10 @@ private val LightColorScheme = lightColorScheme(
     */
 )
 
+/**
+ * Applies the app's Material typography and light or dark palette to [content]. With
+ * [dynamicColor] enabled, Android 12 and newer supply the colors from the device theme.
+ */
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

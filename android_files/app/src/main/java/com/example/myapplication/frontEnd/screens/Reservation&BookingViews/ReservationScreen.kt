@@ -63,17 +63,17 @@ import java.time.format.DateTimeFormatter
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 /**
- * Shows reservations grouped by status, with the actions this user can take.
+ * Listens for the signed-in user's reservations and groups them by invitation, stay, or cancellation.
+ * Entrants can respond to invitations and manage their stays. Owners see their reservations, and admins
+ * can manage all reservations. The screen distinguishes cached results from loading and read failures.
  *
- * Entrant: reserve or decline invitations, cancel and rebook future stays.
- * Owner: manage their lotteries' reservations. Admin: manage all reservations.
- *
- * @param navController Used for the back button.
- * @param user The logged-in user.
- * @param campsites All loaded campsites, used to look up occupancy.
- * @param reservationRepository Loads and changes reservations.
- * @param scheduleRepository Loads booking schedules for picking dates.
- * @param users Loaded profiles used to show entrant names to management.
+ * @param category Optional category selected from the reservations menu.
+ * @param campsites Catalog used for occupancy, available campsites and their policies.
+ * @param reservationRepository Supplies live reservations and commits status changes.
+ * @param scheduleRepository Loads the schedule for an invitation so the winner can choose available dates.
+ * @param users Loaded profiles used to identify entrants.
+ * @param lotteryRepository Enables the booking-period editor for owners and admins when provided.
+ * @param navController Opens a reservation conversation or returns to the previous screen.
  */
 @Composable
 fun ReservationScreen(
@@ -639,5 +639,6 @@ private fun ReserveDialog(
     )
 }
 
+/** Formats a reservation status for display on its card. */
 private fun statusLabel(status: ReservationStatus): String =
     status.name.lowercase().replaceFirstChar { it.uppercase() }

@@ -1,9 +1,14 @@
 package com.example.myapplication.features.profile
 
-/** Pure deletion plan. Null means delete; other values are fields to update. */
+/** Plans the coordinated Firestore changes for profile removal. The repository reads the documents and commits the plan. */
 internal object ProfileDeletionPlan {
+    /**
+     * Document [paths] to read for cleanup. [structuralLotteryPaths] identifies copies whose
+     * ownership, membership or draw state must be checked again inside the transaction.
+     */
     data class Discovery(val paths: Set<String>, val structuralLotteryPaths: Set<String>)
 
+    /** Recognizes a lottery document inside a campsite's lottery subcollection. */
     private fun String.isLotteryPath(): Boolean =
         split('/').let { parts -> parts.size == 4 && parts[2] == "lottery" }
 
@@ -66,12 +71,13 @@ internal object ProfileDeletionPlan {
             .all { field -> initial[path]?.get(field) == current[path]?.get(field) }
     }
 
+    /** Selects lottery copies that will be deleted or will change owner or participating campsites. */
     private fun structurallyChangedLotteryPaths(changes: Map<String, Map<String, Any?>?>): Set<String> =
         changes.filter { (path, fields) ->
             path.isLotteryPath() && (fields == null || "campsiteIds" in fields || "ownerId" in fields)
         }.keys
 
-    /** Finds the result paths a profile cleanup must read, including results not yet committed. */
+    /** Collects lottery IDs where the user appears on a waitlist or among the winners so cleanup can check pending draw results. */
     fun participatingLotteryIds(userId: String, docs: Map<String, Map<String, Any?>>): Set<String> =
         docs.asSequence()
             .filter { (path, data) ->

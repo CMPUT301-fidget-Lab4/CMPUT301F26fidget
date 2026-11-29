@@ -10,5 +10,6 @@ import java.time.ZoneOffset
  * This setting is for current and future app dates, not historical conversions.
  */
 object AlbertaTime {
+    /** Shared offset used when comparing lottery deadlines, reservation stays and feedback eligibility times. */
     val zone: ZoneOffset = ZoneOffset.ofHours(-6)
 }

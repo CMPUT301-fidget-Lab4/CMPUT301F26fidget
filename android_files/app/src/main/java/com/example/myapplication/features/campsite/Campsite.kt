@@ -3,6 +3,7 @@ package com.example.myapplication.features.campsite
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.lottery.Lottery
 import com.google.firebase.firestore.Exclude
+import com.google.firebase.firestore.IgnoreExtraProperties
 
 /**
  * A campsite that a campsite owner lists and an admin can manage.
@@ -34,21 +35,23 @@ import com.google.firebase.firestore.Exclude
  * @param description A description of the campsite and its amenities.
  * @param occupancy The maximum number of people the campsite holds.
  * @param photo The campsite's photo as a Base64 string.
- * @param tags Keywords describing the campsite.
- * @param ownerID Device ID of the campsite's owner.
+ * @param tags Ordered keywords stored as a Firestore array. Defaults to an empty list.
+ * @param ownerID Device ID of the owner. The owner list checks this field when resolving profile campsite IDs.
  * @param rating The average rating, kept up to date by FeedbackRepository.
  * @param termsAndConditions The rules and policies for staying at the campsite.
- * @param inLottery true while the campsite has an undrawn lottery.
+ * @param inLottery Stored flag for an active lottery. The details route uses [lotteryCollection]
+ * to identify the actual draw and check whether the signed-in user can join it.
  * @param ratingTotal Sum of all ratings' stars, used to update [rating].
  * @param ratingCount Number of ratings, used to update [rating].
  */
+@IgnoreExtraProperties
 class Campsite(
     val name: String = "",
     val location: CampsiteLocation? = null,
     val description: String = "",
     val occupancy: Int = 0,
     val photo: String = "",
-    val tags: String = "",
+    val tags: List<String> = emptyList(),
     val ownerID: String = "",
     var rating: Double = 0.0,
     var termsAndConditions: String = "",
@@ -57,8 +60,9 @@ class Campsite(
     var ratingCount: Long = 0
 ) {
     /**
-     * Current and past lotteries that include this campsite.
-     * Set by the repository; not saved in the campsite document.
+     * Current and past lotteries whose participating campsite IDs include this document.
+     * The repository attaches these records after loading them. Selecting a campsite then lets
+     * its details route resolve the draw ID to send with a join or leave request.
      */
     @get:Exclude
     var lotteryCollection: List<Lottery> = emptyList()
@@ -70,3 +74,9 @@ class Campsite(
     @get:Exclude
     var bookingSchedules: List<BookingSchedule<*>> = emptyList()
 }
+
+/** Cleans up tag labels while retaining the order and spelling of each first entry. */
+internal fun normalizeCampsiteTags(tags: List<String>): List<String> =
+    tags.map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinctBy(String::lowercase)

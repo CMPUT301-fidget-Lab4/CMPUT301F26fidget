@@ -8,6 +8,7 @@ import android.util.Base64
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
 
+/** Converts between a picker URI, the compact JPEG string stored in [Campsite.photo], and a display bitmap. */
 object CampsitePhotoCodec {
     private const val MAX_SIDE = 800
     private const val JPEG_QUALITY = 70

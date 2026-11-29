@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.navigation.compose.rememberNavController
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteListScreen
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
@@ -31,7 +30,7 @@ class CampsiteListFilterUiTest {
 
     @Before fun setUp() {
         composeRule.setContent {
-            CampsiteListScreen(rememberNavController(), null, campsites, ownedOnly = false)
+            CampsiteListScreen(campsites = campsites, onOpenCampsite = {}, onBack = {}, currentLottery = { null })
         }
     }
 

@@ -65,6 +65,7 @@ class FeedbackRepository(
             .addOnFailureListener { onResult(false) }
     }
 
+    /** Looks up the user's reserved stays at the campsite and checks whether one has started. */
     private fun checkEligible(user: User, campsiteId: String): Task<Boolean> {
         if (!isValidDocumentId(user.deviceID) || !isValidDocumentId(campsiteId)) {
             return Tasks.forResult(false)
@@ -299,6 +300,7 @@ class FeedbackRepository(
     // Helpers
     // ---------------------------------------------------------------
 
+    /** Subscribes to a rating or review query, skips unreadable documents, and returns a registration to remove on exit. */
     private fun <T : Any> listen(
         query: Query,
         type: Class<T>,
@@ -322,12 +324,14 @@ class FeedbackRepository(
             onChange(items)
         }
 
+    /** Loads the campsite's saved sum and count of stars, defaulting each absent field to zero. */
     private fun readTotals(campsite: DocumentSnapshot): RatingTotals =
         RatingTotals(
             total = campsite.getLong("ratingTotal") ?: 0,
             count = campsite.getLong("ratingCount") ?: 0
         )
 
+    /** Prepares the average, sum and count that a rating transaction writes together on the campsite. */
     private fun totalsFields(totals: RatingTotals): Map<String, Any> = mapOf(
         "rating" to totals.average,
         "ratingTotal" to totals.total,
@@ -346,6 +350,7 @@ class FeedbackRepository(
         }
     }
 
+    /** Checks the profile role before allowing moderation of a rating or review. */
     private fun isAdmin(user: User): Boolean =
         user.userType.trim().equals("admin", ignoreCase = true)
 

@@ -31,6 +31,11 @@ import java.time.LocalDateTime
 class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.firestore) {
     private val scheduleRef = db.collection("bookingSchedules")
 
+    /**
+     * Availability presented by the campsite list, including the source and status of its last refresh.
+     * A null [schedules] means the first list is unavailable. An empty list means the query returned no schedules.
+     * A failed refresh can leave earlier schedules available alongside [error].
+     */
     @ConsistentCopyVisibility
     data class Catalog internal constructor(
         val schedules: List<BookingSchedule<Lottery>>? = null,
@@ -38,6 +43,7 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
         val error: Exception? = null,
         val checking: Boolean = schedules == null && error == null
     ) {
+        /** Groups schedules by participating campsite ID so a date filter can look up that campsite's stay windows. */
         val byCampsite = schedules
             ?.flatMap { schedule -> schedule.registration.campsiteIds.map { id -> id to schedule } }
             ?.groupBy({ it.first }, { it.second })
@@ -192,6 +198,7 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
             }
         }
 
+        /** Checks that a lottery ID can be used as one Firestore document path segment. */
         private fun isDocumentId(value: String): Boolean = value.isNotBlank() && '/' !in value
 
         /** Omitted legacy fields default to empty. An explicitly stored null is invalid. */

@@ -25,7 +25,10 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
 
-/** Displays account lookup status and signup, or redirects a registered user to MainScreen. */
+/**
+ * Observes the account lookup for this device. A registered profile opens the dashboard, an
+ * unregistered profile sees Sign up, and a pending or failed lookup shows its status.
+ */
 @Composable
 fun HomeScreen(
     navController: NavController,

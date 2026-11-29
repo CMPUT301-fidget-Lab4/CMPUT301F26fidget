@@ -75,9 +75,8 @@ fun WaitlistScreen(
 }
 
 /**
- * Checks the current profile before displaying owner/admin waitlist details.
- * Entrants cannot reach member details through this route, even with a known lottery ID.
- * Future public waitlist access must explicitly use [WaitlistScreen] without contact details.
+ * Checks [user]'s access to [lottery] before showing its member roster and contact details.
+ * An unavailable lottery or a user without roster access sees a status message and Back button.
  */
 @Composable
 fun LotteryWaitlistScreen(
@@ -103,10 +102,9 @@ fun LotteryWaitlistScreen(
 }
 
 /**
- * Shared leave action for a joined, undrawn lottery. Prevents duplicate submissions.
- * @param onLeave Commits removal and invokes its callback with the result.
- * @param onResult Lets the parent keep feedback visible even after its lottery card disappears.
- * @param testTag Stable tag for either the campsite details or lottery information screen.
+ * Shows Leave waitlist when [user] belongs to the undrawn [lottery] and the repository's role check permits leaving.
+ * Tapping starts [onLeave] and disables repeat taps while the result is pending. [onResult] lets
+ * the lottery information screen report success or failure even if the listing disappears from the list.
  */
 @Composable
 fun LeaveWaitlistButton(
