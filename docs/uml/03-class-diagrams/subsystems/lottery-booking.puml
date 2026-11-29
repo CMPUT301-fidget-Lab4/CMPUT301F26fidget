@@ -1,0 +1,100 @@
+@startuml
+!include ../../styles/theme.puml
+title Lottery and booking classes
+top to bottom direction
+hide circle
+hide empty members
+skinparam nodesep 55
+skinparam ranksep 54
+
+package "Lottery models" {
+  class Lottery #EDE9FA {
+    +id : String
+    +ownerId : String
+    +period : Registration
+    +bookingSchedule : BookingScheduleReference {readOnly}
+    +campsiteIds : List<String>
+    +waitlistIds : List<String> {readOnly}
+    +numWinners : Int
+    +waitlistCapacity : Int
+    +drawn : Boolean
+  }
+
+  class Registration #EDE9FA {
+    +registrationStart : LocalDateTime
+    +registrationEnd : LocalDateTime
+    +registrationIsOpen(now : LocalDateTime) : Boolean
+  }
+
+  class BookingScheduleReference #EDE9FA {
+    +id : String {readOnly}
+  }
+}
+
+package "Booking models" {
+  class "BookingSchedule<RegistrationType : Any>" as BookingScheduleTemplate #EDE9FA {
+    +registration : RegistrationType {readOnly}
+    +bookingStart : LocalDateTime
+    +bookingEnd : LocalDateTime
+    +campsitePeriods : Map<String, Booking> {readOnly}
+    -bookings : MutableList<Booking> {readOnly}
+    +periodFor(campsiteId : String) : Booking
+    +addBooking(booking : Booking, occupancy : Int) : Boolean
+    +getBookings() : List<Booking>
+  }
+
+  class "BookingSchedule&#60;Lottery&#62;" as BookingSchedule #EDE9FA
+
+  class "Booking" as ScheduleBooking #EDE9FA {
+    .. Nested in BookingSchedule ..
+    +entrantId : String [0..1] {readOnly}
+    +campsiteId : String {readOnly}
+    +startDate : LocalDateTime {readOnly}
+    +endDate : LocalDateTime {readOnly}
+    +covers(day : LocalDate) : Boolean
+  }
+
+  class Reservation #EDE9FA {
+    +lotteryId : String
+    +ownerId : String
+    +entrantId : String
+    +campsiteId : String
+    +status : ReservationStatus
+    +canChooseDates() : Boolean
+    +decline() : Boolean
+    +unreject() : Boolean
+  }
+
+  enum ReservationStatus <<enumeration>> #EDE9FA {
+    INVITED
+    RESERVED
+    DECLINED
+    CANCELLED
+    REJECTED
+  }
+}
+
+Lottery "1" *-left- "1" Registration : period (when entrants can join)
+Lottery -down-> "1" BookingScheduleReference : bookingSchedule
+BookingScheduleReference "0..*" -down-> "0..1" BookingSchedule : identifies schedule by id
+BookingSchedule -up-> "1" Lottery : registration
+BookingSchedule .down.> BookingScheduleTemplate : <<bind>>\n<RegistrationType -> Lottery>
+BookingScheduleTemplate "1" *-down- "0..*" ScheduleBooking : bookings
+BookingScheduleTemplate "1" *-down- "0..*" ScheduleBooking : campsitePeriods
+Reservation .left.> BookingSchedule : checks and adds a stay
+Reservation .down.> ReservationStatus : uses as status type
+
+note bottom of ScheduleBooking
+  The diamonds apply to entries stored as part of the schedule.
+  **bookings** holds confirmed stays with an entrant ID.
+  **campsitePeriods** holds optional windows by campsite ID,
+  with no entrant assigned. Other campsites use the default dates.
+end note
+
+note right of Reservation
+  An invitation becomes RESERVED after the
+  schedule accepts a Booking for the selected
+  campsite and dates. The reservation keeps its
+  own status and dates. The schedule keeps the stay.
+end note
+@enduml

@@ -1,0 +1,182 @@
+@startuml
+!include ../styles/theme.puml
+title Core classes | Campsites, lotteries and reservations
+top to bottom direction
+hide circle
+skinparam linetype spline
+skinparam nodesep 65
+skinparam ranksep 68
+
+package "Profiles" {
+  class User #EDE9FA {
+    .. Primary constructor properties ..
+    {field} +userType : String = "" {readOnly}
+    {field} +name : String = "" {readOnly}
+    {field} +email : String = "" {readOnly}
+    {field} +phoneNumber : String = "" {readOnly}
+    {field} +deviceID : String = ""
+    {field} +campsiteIds : List<String> = emptyList()
+    {field} +joinedLotteries : List<JoinedLottery> = emptyList()
+    {field} +lotteryAlertsEnabled : Boolean = true {readOnly}
+  }
+
+  class JoinedLottery #EDE9FA {
+    {field} +lotteryId : String = ""
+    {field} +campsiteName : String = ""
+  }
+}
+
+package "Listings" {
+  class Campsite #EDE9FA {
+    .. Primary constructor properties ..
+    {field} +name : String = "" {readOnly}
+    {field} +location : CampsiteLocation? = null {readOnly}
+    {field} +description : String = "" {readOnly}
+    {field} +occupancy : Int = 0 {readOnly}
+    {field} +photo : String = "" {readOnly}
+    {field} +tags : String = "" {readOnly}
+    {field} +ownerID : String = "" {readOnly}
+    {field} +rating : Double = 0.0
+    {field} +termsAndConditions : String = ""
+    {field} +inLottery : Boolean = false
+    {field} +ratingTotal : Long = 0
+    {field} +ratingCount : Long = 0
+    .. Other properties ..
+    {field} +lotteryCollection : List<Lottery> = emptyList()
+    {field} +bookingSchedules : List<BookingSchedule<*>> = emptyList()
+  }
+
+  class CampsiteLocation #EDE9FA {
+    {field} +address : String = ""
+    {field} +geoPoint : GeoPoint? = null
+    {field} +/isValid : Boolean {readOnly}
+    +withCoordinates(coordinates : Coordinates) : CampsiteLocation
+  }
+
+  class Coordinates #EDE9FA {
+    {field} +latitude : Double {readOnly}
+    {field} +longitude : Double {readOnly}
+  }
+
+  class Lottery #EDE9FA {
+    .. Primary constructor properties ..
+    {field} +id : String = ""
+    {field} +ownerId : String = ""
+    {field} +campsites : Map<String, Campsite?>
+    {field} +period : Registration = Registration()
+    {field} +numWinners : Int = 1
+    {field} +waitlistCapacity : Int = 0
+    {field} +waitlist : Map<String, User?> = emptyMap()
+    {field} +winners : List<String> = emptyList()
+    {field} +drawn : Boolean = false
+    {field} +bookingSchedule : BookingScheduleReference = BookingScheduleReference(id) {readOnly}
+    {field} +createdById : String = "" {readOnly}
+    .. Changed inputs in ID-based constructor ..
+    {field} campsiteIds : List<String> = emptyList() (replaces campsites)
+    {field} waitlist : List<String> = emptyList()
+    .. Derived properties ..
+    {field} +/campsiteIds : List<String>
+    {field} +/waitlistIds : List<String> {readOnly}
+  }
+
+  class Registration #EDE9FA {
+    {field} +registrationStart : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
+    {field} +registrationEnd : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
+  }
+
+  class BookingScheduleReference #EDE9FA {
+    {field} +id : String {readOnly}
+  }
+}
+
+package "Booking" {
+  class "BookingSchedule<RegistrationType : Any>" as ScheduleTemplate #EDE9FA {
+    .. Primary constructor properties ..
+    {field} +registration : RegistrationType {readOnly}
+    {field} +bookingStart : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
+    {field} +bookingEnd : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
+    .. Additional constructor input ..
+    {field} campsitePeriods : Map<String, Booking> = emptyMap()
+    .. Other properties ..
+    {field} +campsitePeriods : Map<String, Booking> {readOnly}
+    {field} -bookings : MutableList<Booking> = mutableListOf() {readOnly}
+  }
+
+  class "BookingSchedule&#60;Lottery&#62;" as BookingSchedule #EDE9FA
+
+  class "Booking" as ScheduleBooking #EDE9FA {
+    .. Nested in BookingSchedule ..
+    {field} +entrantId : String? = null {readOnly}
+    {field} +campsiteId : String = "" {readOnly}
+    {field} +startDate : LocalDateTime {readOnly}
+    {field} +endDate : LocalDateTime {readOnly}
+  }
+
+  class Reservation #EDE9FA {
+    .. Primary constructor properties ..
+    {field} +id : String = ""
+    {field} +lotteryId : String = ""
+    {field} +ownerId : String = ""
+    {field} +entrantId : String = ""
+    {field} +campsiteId : String = ""
+    {field} +bookingStart : String = ""
+    {field} +bookingEnd : String = ""
+    {field} +status : ReservationStatus = ReservationStatus.INVITED
+    {field} +createdAt : Long = System.currentTimeMillis()
+    {field} +updatedAt : Long = createdAt
+    {field} +cancellationReason : String = ""
+    .. Derived properties ..
+    {field} +/bookingStartDate : LocalDateTime? {readOnly}
+    {field} +/bookingEndDate : LocalDateTime? {readOnly}
+  }
+
+  enum ReservationStatus <<enumeration>> #EDE9FA {
+    INVITED
+    RESERVED
+    DECLINED
+    CANCELLED
+    REJECTED
+  }
+}
+
+' Composition represents stored parts of the domain records.
+User "1" *-left- "0..*" JoinedLottery : stored joinedLotteries
+Lottery "1" *-up- "1" Registration : period (when entrants can join)
+ScheduleTemplate "1" *-down- "0..*" ScheduleBooking : bookings (confirmed stays)
+ScheduleTemplate "1" *-down- "0..*" ScheduleBooking : campsitePeriods (date overrides)
+
+Campsite "0..*" -up-> "0..1" CampsiteLocation : location
+CampsiteLocation .left.> Coordinates : withCoordinates()
+Campsite "0..*" -up-> "0..1" User : ownerID
+Campsite "0..*" <-right-> "0..*" Lottery : lotteryCollection / campsites
+Lottery "0..*" -up-> "0..*" User : waitlist members
+Campsite "0..*" -down-> "0..*" BookingSchedule : bookingSchedules (loaded)
+Lottery -down-> "1" BookingScheduleReference : bookingSchedule
+BookingScheduleReference "0..*" -down-> "0..1" BookingSchedule : identifies schedule by id
+BookingSchedule "0..*" -up-> "1" Lottery : registration
+BookingSchedule .down.> ScheduleTemplate : <<bind>>\n<RegistrationType -> Lottery>
+Reservation "0..*" -up-> "0..1" Lottery : lotteryId
+Reservation "0..*" -up-> "0..1" Campsite : selected site via campsiteId
+Reservation "0..*" -up-> "0..1" User : entrantId
+Reservation "0..*" -up-> "0..1" User : ownerId
+Reservation .left.> BookingSchedule : adds a stay before confirming
+Reservation .down.> ReservationStatus : status type
+
+note top of CampsiteLocation
+  Firestore embeds address and geoPoint.
+  isValid is derived and excluded from storage.
+end note
+
+note bottom of ScheduleBooking
+  **bookings** holds confirmed stays with an entrant ID.
+  **campsitePeriods** holds date overrides keyed by campsite ID.
+  Overrides have no entrant. Other sites use the schedule's default dates.
+end note
+
+note bottom of Reservation
+  The schedule checks availability before accepting a Booking.
+  On success, the Reservation keeps the chosen campsite and dates
+  and changes to RESERVED. The schedule keeps the confirmed stay.
+end note
+
+@enduml

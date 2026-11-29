@@ -1,0 +1,37 @@
+@startuml
+!include ../styles/theme.puml
+title Campsite lottery · user goals
+left to right direction
+
+actor "App user" as AppUser
+actor "Campsite owner" as Owner
+actor "Administrator" as Admin
+
+rectangle "Campsite lottery Android app" {
+  usecase "Set up or manage\na device profile" as Profile $PRESENTATION
+  usecase "Browse campsites\nand campsite feedback" as Browse $PRESENTATION
+  usecase "Join a lottery waitlist" as Waitlist $PRESENTATION
+  usecase "Respond to a reservation\ninvitation and choose dates" as Booking $PRESENTATION
+  usecase "View lottery results\nand send reservation messages" as Results $PRESENTATION
+  usecase "Rate or review an eligible stay" as Feedback $PRESENTATION
+  usecase "Manage campsites, lotteries\nand booking periods" as Manage $PRESENTATION
+  usecase "Browse profiles and active waitlists,\nand review reservations/messages" as Oversight $PRESENTATION
+  usecase "Moderate ratings and reviews" as Moderation $PRESENTATION
+}
+
+AppUser -- Profile
+AppUser -- Browse
+AppUser -- Waitlist
+AppUser -- Booking
+AppUser -- Results
+AppUser -- Feedback
+Owner -- Manage
+Admin -- Oversight
+Admin -- Moderation
+
+legend bottom
+  Stick figure = interaction role. Oval = user goal. Solid line = participation.
+  App user groups common and entrant-facing journeys. Individual interactions
+  depend on profile role, record membership and eligibility checks.
+endlegend
+@enduml

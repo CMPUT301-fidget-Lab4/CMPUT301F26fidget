@@ -1,0 +1,36 @@
+' Shared palette. Diagram-specific legends explain the meaning of each relationship.
+!$APP = "#E8EFF8"
+!$PRESENTATION = "#E2F4F0"
+!$DOMAIN = "#EDE9FA"
+!$DATA = "#FFF1D8"
+!$EXTERNAL = "#E9EDF2"
+!$CORE = "#F5E8EF"
+
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Arial
+skinparam defaultFontSize 14
+skinparam defaultFontColor #172539
+skinparam titleFontSize 21
+skinparam titleFontColor #172539
+skinparam shadowing false
+skinparam monochrome false
+skinparam linetype polyline
+skinparam ArrowColor #425571
+skinparam stereotypeFontColor #465B76
+skinparam LegendBackgroundColor #F2F5FA
+skinparam LegendBorderColor #B6C3D5
+skinparam LegendFontSize 12
+skinparam ClassAttributeIconSize 0
+skinparam ClassBorderColor #50637E
+skinparam PackageBorderColor #50637E
+skinparam ComponentBorderColor #50637E
+skinparam ParticipantBorderColor #50637E
+skinparam UsecaseBorderColor #50637E
+skinparam StateBorderColor #50637E
+skinparam ActivityBorderColor #50637E
+skinparam ActivityBackgroundColor #EDE9FA
+skinparam StateBackgroundColor #EDE9FA
+skinparam SequenceGroupBackgroundColor #F3F6FB
+skinparam SequenceGroupHeaderFontColor #172539
+skinparam NoteBackgroundColor #F3F6FB
+skinparam NoteBorderColor #A6B5CB

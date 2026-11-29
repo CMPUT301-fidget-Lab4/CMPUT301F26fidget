@@ -1,0 +1,62 @@
+@startuml
+!include ../../styles/theme.puml
+title How lottery waitlists and user profiles stay in sync
+caption Backend architecture
+top to bottom direction
+skinparam nodesep 38
+skinparam ranksep 46
+skinparam RectangleBorderColor #50637E
+
+rectangle Actions #FFF1D8 [
+<b>LotteryRepository</b>
+joinLotteryWaitlist() / leaveLotteryWaitlist()
+
+Validates membership using current lottery copies and the user's Firestore profile.
+Writes both membership fields in one transaction.
+After success, a callback reconciles the supplied User.joinedLotteries.
+The snapshot listeners refresh independently of this callback.
+]
+
+package "Cloud Firestore" {
+  rectangle Current #E9EDF2 [
+<b>campsites/{campsiteId}/lottery/current</b>
+waitlist stores entrant IDs in each participating copy.
+Join adds the entrant ID. Leave removes it.
+  ]
+  rectangle Profile #E9EDF2 [
+<b>users/{entrantId}</b>
+joinedLotteries stores {lotteryId, campsiteName} entries.
+Join adds the entry. Leave removes entries for that lottery ID.
+  ]
+}
+
+rectangle Lotteries #E8EFF8 [
+<b>LotteryRepository</b>
+collectionGroup("lottery") refreshes allLotteries.
+Lottery.waitlist maps each entrant ID to a User
+when the lookup can resolve it.
+]
+
+rectangle Users #E8EFF8 [
+<b>UserRepository</b>
+The users listener refreshes users and currentUser
+from snapshots with isFromCache = false.
+findUser(deviceID) reads the loaded profiles.
+]
+
+rectangle Observer #E8EFF8 [
+<b>MainActivity</b>
+Injects UserRepository.findUser as userLookup.
+While STARTED, snapshotFlow observes the loaded user list.
+It refreshes lottery references when that flow emits.
+]
+
+Actions -down-> Current : updates every current copy
+Actions -down-> Profile : updates profile membership
+Current -down-> Lotteries : lottery snapshots
+Profile -down-> Users : user snapshots
+Lotteries .right.> Users : userLookup callback\ncalls findUser(deviceID)
+Users -down-> Observer : observes users
+Observer .up.> Lotteries : refreshReferences()
+
+@enduml

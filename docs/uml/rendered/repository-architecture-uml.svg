@@ -1,0 +1,1486 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2056" height="7735" viewBox="0 0 2056 7735" font-family="Arial, sans-serif" role="img" aria-labelledby="title description">
+<title id="title">Repository architecture for the campsite lottery Android app</title>
+<desc id="description">All eight production repositories from revision dfea396c389552dadee4ff034ee37a29fdc0587f, their declarations, direct dependencies, Firebase access and domain model references.</desc>
+<defs>
+  <marker id="composition-diamond" markerWidth="21" markerHeight="13" refX="0" refY="6" orient="auto" markerUnits="userSpaceOnUse" overflow="visible"><path d="M0,6 L10,0 L20,6 L10,12 Z" fill="#172539" stroke="#425571"/></marker>
+  <marker id="open-arrow" markerWidth="11" markerHeight="10" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse" overflow="visible"><path d="M0,0 L10,5 L0,10" fill="none" stroke="#425571" stroke-width="1.25"/></marker>
+  <marker id="triangle" markerWidth="13" markerHeight="12" refX="12" refY="6" orient="auto" markerUnits="userSpaceOnUse" overflow="visible"><path d="M0,0 L12,6 L0,12 Z" fill="#FFFFFF" stroke="#425571" stroke-width="1.25"/></marker>
+</defs>
+<rect id="uml-preview-background" width="100%" height="100%" fill="#FFFFFF"/>
+<g id="architecture-header">
+<text x="34" y="55" font-size="33" font-weight="bold" fill="#172539" >Repository architecture</text>
+<text x="36" y="83" font-size="17" font-weight="normal" fill="#50637E" >Campsite lottery Android app · UML class diagram · Application revision dfea396</text>
+<rect x="32" y="106" width="1992" height="74" fill="#EDE9FA" stroke="#A6B5CB" rx="5"/>
+<text x="48" y="129" font-size="17" font-weight="bold" fill="#172539" >Domain models are intentionally represented by class name only.</text>
+<text x="48" y="151" font-size="16" font-weight="normal" fill="#172539" >Refer to the existing model UML artifact for complete model definitions, attributes, operations, and internal relationships.</text>
+<text x="48" y="171" font-size="16" font-weight="normal" fill="#172539" >This diagram focuses exclusively on repository architecture and repository-to-model interactions.</text>
+<a href="system-classes.svg">
+<text x="1660" y="152" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Model UML · system-classes.svg</text>
+</a>
+<text x="36" y="205" font-size="16" font-weight="bold" fill="#172539" >Go to a repository</text>
+<a href="#class-UserRepository">
+<text x="36" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">UserRepository</text>
+</a>
+<a href="#class-LotteryRepository">
+<text x="166" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">LotteryRepository</text>
+</a>
+<a href="#class-CampsiteRepository">
+<text x="309" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">CampsiteRepository</text>
+</a>
+<a href="#class-BookingScheduleRepository">
+<text x="470" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">BookingScheduleRepository</text>
+</a>
+<a href="#class-ReservationRepository">
+<text x="682" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">ReservationRepository</text>
+</a>
+<a href="#class-FeedbackRepository">
+<text x="859" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">FeedbackRepository</text>
+</a>
+<a href="#class-MessageRepository">
+<text x="1022" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">MessageRepository</text>
+</a>
+<a href="#class-NotificationRepository">
+<text x="1181" y="228" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">NotificationRepository</text>
+</a>
+</g>
+<g id="firestore-region" class="architectural-region"><title>firestore region</title>
+<rect x="25" y="252" width="390" height="6381" fill="#F6F8FB" stroke="#A6B5CB" rx="6"/>
+</g>
+<g id="repository-region" class="architectural-region"><title>repository region</title>
+<rect x="460" y="252" width="901" height="6381" fill="#FFFCF5" stroke="#A6B5CB" rx="6"/>
+</g>
+<g id="model-reference-region" class="architectural-region"><title>model reference region</title>
+<rect x="1666" y="252" width="358" height="6381" fill="#FAF8FE" stroke="#A6B5CB" rx="6"/>
+</g>
+<text x="38" y="281" font-size="20" font-weight="bold" fill="#172539" >External Firebase services</text>
+<text x="477" y="281" font-size="20" font-weight="bold" fill="#172539" >Repository layer</text>
+<text x="1679" y="281" font-size="20" font-weight="bold" fill="#172539" >Domain and helper references</text>
+<text x="477" y="316" font-size="16" font-weight="normal" fill="#50637E" >Profile persistence, loaded user state and account cleanup</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/UserRepository.kt#L32">
+<text x="1277" y="316" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-UserRepository" class="uml-class full-class"><title>UserRepository</title>
+<rect x="477" y="326" width="866" height="486" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="327" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="352" font-size="20" font-weight="bold" fill="#172539" >UserRepository</text>
+<path d="M477,364H1343 M477,577H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-UserRepository-attribute-1" class="uml-attribute"><title>-currentDeviceID : String {readOnly}</title>
+<text x="493" y="386" font-size="16" font-weight="normal" fill="#172539" >-currentDeviceID : String {readOnly}</text>
+</g>
+<g id="class-UserRepository-attribute-2" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="408" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-UserRepository-attribute-3" class="uml-attribute"><title>-_users : SnapshotStateList&lt;User&gt; {readOnly}</title>
+<text x="493" y="430" font-size="16" font-weight="normal" fill="#172539" >-_users : SnapshotStateList&lt;User&gt; {readOnly}</text>
+</g>
+<g id="class-UserRepository-attribute-4" class="uml-attribute"><title>-_currentUser : MutableState&lt;User?&gt; {readOnly}</title>
+<text x="493" y="452" font-size="16" font-weight="normal" fill="#172539" >-_currentUser : MutableState&lt;User?&gt; {readOnly}</text>
+</g>
+<g id="class-UserRepository-attribute-5" class="uml-attribute"><title>-userDataBase : CollectionReference {readOnly}</title>
+<text x="493" y="474" font-size="16" font-weight="normal" fill="#172539" >-userDataBase : CollectionReference {readOnly}</text>
+</g>
+<g id="class-UserRepository-attribute-6" class="uml-attribute"><title>+authState : MutableStateFlow&lt;AuthState&gt;</title>
+<text x="493" y="496" font-size="16" font-weight="normal" fill="#172539" >+authState : MutableStateFlow&lt;AuthState&gt;</text>
+</g>
+<g id="class-UserRepository-attribute-7" class="uml-attribute"><title>+users : List&lt;User&gt; {readOnly, getter}</title>
+<text x="493" y="518" font-size="16" font-weight="normal" fill="#172539" >+users : List&lt;User&gt; {readOnly, getter}</text>
+</g>
+<g id="class-UserRepository-attribute-8" class="uml-attribute"><title>+currentUser : User? {readOnly, getter}</title>
+<text x="493" y="540" font-size="16" font-weight="normal" fill="#172539" >+currentUser : User? {readOnly, getter}</text>
+</g>
+<g id="class-UserRepository-attribute-9" class="uml-attribute"><title>-userListener : ListenerRegistration {readOnly}</title>
+<text x="493" y="562" font-size="16" font-weight="normal" fill="#172539" >-userListener : ListenerRegistration {readOnly}</text>
+</g>
+<g id="class-UserRepository-operation-1" class="uml-operation"><title>+UserRepository(currentDeviceID : String, db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="599" font-size="16" font-weight="normal" fill="#172539" >+UserRepository(currentDeviceID : String, db : FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-UserRepository-operation-2" class="uml-operation"><title>+getJoinedLotteries(lotteries : Map&lt;String, Lottery&gt;) : List&lt;Lottery&gt;</title>
+<text x="493" y="621" font-size="16" font-weight="normal" fill="#172539" >+getJoinedLotteries(lotteries : Map&lt;String, Lottery&gt;) : List&lt;Lottery&gt;</text>
+</g>
+<g id="class-UserRepository-operation-3" class="uml-operation"><title>+getAllActiveLotteryWaitlists(lotteries : Map&lt;String, Lottery&gt;) : List&lt;Lottery&gt;</title>
+<text x="493" y="643" font-size="16" font-weight="normal" fill="#172539" >+getAllActiveLotteryWaitlists(lotteries : Map&lt;String, Lottery&gt;) : List&lt;Lottery&gt;</text>
+</g>
+<g id="class-UserRepository-operation-4" class="uml-operation"><title>+getLotteryWaitlist(lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;) : Lottery?</title>
+<text x="493" y="665" font-size="16" font-weight="normal" fill="#172539" >+getLotteryWaitlist(lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;) : Lottery?</text>
+</g>
+<g id="class-UserRepository-operation-5" class="uml-operation"><title>+addUser(newUser : User) : Unit</title>
+<text x="493" y="687" font-size="16" font-weight="normal" fill="#172539" >+addUser(newUser : User) : Unit</text>
+</g>
+<g id="class-UserRepository-operation-6" class="uml-operation"><title>+deleteUser(user : User) : Task&lt;Void&gt;</title>
+<text x="493" y="709" font-size="16" font-weight="normal" fill="#172539" >+deleteUser(user : User) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-UserRepository-operation-7" class="uml-operation"><title>+close() : Unit</title>
+<text x="493" y="731" font-size="16" font-weight="normal" fill="#172539" >+close() : Unit</text>
+</g>
+<g id="class-UserRepository-operation-8" class="uml-operation"><title>+updateUser(newUser : User, oldUser : User) : Task&lt;Void&gt;</title>
+<text x="493" y="753" font-size="16" font-weight="normal" fill="#172539" >+updateUser(newUser : User, oldUser : User) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-UserRepository-operation-9" class="uml-operation"><title>+findUser(deviceID : String) : User?</title>
+<text x="493" y="775" font-size="16" font-weight="normal" fill="#172539" >+findUser(deviceID : String) : User?</text>
+</g>
+<g id="class-UserRepository-operation-10" class="uml-operation"><title>+getDeviceID(context : Context) : String</title>
+<text x="493" y="797" font-size="16" font-weight="normal" fill="#172539" >+getDeviceID(context : Context) : String</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-UserRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="361" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="377" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="397" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-UserRepository-Firestore" class="uml-association"><title>UserRepository retains FirebaseFirestore as db</title>
+<path d="M477,384 L397,384" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="376" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="376" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-UserRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 416 H384 l13 13 V682 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 416 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="438" font-size="15" font-weight="bold" fill="#172539" >users/{deviceID}</text>
+<text x="48" y="458" font-size="15" font-weight="normal" fill="#172539" >Listens to profiles, creates accounts and updates</text>
+<text x="48" y="478" font-size="15" font-weight="normal" fill="#172539" >profile fields.</text>
+<text x="48" y="508" font-size="15" font-weight="bold" fill="#172539" >Profile deletion</text>
+<text x="48" y="528" font-size="15" font-weight="normal" fill="#172539" >Discovers related records by server query. The</text>
+<text x="48" y="548" font-size="15" font-weight="normal" fill="#172539" >transaction rereads affected documents and</text>
+<text x="48" y="568" font-size="15" font-weight="normal" fill="#172539" >applies ProfileDeletionPlan.</text>
+<text x="48" y="598" font-size="15" font-weight="bold" fill="#172539" >Cleanup queries</text>
+<text x="48" y="618" font-size="15" font-weight="normal" fill="#172539" >users, campsites, bookingSchedules, reservations,</text>
+<text x="48" y="638" font-size="15" font-weight="normal" fill="#172539" >lottery collection group, notifications, messages</text>
+<text x="48" y="658" font-size="15" font-weight="normal" fill="#172539" >and lotteryDrawResults.</text>
+</g>
+<path d="M55,406v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-User-for-UserRepository-1" class="uml-class classifier-reference"><title>User</title>
+<rect x="1690" y="339" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="367.0" font-size="17" font-weight="bold" fill="#172539" >User</text>
+</g>
+<g id="model-link-User-for-UserRepository-1" class="uml-association"><title>UserRepository → User · users snapshot cache</title>
+<path d="M1343,361 L1690,361" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="353" font-size="15" font-weight="normal" fill="#50637E" >users snapshot cache</text>
+<text x="1643" y="379" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="model-User-for-UserRepository-2" class="uml-class classifier-reference"><title>User</title>
+<rect x="1690" y="393" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="421.0" font-size="17" font-weight="bold" fill="#172539" >User</text>
+</g>
+<g id="model-link-User-for-UserRepository-2" class="uml-association"><title>UserRepository → User · currentUser</title>
+<path d="M1343,415 L1690,415" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="407" font-size="15" font-weight="normal" fill="#50637E" >currentUser</text>
+<text x="1643" y="433" font-size="14" font-weight="normal" fill="#50637E" >0..1</text>
+<g id="model-AuthState-for-UserRepository-3" class="uml-class classifier-reference"><title>AuthState</title>
+<rect x="1690" y="447" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="463" font-size="14" font-weight="normal" fill="#50637E" >«interface»</text>
+<text x="1702" y="483" font-size="17" font-weight="bold" fill="#172539" >AuthState</text>
+</g>
+<g id="model-link-AuthState-for-UserRepository-3" class="uml-association"><title>UserRepository → AuthState · authState.value · current state</title>
+<path d="M1343,469 L1690,469" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="461" font-size="15" font-weight="normal" fill="#50637E" >authState.value · current state</text>
+<text x="1643" y="487" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<g id="model-JoinedLottery-for-UserRepository-4" class="uml-class classifier-reference"><title>JoinedLottery</title>
+<rect x="1690" y="501" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="529.0" font-size="17" font-weight="bold" fill="#172539" >JoinedLottery</text>
+</g>
+<g id="model-link-JoinedLottery-for-UserRepository-4" class="uml-dependency"><title>UserRepository → JoinedLottery · reads joined lottery IDs</title>
+<path d="M1343,523 L1690,523" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="515" font-size="15" font-weight="normal" fill="#50637E" >«use» reads joined lottery IDs</text>
+<g id="model-Lottery-for-UserRepository-5" class="uml-class classifier-reference"><title>Lottery</title>
+<rect x="1690" y="555" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="583.0" font-size="17" font-weight="bold" fill="#172539" >Lottery</text>
+</g>
+<g id="model-link-Lottery-for-UserRepository-5" class="uml-dependency"><title>UserRepository → Lottery · resolves joined and visible lotteries</title>
+<path d="M1343,577 L1690,577" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="569" font-size="15" font-weight="normal" fill="#50637E" >«use» resolves joined and visible lotteries</text>
+<g id="model-Campsite-for-UserRepository-6" class="uml-class classifier-reference"><title>Campsite</title>
+<rect x="1690" y="609" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="637.0" font-size="17" font-weight="bold" fill="#172539" >Campsite</text>
+</g>
+<g id="model-link-Campsite-for-UserRepository-6" class="uml-dependency"><title>UserRepository → Campsite · checks waitlist access</title>
+<path d="M1343,631 L1690,631" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="623" font-size="15" font-weight="normal" fill="#50637E" >«use» checks waitlist access</text>
+<g id="model-ProfileDeletionPlan-for-UserRepository-7" class="uml-class classifier-reference"><title>ProfileDeletionPlan</title>
+<rect x="1690" y="663" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="679" font-size="14" font-weight="normal" fill="#50637E" >«Kotlin object»</text>
+<text x="1702" y="699" font-size="17" font-weight="bold" fill="#172539" >ProfileDeletionPlan</text>
+</g>
+<g id="model-link-ProfileDeletionPlan-for-UserRepository-7" class="uml-dependency"><title>UserRepository → ProfileDeletionPlan · discovers and plans profile cleanup</title>
+<path d="M1343,685 L1690,685" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="677" font-size="15" font-weight="normal" fill="#50637E" >«use» discovers and plans profile cleanup</text>
+<text x="477" y="920" font-size="16" font-weight="normal" fill="#50637E" >Listing lifecycle, waitlist membership, booking windows and draws</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/LotteryRepository.kt#L67">
+<text x="1277" y="920" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-LotteryRepository" class="uml-class full-class"><title>LotteryRepository</title>
+<rect x="477" y="930" width="866" height="1982" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="931" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="956" font-size="20" font-weight="bold" fill="#172539" >LotteryRepository</text>
+<path d="M477,968H1343 M477,1291H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-LotteryRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="990" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-2" class="uml-attribute"><title>-campsiteLookup : (String) -&gt; Campsite? {readOnly}</title>
+<text x="493" y="1012" font-size="16" font-weight="normal" fill="#172539" >-campsiteLookup : (String) -&gt; Campsite? {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-3" class="uml-attribute"><title>-userLookup : (String) -&gt; User? {readOnly}</title>
+<text x="493" y="1034" font-size="16" font-weight="normal" fill="#172539" >-userLookup : (String) -&gt; User? {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-4" class="uml-attribute"><title>-clock : Clock {readOnly}</title>
+<text x="493" y="1056" font-size="16" font-weight="normal" fill="#172539" >-clock : Clock {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-5" class="uml-attribute"><title>-drawRandom : Random {readOnly}</title>
+<text x="493" y="1078" font-size="16" font-weight="normal" fill="#172539" >-drawRandom : Random {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-6" class="uml-attribute"><title>-campsitesCollection : CollectionReference {readOnly}</title>
+<text x="493" y="1100" font-size="16" font-weight="normal" fill="#172539" >-campsitesCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-7" class="uml-attribute"><title>-_allLotteries : SnapshotStateMap&lt;String, Lottery&gt; {readOnly}</title>
+<text x="493" y="1122" font-size="16" font-weight="normal" fill="#172539" >-_allLotteries : SnapshotStateMap&lt;String, Lottery&gt; {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-8" class="uml-attribute"><title>+allLotteries : Map&lt;String, Lottery&gt; {readOnly}</title>
+<text x="493" y="1144" font-size="16" font-weight="normal" fill="#172539" >+allLotteries : Map&lt;String, Lottery&gt; {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-9" class="uml-attribute"><title>+lotteriesLoaded : Boolean = false {private set}</title>
+<text x="493" y="1166" font-size="16" font-weight="normal" fill="#172539" >+lotteriesLoaded : Boolean = false {private set}</text>
+</g>
+<g id="class-LotteryRepository-attribute-10" class="uml-attribute"><title>+listenerError : Exception? = null {private set}</title>
+<text x="493" y="1188" font-size="16" font-weight="normal" fill="#172539" >+listenerError : Exception? = null {private set}</text>
+</g>
+<g id="class-LotteryRepository-attribute-11" class="uml-attribute"><title>-lotteryListener : ListenerRegistration? = null</title>
+<text x="493" y="1210" font-size="16" font-weight="normal" fill="#172539" >-lotteryListener : ListenerRegistration? = null</text>
+</g>
+<g id="class-LotteryRepository-attribute-12" class="uml-attribute"><title>-collectionListeners : CopyOnWriteArraySet&lt;() -&gt; Unit&gt; {readOnly}</title>
+<text x="493" y="1232" font-size="16" font-weight="normal" fill="#172539" >-collectionListeners : CopyOnWriteArraySet&lt;() -&gt; Unit&gt; {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-attribute-13" class="uml-attribute"><title>-currentCampsitesByLottery : Map&lt;String, List&lt;String&gt;&gt; = emptyMap()</title>
+<text x="493" y="1254" font-size="16" font-weight="normal" fill="#172539" >-currentCampsitesByLottery : Map&lt;String, List&lt;String&gt;&gt; = emptyMap()</text>
+</g>
+<g id="class-LotteryRepository-attribute-14" class="uml-attribute"><title>-registrationZone : ZoneOffset {readOnly}</title>
+<text x="493" y="1276" font-size="16" font-weight="normal" fill="#172539" >-registrationZone : ZoneOffset {readOnly}</text>
+</g>
+<g id="class-LotteryRepository-operation-1" class="uml-operation"><title>+«create» LotteryRepository(db : FirebaseFirestore = Firebase.firestore, campsiteLookup : (String) -&gt; Campsite? = { null }, userLookup : (String) -&gt; User? = { null }, clock : Clock = Clock.system(AlbertaTime.zone), drawRandom : Random = Random.Default)</title>
+<text x="493" y="1313" font-size="16" font-weight="normal" fill="#172539" >+«create» LotteryRepository(db : FirebaseFirestore = Firebase.firestore, campsiteLookup : (String) -&gt; Campsite? = {</text>
+<text x="518" y="1335" font-size="16" font-weight="normal" fill="#172539" >null }, userLookup : (String) -&gt; User? = { null }, clock : Clock = Clock.system(AlbertaTime.zone), drawRandom :</text>
+<text x="518" y="1357" font-size="16" font-weight="normal" fill="#172539" >Random = Random.Default)</text>
+</g>
+<g id="class-LotteryRepository-operation-2" class="uml-operation"><title>+getOwnedLotteries(user : User?, campsites : Map&lt;String, Campsite&gt;) : List&lt;Lottery&gt;</title>
+<text x="493" y="1379" font-size="16" font-weight="normal" fill="#172539" >+getOwnedLotteries(user : User?, campsites : Map&lt;String, Campsite&gt;) : List&lt;Lottery&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-3" class="uml-operation"><title>«internal» observeLotteries(onChange : () -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="1401" font-size="16" font-weight="normal" fill="#172539" >«internal» observeLotteries(onChange : () -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-LotteryRepository-operation-4" class="uml-operation"><title>+startListening() : Unit</title>
+<text x="493" y="1423" font-size="16" font-weight="normal" fill="#172539" >+startListening() : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-5" class="uml-operation"><title>+refreshReferences() : Unit</title>
+<text x="493" y="1445" font-size="16" font-weight="normal" fill="#172539" >+refreshReferences() : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-6" class="uml-operation"><title>+close() : Unit</title>
+<text x="493" y="1467" font-size="16" font-weight="normal" fill="#172539" >+close() : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-7" class="uml-operation"><title>-lotteryDocument(campsiteName : String) : DocumentReference</title>
+<text x="493" y="1489" font-size="16" font-weight="normal" fill="#172539" >-lotteryDocument(campsiteName : String) : DocumentReference</text>
+</g>
+<g id="class-LotteryRepository-operation-8" class="uml-operation"><title>-historicalLotteryDocument(campsiteName : String, lotteryId : String) : DocumentReference</title>
+<text x="493" y="1511" font-size="16" font-weight="normal" fill="#172539" >-historicalLotteryDocument(campsiteName : String, lotteryId : String) : DocumentReference</text>
+</g>
+<g id="class-LotteryRepository-operation-9" class="uml-operation"><title>«internal» timeUntilNextDrawMillis(activeCampsiteIds : Set&lt;String&gt;) : Long?</title>
+<text x="493" y="1533" font-size="16" font-weight="normal" fill="#172539" >«internal» timeUntilNextDrawMillis(activeCampsiteIds : Set&lt;String&gt;) : Long?</text>
+</g>
+<g id="class-LotteryRepository-operation-10" class="uml-operation"><title>«internal» drawClosedLotteries(activeCampsiteIds : Set&lt;String&gt;) : Task&lt;List&lt;LotteryDrawOutcome&gt;&gt;</title>
+<text x="493" y="1555" font-size="16" font-weight="normal" fill="#172539" >«internal» drawClosedLotteries(activeCampsiteIds : Set&lt;String&gt;) : Task&lt;List&lt;LotteryDrawOutcome&gt;&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-11" class="uml-operation"><title>«internal» drawLottery(lotteryId : String, campsiteId : String) : Task&lt;LotteryDrawOutcome&gt;</title>
+<text x="493" y="1577" font-size="16" font-weight="normal" fill="#172539" >«internal» drawLottery(lotteryId : String, campsiteId : String) : Task&lt;LotteryDrawOutcome&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-12" class="uml-operation"><title>-isDrawDue(lottery : Lottery, now : LocalDateTime) : Boolean</title>
+<text x="493" y="1599" font-size="16" font-weight="normal" fill="#172539" >-isDrawDue(lottery : Lottery, now : LocalDateTime) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-13" class="uml-operation"><title>-drawCandidateDelayMillis(lottery : Lottery, hasStaleFlag : Boolean, now : LocalDateTime) : Long?</title>
+<text x="493" y="1621" font-size="16" font-weight="normal" fill="#172539" >-drawCandidateDelayMillis(lottery : Lottery, hasStaleFlag : Boolean, now : LocalDateTime) : Long?</text>
+</g>
+<g id="class-LotteryRepository-operation-14" class="uml-operation"><title>-selectWinners(entrantIds : List&lt;String&gt;, configuredWinnerCount : Int, smallestOccupancy : Long, random : Random) : List&lt;String&gt;</title>
+<text x="493" y="1643" font-size="16" font-weight="normal" fill="#172539" >-selectWinners(entrantIds : List&lt;String&gt;, configuredWinnerCount : Int, smallestOccupancy : Long, random : Random) :</text>
+<text x="518" y="1665" font-size="16" font-weight="normal" fill="#172539" >List&lt;String&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-15" class="uml-operation"><title>«internal» checkCampsiteOccupancyReduction(transaction : Transaction, campsiteId : String, occupancy : Int) : Unit</title>
+<text x="493" y="1687" font-size="16" font-weight="normal" fill="#172539" >«internal» checkCampsiteOccupancyReduction(transaction : Transaction, campsiteId : String, occupancy : Int) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-16" class="uml-operation"><title>+leaveLotteryWaitlist(campsiteName : String, user : User, expectedLotteryId : String? = null, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="1709" font-size="16" font-weight="normal" fill="#172539" >+leaveLotteryWaitlist(campsiteName : String, user : User, expectedLotteryId : String? = null, onResult : (Boolean) -&gt;</text>
+<text x="518" y="1731" font-size="16" font-weight="normal" fill="#172539" >Unit) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-17" class="uml-operation"><title>+joinLotteryWaitlist(campsiteName : String, user : User, expectedLotteryId : String, onResult : (JoinWaitlistResult) -&gt; Unit) : Unit</title>
+<text x="493" y="1753" font-size="16" font-weight="normal" fill="#172539" >+joinLotteryWaitlist(campsiteName : String, user : User, expectedLotteryId : String, onResult : (JoinWaitlistResult) -&gt;</text>
+<text x="518" y="1775" font-size="16" font-weight="normal" fill="#172539" >Unit) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-18" class="uml-operation"><title>-canEnterLottery(userType : String) : Boolean</title>
+<text x="493" y="1797" font-size="16" font-weight="normal" fill="#172539" >-canEnterLottery(userType : String) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-19" class="uml-operation"><title>+availableCampsiteNames(user : User, campsites : Map&lt;String, Campsite&gt;) : List&lt;String&gt;</title>
+<text x="493" y="1819" font-size="16" font-weight="normal" fill="#172539" >+availableCampsiteNames(user : User, campsites : Map&lt;String, Campsite&gt;) : List&lt;String&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-20" class="uml-operation"><title>+validateLotteryOptions(user : User, campsites : Map&lt;String, Campsite&gt;, campsiteName : String, additionalCampsiteIds : List&lt;String&gt;, numWinnersInput : String, waitlistCapacityInput : String, registrationStartInput : String, registrationEndInput : String, lotteryId : String, now : LocalDateTime = LocalDateTime.now(registrationZone)) : String?</title>
+<text x="493" y="1841" font-size="16" font-weight="normal" fill="#172539" >+validateLotteryOptions(user : User, campsites : Map&lt;String, Campsite&gt;, campsiteName : String,</text>
+<text x="518" y="1863" font-size="16" font-weight="normal" fill="#172539" >additionalCampsiteIds : List&lt;String&gt;, numWinnersInput : String, waitlistCapacityInput : String, registrationStartInput</text>
+<text x="518" y="1885" font-size="16" font-weight="normal" fill="#172539" >: String, registrationEndInput : String, lotteryId : String, now : LocalDateTime =</text>
+<text x="518" y="1907" font-size="16" font-weight="normal" fill="#172539" >LocalDateTime.now(registrationZone)) : String?</text>
+</g>
+<g id="class-LotteryRepository-operation-21" class="uml-operation"><title>+validateBookingPeriod(registrationEndInput : String, bookingStartInput : String, bookingEndInput : String) : String?</title>
+<text x="493" y="1929" font-size="16" font-weight="normal" fill="#172539" >+validateBookingPeriod(registrationEndInput : String, bookingStartInput : String, bookingEndInput : String) : String?</text>
+</g>
+<g id="class-LotteryRepository-operation-22" class="uml-operation"><title>-hasActiveLottery(campsite : Campsite) : Boolean</title>
+<text x="493" y="1951" font-size="16" font-weight="normal" fill="#172539" >-hasActiveLottery(campsite : Campsite) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-23" class="uml-operation"><title>-canCreateLotteries(user : User) : Boolean</title>
+<text x="493" y="1973" font-size="16" font-weight="normal" fill="#172539" >-canCreateLotteries(user : User) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-24" class="uml-operation"><title>-canManageCampsite(user : User, campsite : Campsite) : Boolean</title>
+<text x="493" y="1995" font-size="16" font-weight="normal" fill="#172539" >-canManageCampsite(user : User, campsite : Campsite) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-25" class="uml-operation"><title>-parseDateTime(value : String) : LocalDateTime?</title>
+<text x="493" y="2017" font-size="16" font-weight="normal" fill="#172539" >-parseDateTime(value : String) : LocalDateTime?</text>
+</g>
+<g id="class-LotteryRepository-operation-26" class="uml-operation"><title>+validateCreationInputs(user : User, campsites : Map&lt;String, Campsite&gt;, campsiteName : String, additionalCampsiteIds : List&lt;String&gt;, numWinnersInput : String, waitlistCapacityInput : String, registrationStartInput : String, registrationEndInput : String, bookingStartInput : String, bookingEndInput : String, lotteryId : String, campsiteBookingStarts : Map&lt;String, String&gt;, campsiteBookingEnds : Map&lt;String, String&gt;, now : LocalDateTime = LocalDateTime.now(registrationZone)) : String?</title>
+<text x="493" y="2039" font-size="16" font-weight="normal" fill="#172539" >+validateCreationInputs(user : User, campsites : Map&lt;String, Campsite&gt;, campsiteName : String,</text>
+<text x="518" y="2061" font-size="16" font-weight="normal" fill="#172539" >additionalCampsiteIds : List&lt;String&gt;, numWinnersInput : String, waitlistCapacityInput : String, registrationStartInput</text>
+<text x="518" y="2083" font-size="16" font-weight="normal" fill="#172539" >: String, registrationEndInput : String, bookingStartInput : String, bookingEndInput : String, lotteryId : String,</text>
+<text x="518" y="2105" font-size="16" font-weight="normal" fill="#172539" >campsiteBookingStarts : Map&lt;String, String&gt;, campsiteBookingEnds : Map&lt;String, String&gt;, now : LocalDateTime</text>
+<text x="518" y="2127" font-size="16" font-weight="normal" fill="#172539" >= LocalDateTime.now(registrationZone)) : String?</text>
+</g>
+<g id="class-LotteryRepository-operation-27" class="uml-operation"><title>+createLottery(user : User, lotteryId : String, campsiteIds : List&lt;String&gt;, period : Registration, numWinners : Int, waitlistCapacity : Int, bookingStart : LocalDateTime, bookingEnd : LocalDateTime, campsitePeriods : Map&lt;String, Booking&gt; = emptyMap()) : Task&lt;Void&gt;</title>
+<text x="493" y="2149" font-size="16" font-weight="normal" fill="#172539" >+createLottery(user : User, lotteryId : String, campsiteIds : List&lt;String&gt;, period : Registration, numWinners : Int,</text>
+<text x="518" y="2171" font-size="16" font-weight="normal" fill="#172539" >waitlistCapacity : Int, bookingStart : LocalDateTime, bookingEnd : LocalDateTime, campsitePeriods : Map&lt;String,</text>
+<text x="518" y="2193" font-size="16" font-weight="normal" fill="#172539" >Booking&gt; = emptyMap()) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-28" class="uml-operation"><title>+updateBookingPeriods(user : User, campsiteName : String, bookingStart : LocalDateTime, bookingEnd : LocalDateTime, campsitePeriods : Map&lt;String, Booking&gt; = emptyMap(), lotteryId : String? = null) : Task&lt;BookingSchedule&lt;Lottery&gt;&gt;</title>
+<text x="493" y="2215" font-size="16" font-weight="normal" fill="#172539" >+updateBookingPeriods(user : User, campsiteName : String, bookingStart : LocalDateTime, bookingEnd :</text>
+<text x="518" y="2237" font-size="16" font-weight="normal" fill="#172539" >LocalDateTime, campsitePeriods : Map&lt;String, Booking&gt; = emptyMap(), lotteryId : String? = null) :</text>
+<text x="518" y="2259" font-size="16" font-weight="normal" fill="#172539" >Task&lt;BookingSchedule&lt;Lottery&gt;&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-29" class="uml-operation"><title>-checkBookingConflicts(transaction : Transaction, campsiteIds : List&lt;String&gt;, lotteryId : String, start : LocalDateTime, end : LocalDateTime, periods : Map&lt;String, Booking&gt;) : Unit</title>
+<text x="493" y="2281" font-size="16" font-weight="normal" fill="#172539" >-checkBookingConflicts(transaction : Transaction, campsiteIds : List&lt;String&gt;, lotteryId : String, start : LocalDateTime,</text>
+<text x="518" y="2303" font-size="16" font-weight="normal" fill="#172539" >end : LocalDateTime, periods : Map&lt;String, Booking&gt;) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-30" class="uml-operation"><title>-lotteryValidationError(lottery : Lottery) : String?</title>
+<text x="493" y="2325" font-size="16" font-weight="normal" fill="#172539" >-lotteryValidationError(lottery : Lottery) : String?</text>
+</g>
+<g id="class-LotteryRepository-operation-31" class="uml-operation"><title>-lotteryFields(lottery : Lottery, campsiteIds : List&lt;String&gt;) : Map&lt;String, Any&gt;</title>
+<text x="493" y="2347" font-size="16" font-weight="normal" fill="#172539" >-lotteryFields(lottery : Lottery, campsiteIds : List&lt;String&gt;) : Map&lt;String, Any&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-32" class="uml-operation"><title>-checkCampsiteOccupancy(transaction : Transaction, campsiteId : String, numWinners : Int) : Unit</title>
+<text x="493" y="2369" font-size="16" font-weight="normal" fill="#172539" >-checkCampsiteOccupancy(transaction : Transaction, campsiteId : String, numWinners : Int) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-33" class="uml-operation"><title>+updateLottery(user : User, campsiteName : String, period : Registration, numWinners : Int, waitlistCapacity : Int, expectedLotteryId : String? = null) : Task&lt;Void&gt;</title>
+<text x="493" y="2391" font-size="16" font-weight="normal" fill="#172539" >+updateLottery(user : User, campsiteName : String, period : Registration, numWinners : Int, waitlistCapacity : Int,</text>
+<text x="518" y="2413" font-size="16" font-weight="normal" fill="#172539" >expectedLotteryId : String? = null) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-34" class="uml-operation"><title>+updateLotteryWaitlist(user : User, campsiteName : String, waitlist : List&lt;String&gt;) : Task&lt;Void&gt;</title>
+<text x="493" y="2435" font-size="16" font-weight="normal" fill="#172539" >+updateLotteryWaitlist(user : User, campsiteName : String, waitlist : List&lt;String&gt;) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-35" class="uml-operation"><title>-prepareWaitlistUserChanges(transaction : Transaction, savedLottery : Lottery, updatedWaitlist : List&lt;String&gt;, campsiteName : String) : Map&lt;String, List&lt;Any&gt;&gt;</title>
+<text x="493" y="2457" font-size="16" font-weight="normal" fill="#172539" >-prepareWaitlistUserChanges(transaction : Transaction, savedLottery : Lottery, updatedWaitlist : List&lt;String&gt;,</text>
+<text x="518" y="2479" font-size="16" font-weight="normal" fill="#172539" >campsiteName : String) : Map&lt;String, List&lt;Any&gt;&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-36" class="uml-operation"><title>+addCampsiteToLottery(user : User, campsiteName : String, newCampsiteName : String) : Task&lt;Void&gt;</title>
+<text x="493" y="2501" font-size="16" font-weight="normal" fill="#172539" >+addCampsiteToLottery(user : User, campsiteName : String, newCampsiteName : String) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-37" class="uml-operation"><title>+removeCampsiteFromLottery(user : User, campsiteName : String, removeCampsiteName : String) : Task&lt;Void&gt;</title>
+<text x="493" y="2523" font-size="16" font-weight="normal" fill="#172539" >+removeCampsiteFromLottery(user : User, campsiteName : String, removeCampsiteName : String) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-38" class="uml-operation"><title>-editLottery(user : User, campsiteName : String, expectedLotteryId : String? = null, edit : (Transaction, LotteryCopies, Lottery) -&gt; Unit) : Task&lt;Void&gt;</title>
+<text x="493" y="2545" font-size="16" font-weight="normal" fill="#172539" >-editLottery(user : User, campsiteName : String, expectedLotteryId : String? = null, edit : (Transaction, LotteryCopies,</text>
+<text x="518" y="2567" font-size="16" font-weight="normal" fill="#172539" >Lottery) -&gt; Unit) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-39" class="uml-operation"><title>-canEditCampsite(user : User, campsite : DocumentSnapshot) : Boolean</title>
+<text x="493" y="2589" font-size="16" font-weight="normal" fill="#172539" >-canEditCampsite(user : User, campsite : DocumentSnapshot) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-40" class="uml-operation"><title>-updateLotteryCopies(transaction : Transaction, campsiteIds : List&lt;String&gt;, changes : Map&lt;String, Any&gt;) : Unit</title>
+<text x="493" y="2611" font-size="16" font-weight="normal" fill="#172539" >-updateLotteryCopies(transaction : Transaction, campsiteIds : List&lt;String&gt;, changes : Map&lt;String, Any&gt;) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-41" class="uml-operation"><title>+getLottery(campsiteName : String, onResult : (Lottery?) -&gt; Unit) : Unit</title>
+<text x="493" y="2633" font-size="16" font-weight="normal" fill="#172539" >+getLottery(campsiteName : String, onResult : (Lottery?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-LotteryRepository-operation-42" class="uml-operation"><title>+deleteLottery(campsiteName : String) : Task&lt;Void&gt;</title>
+<text x="493" y="2655" font-size="16" font-weight="normal" fill="#172539" >+deleteLottery(campsiteName : String) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-43" class="uml-operation"><title>-readLotteryCopies(transaction : Transaction, campsiteName : String, expectedLotteryId : String? = null, includeHistory : Boolean = false) : LotteryCopies?</title>
+<text x="493" y="2677" font-size="16" font-weight="normal" fill="#172539" >-readLotteryCopies(transaction : Transaction, campsiteName : String, expectedLotteryId : String? = null,</text>
+<text x="518" y="2699" font-size="16" font-weight="normal" fill="#172539" >includeHistory : Boolean = false) : LotteryCopies?</text>
+</g>
+<g id="class-LotteryRepository-operation-44" class="uml-operation"><title>«internal» parseLottery(snapshot : DocumentSnapshot) : Lottery?</title>
+<text x="493" y="2721" font-size="16" font-weight="normal" fill="#172539" >«internal» parseLottery(snapshot : DocumentSnapshot) : Lottery?</text>
+</g>
+<g id="class-LotteryRepository-operation-45" class="uml-operation"><title>-readRegistrationDate(snapshot : DocumentSnapshot, field : String) : LocalDateTime</title>
+<text x="493" y="2743" font-size="16" font-weight="normal" fill="#172539" >-readRegistrationDate(snapshot : DocumentSnapshot, field : String) : LocalDateTime</text>
+</g>
+<g id="class-LotteryRepository-operation-46" class="uml-operation"><title>-readStringList(snapshot : DocumentSnapshot, field : String) : List&lt;String&gt;</title>
+<text x="493" y="2765" font-size="16" font-weight="normal" fill="#172539" >-readStringList(snapshot : DocumentSnapshot, field : String) : List&lt;String&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-47" class="uml-operation"><title>-readJoinedLotteries(userSnapshot : DocumentSnapshot) : List&lt;Any&gt;</title>
+<text x="493" y="2787" font-size="16" font-weight="normal" fill="#172539" >-readJoinedLotteries(userSnapshot : DocumentSnapshot) : List&lt;Any&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-48" class="uml-operation"><title>-participatingCampsiteIds(campsiteName : String, campsiteIds : List&lt;String&gt;) : List&lt;String&gt;</title>
+<text x="493" y="2809" font-size="16" font-weight="normal" fill="#172539" >-participatingCampsiteIds(campsiteName : String, campsiteIds : List&lt;String&gt;) : List&lt;String&gt;</text>
+</g>
+<g id="class-LotteryRepository-operation-49" class="uml-operation"><title>-isValidDocumentId(value : String) : Boolean</title>
+<text x="493" y="2831" font-size="16" font-weight="normal" fill="#172539" >-isValidDocumentId(value : String) : Boolean</text>
+</g>
+<g id="class-LotteryRepository-operation-50" class="uml-operation"><title>+updateLotteryFromInput(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput : String, registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule : BookingSchedule&lt;Lottery&gt;?) : Task&lt;Void&gt;</title>
+<text x="493" y="2853" font-size="16" font-weight="normal" fill="#172539" >+updateLotteryFromInput(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput :</text>
+<text x="518" y="2875" font-size="16" font-weight="normal" fill="#172539" >String, registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule :</text>
+<text x="518" y="2897" font-size="16" font-weight="normal" fill="#172539" >BookingSchedule&lt;Lottery&gt;?) : Task&lt;Void&gt;</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-LotteryRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="965" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="981" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="1001" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-LotteryRepository-Firestore" class="uml-association"><title>LotteryRepository retains FirebaseFirestore as db</title>
+<path d="M477,988 L397,988" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="980" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="980" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-LotteryRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 1020 H384 l13 13 V1406 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 1020 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="1042" font-size="15" font-weight="bold" fill="#172539" >campsites/{id}/lottery/{current,history_&lt;id&gt;}</text>
+<text x="48" y="1062" font-size="15" font-weight="normal" fill="#172539" >Listens to the lottery collection group. Queries and</text>
+<text x="48" y="1082" font-size="15" font-weight="normal" fill="#172539" >reads lottery copies. Transactions set, update or</text>
+<text x="48" y="1102" font-size="15" font-weight="normal" fill="#172539" >delete copies.</text>
+<text x="48" y="1132" font-size="15" font-weight="bold" fill="#172539" >campsites/{id}</text>
+<text x="48" y="1152" font-size="15" font-weight="normal" fill="#172539" >Reads ownership and occupancy. Updates</text>
+<text x="48" y="1172" font-size="15" font-weight="normal" fill="#172539" >inLottery and bookingScheduleUpdatedAt.</text>
+<text x="48" y="1202" font-size="15" font-weight="bold" fill="#172539" >bookingSchedules/{lotteryId}</text>
+<text x="48" y="1222" font-size="15" font-weight="normal" fill="#172539" >Queries, reads and writes schedules. Conflict</text>
+<text x="48" y="1242" font-size="15" font-weight="normal" fill="#172539" >queries are reread inside the transaction.</text>
+<text x="48" y="1272" font-size="15" font-weight="bold" fill="#172539" >users/{entrantId}</text>
+<text x="48" y="1292" font-size="15" font-weight="normal" fill="#172539" >Reads profiles and updates joinedLotteries together</text>
+<text x="48" y="1312" font-size="15" font-weight="normal" fill="#172539" >with waitlist and membership changes.</text>
+<text x="48" y="1342" font-size="15" font-weight="bold" fill="#172539" >reservations and lotteryDrawResults</text>
+<text x="48" y="1362" font-size="15" font-weight="normal" fill="#172539" >A draw creates winner invitations and stages</text>
+<text x="48" y="1382" font-size="15" font-weight="normal" fill="#172539" >pending notification delivery.</text>
+</g>
+<path d="M55,1010v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-Lottery-for-LotteryRepository-1" class="uml-class classifier-reference"><title>Lottery</title>
+<rect x="1690" y="943" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="971.0" font-size="17" font-weight="bold" fill="#172539" >Lottery</text>
+</g>
+<g id="model-link-Lottery-for-LotteryRepository-1" class="uml-association"><title>LotteryRepository → Lottery · allLotteries · caches lotteries by ID</title>
+<path d="M1343,965 L1690,965" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="957" font-size="15" font-weight="normal" fill="#50637E" >allLotteries · caches lotteries by ID</text>
+<text x="1643" y="983" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="model-Campsite-for-LotteryRepository-2" class="uml-class classifier-reference"><title>Campsite</title>
+<rect x="1690" y="997" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1025.0" font-size="17" font-weight="bold" fill="#172539" >Campsite</text>
+</g>
+<g id="model-link-Campsite-for-LotteryRepository-2" class="uml-dependency"><title>LotteryRepository → Campsite · validates and resolves sites</title>
+<path d="M1343,1019 L1690,1019" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1011" font-size="15" font-weight="normal" fill="#50637E" >«use» validates and resolves sites</text>
+<g id="model-User-for-LotteryRepository-3" class="uml-class classifier-reference"><title>User</title>
+<rect x="1690" y="1051" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1079.0" font-size="17" font-weight="bold" fill="#172539" >User</text>
+</g>
+<g id="model-link-User-for-LotteryRepository-3" class="uml-dependency"><title>LotteryRepository → User · validates callers and looks up entrants</title>
+<path d="M1343,1073 L1690,1073" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1065" font-size="15" font-weight="normal" fill="#50637E" >«use» validates callers and looks up entrants</text>
+<g id="model-JoinedLottery-for-LotteryRepository-4" class="uml-class classifier-reference"><title>JoinedLottery</title>
+<rect x="1690" y="1105" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1133.0" font-size="17" font-weight="bold" fill="#172539" >JoinedLottery</text>
+</g>
+<g id="model-link-JoinedLottery-for-LotteryRepository-4" class="uml-dependency"><title>LotteryRepository → JoinedLottery · updates loaded user membership</title>
+<path d="M1343,1127 L1690,1127" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1119" font-size="15" font-weight="normal" fill="#50637E" >«use» updates loaded user membership</text>
+<g id="model-Registration-for-LotteryRepository-5" class="uml-class classifier-reference"><title>Registration</title>
+<rect x="1690" y="1159" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1187.0" font-size="17" font-weight="bold" fill="#172539" >Registration</text>
+</g>
+<g id="model-link-Registration-for-LotteryRepository-5" class="uml-dependency"><title>LotteryRepository → Registration · parses and validates registration</title>
+<path d="M1343,1181 L1690,1181" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1173" font-size="15" font-weight="normal" fill="#50637E" >«use» parses and validates registration</text>
+<g id="model-BookingSchedule-Lottery-for-LotteryRepository-6" class="uml-class classifier-reference"><title>BookingSchedule&lt;Lottery&gt;</title>
+<rect x="1690" y="1213" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1241.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule&lt;Lottery&gt;</text>
+</g>
+<g id="model-link-BookingSchedule-Lottery-for-LotteryRepository-6" class="uml-dependency"><title>LotteryRepository → BookingSchedule&lt;Lottery&gt; · creates, validates and edits schedules</title>
+<path d="M1343,1235 L1690,1235" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1227" font-size="15" font-weight="normal" fill="#50637E" >«use» creates, validates and edits schedules</text>
+<g id="model-BookingSchedule-Booking-for-LotteryRepository-7" class="uml-class classifier-reference"><title>BookingSchedule.Booking</title>
+<rect x="1690" y="1267" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1295.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule.Booking</text>
+</g>
+<g id="model-link-BookingSchedule-Booking-for-LotteryRepository-7" class="uml-dependency"><title>LotteryRepository → BookingSchedule.Booking · validates and restores stays</title>
+<path d="M1343,1289 L1690,1289" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1281" font-size="15" font-weight="normal" fill="#50637E" >«use» validates and restores stays</text>
+<g id="model-BookingScheduleReference-for-LotteryRepository-8" class="uml-class classifier-reference"><title>BookingScheduleReference</title>
+<rect x="1690" y="1321" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1349.0" font-size="17" font-weight="bold" fill="#172539" >BookingScheduleReference</text>
+</g>
+<g id="model-link-BookingScheduleReference-for-LotteryRepository-8" class="uml-dependency"><title>LotteryRepository → BookingScheduleReference · creates schedule ID references</title>
+<path d="M1343,1343 L1690,1343" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1335" font-size="15" font-weight="normal" fill="#50637E" >«use» creates schedule ID references</text>
+<g id="model-Reservation-for-LotteryRepository-9" class="uml-class classifier-reference"><title>Reservation</title>
+<rect x="1690" y="1375" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1403.0" font-size="17" font-weight="bold" fill="#172539" >Reservation</text>
+</g>
+<g id="model-link-Reservation-for-LotteryRepository-9" class="uml-dependency"><title>LotteryRepository → Reservation · creates winner invitations</title>
+<path d="M1343,1397 L1690,1397" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1389" font-size="15" font-weight="normal" fill="#50637E" >«use» creates winner invitations</text>
+<g id="model-ReservationStatus-for-LotteryRepository-10" class="uml-class classifier-reference"><title>ReservationStatus</title>
+<rect x="1690" y="1429" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1445" font-size="14" font-weight="normal" fill="#50637E" >«enumeration»</text>
+<text x="1702" y="1465" font-size="17" font-weight="bold" fill="#172539" >ReservationStatus</text>
+</g>
+<g id="model-link-ReservationStatus-for-LotteryRepository-10" class="uml-dependency"><title>LotteryRepository → ReservationStatus · sets invitation status</title>
+<path d="M1343,1451 L1690,1451" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1443" font-size="15" font-weight="normal" fill="#50637E" >«use» sets invitation status</text>
+<g id="model-JoinWaitlistResult-for-LotteryRepository-11" class="uml-class classifier-reference"><title>JoinWaitlistResult</title>
+<rect x="1690" y="1483" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1499" font-size="14" font-weight="normal" fill="#50637E" >«enumeration»</text>
+<text x="1702" y="1519" font-size="17" font-weight="bold" fill="#172539" >JoinWaitlistResult</text>
+</g>
+<g id="model-link-JoinWaitlistResult-for-LotteryRepository-11" class="uml-dependency"><title>LotteryRepository → JoinWaitlistResult · reports join outcomes</title>
+<path d="M1343,1505 L1690,1505" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1497" font-size="15" font-weight="normal" fill="#50637E" >«use» reports join outcomes</text>
+<g id="model-LotteryDrawOutcome-for-LotteryRepository-12" class="uml-class classifier-reference"><title>LotteryDrawOutcome</title>
+<rect x="1690" y="1537" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="1553" font-size="14" font-weight="normal" fill="#50637E" >«interface»</text>
+<text x="1702" y="1573" font-size="17" font-weight="bold" fill="#172539" >LotteryDrawOutcome</text>
+</g>
+<g id="model-link-LotteryDrawOutcome-for-LotteryRepository-12" class="uml-dependency"><title>LotteryRepository → LotteryDrawOutcome · reports draw outcomes</title>
+<path d="M1343,1559 L1690,1559" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="1551" font-size="15" font-weight="normal" fill="#50637E" >«use» reports draw outcomes</text>
+<text x="477" y="3020" font-size="16" font-weight="normal" fill="#50637E" >Campsite persistence and per-site lottery and booking projections</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/CampsiteRepository.kt#L17">
+<text x="1277" y="3020" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-CampsiteRepository" class="uml-class full-class"><title>CampsiteRepository</title>
+<rect x="477" y="3030" width="866" height="794" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="3031" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="3056" font-size="20" font-weight="bold" fill="#172539" >CampsiteRepository</text>
+<path d="M477,3068H1343 M477,3479H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-CampsiteRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="3090" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-2" class="uml-attribute"><title>-campsiteRef : CollectionReference {readOnly}</title>
+<text x="493" y="3112" font-size="16" font-weight="normal" fill="#172539" >-campsiteRef : CollectionReference {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-3" class="uml-attribute"><title>-_campsites : SnapshotStateList&lt;Campsite&gt; {readOnly}</title>
+<text x="493" y="3134" font-size="16" font-weight="normal" fill="#172539" >-_campsites : SnapshotStateList&lt;Campsite&gt; {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-4" class="uml-attribute"><title>-_campsitesMap : SnapshotStateMap&lt;String, Campsite&gt; {readOnly}</title>
+<text x="493" y="3156" font-size="16" font-weight="normal" fill="#172539" >-_campsitesMap : SnapshotStateMap&lt;String, Campsite&gt; {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-5" class="uml-attribute"><title>-campsitesRevision : Int = 0</title>
+<text x="493" y="3178" font-size="16" font-weight="normal" fill="#172539" >-campsitesRevision : Int = 0</text>
+</g>
+<g id="class-CampsiteRepository-attribute-6" class="uml-attribute"><title>-exposedRevision : Int = -1</title>
+<text x="493" y="3200" font-size="16" font-weight="normal" fill="#172539" >-exposedRevision : Int = -1</text>
+</g>
+<g id="class-CampsiteRepository-attribute-7" class="uml-attribute"><title>-exposedCampsites : List&lt;Campsite&gt; = emptyList()</title>
+<text x="493" y="3222" font-size="16" font-weight="normal" fill="#172539" >-exposedCampsites : List&lt;Campsite&gt; = emptyList()</text>
+</g>
+<g id="class-CampsiteRepository-attribute-8" class="uml-attribute"><title>-exposedCampsitesMap : Map&lt;String, Campsite&gt; = emptyMap()</title>
+<text x="493" y="3244" font-size="16" font-weight="normal" fill="#172539" >-exposedCampsitesMap : Map&lt;String, Campsite&gt; = emptyMap()</text>
+</g>
+<g id="class-CampsiteRepository-attribute-9" class="uml-attribute"><title>+campsites : List&lt;Campsite&gt; {readOnly}</title>
+<text x="493" y="3266" font-size="16" font-weight="normal" fill="#172539" >+campsites : List&lt;Campsite&gt; {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-10" class="uml-attribute"><title>+campsitesMap : Map&lt;String, Campsite&gt; {readOnly}</title>
+<text x="493" y="3288" font-size="16" font-weight="normal" fill="#172539" >+campsitesMap : Map&lt;String, Campsite&gt; {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-11" class="uml-attribute"><title>+bookingSchedules : BookingScheduleRepository.Catalog {private set}</title>
+<text x="493" y="3310" font-size="16" font-weight="normal" fill="#172539" >+bookingSchedules : BookingScheduleRepository.Catalog {private set}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-12" class="uml-attribute"><title>-scheduleRepository : BookingScheduleRepository {readOnly}</title>
+<text x="493" y="3332" font-size="16" font-weight="normal" fill="#172539" >-scheduleRepository : BookingScheduleRepository {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-13" class="uml-attribute"><title>-lotteryRepository : LotteryRepository {readOnly}</title>
+<text x="493" y="3354" font-size="16" font-weight="normal" fill="#172539" >-lotteryRepository : LotteryRepository {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-14" class="uml-attribute"><title>-lotteryCollectionListener : ListenerRegistration {readOnly}</title>
+<text x="493" y="3376" font-size="16" font-weight="normal" fill="#172539" >-lotteryCollectionListener : ListenerRegistration {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-attribute-15" class="uml-attribute"><title>-scheduleListener : ListenerRegistration? = null</title>
+<text x="493" y="3398" font-size="16" font-weight="normal" fill="#172539" >-scheduleListener : ListenerRegistration? = null</text>
+</g>
+<g id="class-CampsiteRepository-attribute-16" class="uml-attribute"><title>-scheduleGeneration : Int = 0</title>
+<text x="493" y="3420" font-size="16" font-weight="normal" fill="#172539" >-scheduleGeneration : Int = 0</text>
+</g>
+<g id="class-CampsiteRepository-attribute-17" class="uml-attribute"><title>-closed : Boolean = false</title>
+<text x="493" y="3442" font-size="16" font-weight="normal" fill="#172539" >-closed : Boolean = false</text>
+</g>
+<g id="class-CampsiteRepository-attribute-18" class="uml-attribute"><title>-campsiteListener : ListenerRegistration {readOnly}</title>
+<text x="493" y="3464" font-size="16" font-weight="normal" fill="#172539" >-campsiteListener : ListenerRegistration {readOnly}</text>
+</g>
+<g id="class-CampsiteRepository-operation-1" class="uml-operation"><title>+CampsiteRepository(db : FirebaseFirestore = Firebase.firestore, sharedLotteryRepository : LotteryRepository? = null)</title>
+<text x="493" y="3501" font-size="16" font-weight="normal" fill="#172539" >+CampsiteRepository(db : FirebaseFirestore = Firebase.firestore, sharedLotteryRepository : LotteryRepository? = null)</text>
+</g>
+<g id="class-CampsiteRepository-operation-2" class="uml-operation"><title>-readRelationsRevision() : Int</title>
+<text x="493" y="3523" font-size="16" font-weight="normal" fill="#172539" >-readRelationsRevision() : Int</text>
+</g>
+<g id="class-CampsiteRepository-operation-3" class="uml-operation"><title>-refreshExposedCopies() : Unit</title>
+<text x="493" y="3545" font-size="16" font-weight="normal" fill="#172539" >-refreshExposedCopies() : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-4" class="uml-operation"><title>-populateCollections() : Unit</title>
+<text x="493" y="3567" font-size="16" font-weight="normal" fill="#172539" >-populateCollections() : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-5" class="uml-operation"><title>+close() : Unit</title>
+<text x="493" y="3589" font-size="16" font-weight="normal" fill="#172539" >+close() : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-6" class="uml-operation"><title>+retryBookingSchedules() : Unit</title>
+<text x="493" y="3611" font-size="16" font-weight="normal" fill="#172539" >+retryBookingSchedules() : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-7" class="uml-operation"><title>+addCampsite(campsite : Campsite) : Boolean</title>
+<text x="493" y="3633" font-size="16" font-weight="normal" fill="#172539" >+addCampsite(campsite : Campsite) : Boolean</text>
+</g>
+<g id="class-CampsiteRepository-operation-8" class="uml-operation"><title>+campsiteExists(campsiteName : String) : Boolean</title>
+<text x="493" y="3655" font-size="16" font-weight="normal" fill="#172539" >+campsiteExists(campsiteName : String) : Boolean</text>
+</g>
+<g id="class-CampsiteRepository-operation-9" class="uml-operation"><title>+updateCampsiteDetails(campsiteName : String, location : CampsiteLocation, description : String, occupancy : Int, tags : String, termsAndConditions : String? = null) : Task&lt;Void&gt;</title>
+<text x="493" y="3677" font-size="16" font-weight="normal" fill="#172539" >+updateCampsiteDetails(campsiteName : String, location : CampsiteLocation, description : String, occupancy : Int,</text>
+<text x="518" y="3699" font-size="16" font-weight="normal" fill="#172539" >tags : String, termsAndConditions : String? = null) : Task&lt;Void&gt;</text>
+</g>
+<g id="class-CampsiteRepository-operation-10" class="uml-operation"><title>+deleteCampsite(campsite : Campsite) : Unit</title>
+<text x="493" y="3721" font-size="16" font-weight="normal" fill="#172539" >+deleteCampsite(campsite : Campsite) : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-11" class="uml-operation"><title>+deleteCampsitesByOwner(ownerID : String) : Unit</title>
+<text x="493" y="3743" font-size="16" font-weight="normal" fill="#172539" >+deleteCampsitesByOwner(ownerID : String) : Unit</text>
+</g>
+<g id="class-CampsiteRepository-operation-12" class="uml-operation"><title>+findCampsite(campsiteName : String) : Campsite?</title>
+<text x="493" y="3765" font-size="16" font-weight="normal" fill="#172539" >+findCampsite(campsiteName : String) : Campsite?</text>
+</g>
+<g id="class-CampsiteRepository-operation-13" class="uml-operation"><title>+anyInLottery(names : List&lt;String&gt;) : Boolean</title>
+<text x="493" y="3787" font-size="16" font-weight="normal" fill="#172539" >+anyInLottery(names : List&lt;String&gt;) : Boolean</text>
+</g>
+<g id="class-CampsiteRepository-operation-14" class="uml-operation"><title>+isInLottery(campsiteName : String) : Boolean</title>
+<text x="493" y="3809" font-size="16" font-weight="normal" fill="#172539" >+isInLottery(campsiteName : String) : Boolean</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-CampsiteRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="3065" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="3081" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="3101" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-CampsiteRepository-Firestore" class="uml-association"><title>CampsiteRepository retains FirebaseFirestore as db</title>
+<path d="M477,3088 L397,3088" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="3080" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="3080" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-CampsiteRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 3120 H384 l13 13 V3356 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 3120 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="3142" font-size="15" font-weight="bold" fill="#172539" >campsites/{id}</text>
+<text x="48" y="3162" font-size="15" font-weight="normal" fill="#172539" >Listens and rebuilds the campsite cache and</text>
+<text x="48" y="3182" font-size="15" font-weight="normal" fill="#172539" >refreshes exposed copies. Creates and deletes</text>
+<text x="48" y="3202" font-size="15" font-weight="normal" fill="#172539" >documents. A transaction checks and updates</text>
+<text x="48" y="3222" font-size="15" font-weight="normal" fill="#172539" >campsite details.</text>
+<text x="48" y="3252" font-size="15" font-weight="bold" fill="#172539" >Schedule and lottery data</text>
+<text x="48" y="3272" font-size="15" font-weight="normal" fill="#172539" >Uses the retained repositories to observe lottery</text>
+<text x="48" y="3292" font-size="15" font-weight="normal" fill="#172539" >state and the booking schedule catalog.</text>
+<text x="48" y="3312" font-size="15" font-weight="normal" fill="#172539" >Occupancy checks run in the campsite edit</text>
+<text x="48" y="3332" font-size="15" font-weight="normal" fill="#172539" >transaction.</text>
+</g>
+<path d="M55,3110v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-Campsite-for-CampsiteRepository-1" class="uml-class classifier-reference"><title>Campsite</title>
+<rect x="1690" y="3043" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="3071.0" font-size="17" font-weight="bold" fill="#172539" >Campsite</text>
+</g>
+<g id="model-link-Campsite-for-CampsiteRepository-1" class="uml-association"><title>CampsiteRepository → Campsite · campsites / campsitesMap cache</title>
+<path d="M1343,3065 L1690,3065" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3057" font-size="15" font-weight="normal" fill="#50637E" >campsites / campsitesMap cache</text>
+<text x="1643" y="3083" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="model-BookingScheduleRepository-Catalog-for-CampsiteRepository-2" class="uml-class classifier-reference"><title>BookingScheduleRepository.Catalog</title>
+<rect x="1690" y="3097" width="315" height="44" fill="#E8EFF8" stroke="#425571" rx="2"/>
+<text x="1702" y="3113" font-size="14" font-weight="normal" fill="#50637E" >«repository helper»</text>
+<text x="1702" y="3133" font-size="17" font-weight="bold" fill="#172539" >BookingScheduleRepository.Catalog</text>
+</g>
+<g id="model-link-BookingScheduleRepository-Catalog-for-CampsiteRepository-2" class="uml-association"><title>CampsiteRepository → BookingScheduleRepository.Catalog · bookingSchedules · current catalog</title>
+<path d="M1343,3119 L1690,3119" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3111" font-size="15" font-weight="normal" fill="#50637E" >bookingSchedules · current catalog</text>
+<text x="1643" y="3137" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<g id="model-CampsiteLocation-for-CampsiteRepository-3" class="uml-class classifier-reference"><title>CampsiteLocation</title>
+<rect x="1690" y="3151" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="3179.0" font-size="17" font-weight="bold" fill="#172539" >CampsiteLocation</text>
+</g>
+<g id="model-link-CampsiteLocation-for-CampsiteRepository-3" class="uml-dependency"><title>CampsiteRepository → CampsiteLocation · accepts edited location values</title>
+<path d="M1343,3173 L1690,3173" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3165" font-size="15" font-weight="normal" fill="#50637E" >«use» accepts edited location values</text>
+<g id="model-Lottery-for-CampsiteRepository-4" class="uml-class classifier-reference"><title>Lottery</title>
+<rect x="1690" y="3205" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="3233.0" font-size="17" font-weight="bold" fill="#172539" >Lottery</text>
+</g>
+<g id="model-link-Lottery-for-CampsiteRepository-4" class="uml-dependency"><title>CampsiteRepository → Lottery · derives campsite lottery lists</title>
+<path d="M1343,3227 L1690,3227" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3219" font-size="15" font-weight="normal" fill="#50637E" >«use» derives campsite lottery lists</text>
+<g id="model-BookingSchedule-Lottery-for-CampsiteRepository-5" class="uml-class classifier-reference"><title>BookingSchedule&lt;Lottery&gt;</title>
+<rect x="1690" y="3259" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="3287.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule&lt;Lottery&gt;</text>
+</g>
+<g id="model-link-BookingSchedule-Lottery-for-CampsiteRepository-5" class="uml-dependency"><title>CampsiteRepository → BookingSchedule&lt;Lottery&gt; · projects catalog schedules to sites</title>
+<path d="M1343,3281 L1690,3281" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3273" font-size="15" font-weight="normal" fill="#50637E" >«use» projects catalog schedules to sites</text>
+<text x="477" y="3932" font-size="16" font-weight="normal" fill="#50637E" >Schedule references, snapshot decoding and catalog observation</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/BookingScheduleRepository.kt#L31">
+<text x="1277" y="3932" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-BookingScheduleRepository" class="uml-class full-class"><title>BookingScheduleRepository</title>
+<rect x="477" y="3942" width="866" height="263" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="3943" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="3968" font-size="20" font-weight="bold" fill="#172539" >BookingScheduleRepository</text>
+<path d="M477,3980H1343 M477,4039H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-BookingScheduleRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="4002" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-BookingScheduleRepository-attribute-2" class="uml-attribute"><title>-scheduleRef : CollectionReference {readOnly}</title>
+<text x="493" y="4024" font-size="16" font-weight="normal" fill="#172539" >-scheduleRef : CollectionReference {readOnly}</text>
+</g>
+<g id="class-BookingScheduleRepository-operation-1" class="uml-operation"><title>+BookingScheduleRepository(db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="4061" font-size="16" font-weight="normal" fill="#172539" >+BookingScheduleRepository(db : FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-BookingScheduleRepository-operation-2" class="uml-operation"><title>+scheduleDoc(lotteryId : String) : DocumentReference</title>
+<text x="493" y="4083" font-size="16" font-weight="normal" fill="#172539" >+scheduleDoc(lotteryId : String) : DocumentReference</text>
+</g>
+<g id="class-BookingScheduleRepository-operation-3" class="uml-operation"><title>+getSchedule(lotteryId : String, onResult : (BookingSchedule&lt;Lottery&gt;?) -&gt; Unit) : Unit</title>
+<text x="493" y="4105" font-size="16" font-weight="normal" fill="#172539" >+getSchedule(lotteryId : String, onResult : (BookingSchedule&lt;Lottery&gt;?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-BookingScheduleRepository-operation-4" class="uml-operation"><title>«internal» observeSchedules(onError : (Exception) -&gt; Unit, onChange : (Catalog) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="4127" font-size="16" font-weight="normal" fill="#172539" >«internal» observeSchedules(onError : (Exception) -&gt; Unit, onChange : (Catalog) -&gt; Unit) : ListenerRegistration</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-BookingScheduleRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="3977" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="3993" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="4013" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-BookingScheduleRepository-Firestore" class="uml-association"><title>BookingScheduleRepository retains FirebaseFirestore as db</title>
+<path d="M477,4000 L397,4000" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="3992" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="3992" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-BookingScheduleRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 4032 H384 l13 13 V4208 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 4032 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="4054" font-size="15" font-weight="bold" fill="#172539" >bookingSchedules/{lotteryId}</text>
+<text x="48" y="4074" font-size="15" font-weight="normal" fill="#172539" >Builds document references, reads a schedule by</text>
+<text x="48" y="4094" font-size="15" font-weight="normal" fill="#172539" >ID, and listens to the collection with metadata</text>
+<text x="48" y="4114" font-size="15" font-weight="normal" fill="#172539" >changes.</text>
+<text x="48" y="4144" font-size="15" font-weight="bold" fill="#172539" >Schedule fields</text>
+<text x="48" y="4164" font-size="15" font-weight="normal" fill="#172539" >Companion helpers decode snapshots and encode</text>
+<text x="48" y="4184" font-size="15" font-weight="normal" fill="#172539" >fields for the repositories that write schedules.</text>
+</g>
+<path d="M55,4022v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-BookingScheduleRepository-Catalog-for-BookingScheduleRepository-1" class="uml-class classifier-reference"><title>BookingScheduleRepository.Catalog</title>
+<rect x="1690" y="3955" width="315" height="44" fill="#E8EFF8" stroke="#425571" rx="2"/>
+<text x="1702" y="3971" font-size="14" font-weight="normal" fill="#50637E" >«repository helper»</text>
+<text x="1702" y="3991" font-size="17" font-weight="bold" fill="#172539" >BookingScheduleRepository.Catalog</text>
+</g>
+<g id="model-link-BookingScheduleRepository-Catalog-for-BookingScheduleRepository-1" class="uml-dependency"><title>BookingScheduleRepository → BookingScheduleRepository.Catalog · builds and emits schedule catalogs</title>
+<path d="M1343,3977 L1690,3977" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="3969" font-size="15" font-weight="normal" fill="#50637E" >«use» builds and emits schedule catalogs</text>
+<g id="model-BookingSchedule-Lottery-for-BookingScheduleRepository-2" class="uml-class classifier-reference"><title>BookingSchedule&lt;Lottery&gt;</title>
+<rect x="1690" y="4009" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4037.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule&lt;Lottery&gt;</text>
+</g>
+<g id="model-link-BookingSchedule-Lottery-for-BookingScheduleRepository-2" class="uml-dependency"><title>BookingScheduleRepository → BookingSchedule&lt;Lottery&gt; · reads, decodes and serializes</title>
+<path d="M1343,4031 L1690,4031" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4023" font-size="15" font-weight="normal" fill="#50637E" >«use» reads, decodes and serializes</text>
+<g id="model-Lottery-for-BookingScheduleRepository-3" class="uml-class classifier-reference"><title>Lottery</title>
+<rect x="1690" y="4063" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4091.0" font-size="17" font-weight="bold" fill="#172539" >Lottery</text>
+</g>
+<g id="model-link-Lottery-for-BookingScheduleRepository-3" class="uml-dependency"><title>BookingScheduleRepository → Lottery · reconstructs schedule registration</title>
+<path d="M1343,4085 L1690,4085" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4077" font-size="15" font-weight="normal" fill="#50637E" >«use» reconstructs schedule registration</text>
+<g id="model-BookingSchedule-Booking-for-BookingScheduleRepository-4" class="uml-class classifier-reference"><title>BookingSchedule.Booking</title>
+<rect x="1690" y="4117" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4145.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule.Booking</text>
+</g>
+<g id="model-link-BookingSchedule-Booking-for-BookingScheduleRepository-4" class="uml-dependency"><title>BookingScheduleRepository → BookingSchedule.Booking · decodes windows and saved stays</title>
+<path d="M1343,4139 L1690,4139" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4131" font-size="15" font-weight="normal" fill="#50637E" >«use» decodes windows and saved stays</text>
+<text x="477" y="4313" font-size="16" font-weight="normal" fill="#50637E" >Reservation queries, status transitions and stay changes</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/ReservationRepository.kt#L27">
+<text x="1277" y="4313" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-ReservationRepository" class="uml-class full-class"><title>ReservationRepository</title>
+<rect x="477" y="4323" width="866" height="574" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="4324" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="4349" font-size="20" font-weight="bold" fill="#172539" >ReservationRepository</text>
+<path d="M477,4361H1343 M477,4442H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-ReservationRepository-attribute-1" class="uml-attribute"><title>-scheduleRepository : BookingScheduleRepository {readOnly}</title>
+<text x="493" y="4383" font-size="16" font-weight="normal" fill="#172539" >-scheduleRepository : BookingScheduleRepository {readOnly}</text>
+</g>
+<g id="class-ReservationRepository-attribute-2" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="4405" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-ReservationRepository-attribute-3" class="uml-attribute"><title>-reservationRef : CollectionReference {readOnly}</title>
+<text x="493" y="4427" font-size="16" font-weight="normal" fill="#172539" >-reservationRef : CollectionReference {readOnly}</text>
+</g>
+<g id="class-ReservationRepository-operation-1" class="uml-operation"><title>+ReservationRepository(scheduleRepository : BookingScheduleRepository = BookingScheduleRepository(), db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="4464" font-size="16" font-weight="normal" fill="#172539" >+ReservationRepository(scheduleRepository : BookingScheduleRepository = BookingScheduleRepository(), db :</text>
+<text x="518" y="4486" font-size="16" font-weight="normal" fill="#172539" >FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-ReservationRepository-operation-2" class="uml-operation"><title>+listenForEntrant(entrantId : String, onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {}, onChange : (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="4508" font-size="16" font-weight="normal" fill="#172539" >+listenForEntrant(entrantId : String, onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {},</text>
+<text x="518" y="4530" font-size="16" font-weight="normal" fill="#172539" >onChange : (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-ReservationRepository-operation-3" class="uml-operation"><title>+listenForOwner(ownerId : String, onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {}, onChange : (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="4552" font-size="16" font-weight="normal" fill="#172539" >+listenForOwner(ownerId : String, onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {}, onChange</text>
+<text x="518" y="4574" font-size="16" font-weight="normal" fill="#172539" >: (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-ReservationRepository-operation-4" class="uml-operation"><title>+listenForAdmin(onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {}, onChange : (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="4596" font-size="16" font-weight="normal" fill="#172539" >+listenForAdmin(onError : (Exception) -&gt; Unit = {}, onCacheStatus : (Boolean) -&gt; Unit = {}, onChange :</text>
+<text x="518" y="4618" font-size="16" font-weight="normal" fill="#172539" >(List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-ReservationRepository-operation-5" class="uml-operation"><title>+reserve(reservation : Reservation, campsiteId : String, start : LocalDateTime, end : LocalDateTime, occupancy : Int, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="4640" font-size="16" font-weight="normal" fill="#172539" >+reserve(reservation : Reservation, campsiteId : String, start : LocalDateTime, end : LocalDateTime, occupancy : Int,</text>
+<text x="518" y="4662" font-size="16" font-weight="normal" fill="#172539" >onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-6" class="uml-operation"><title>+decline(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="4684" font-size="16" font-weight="normal" fill="#172539" >+decline(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-7" class="uml-operation"><title>+cancel(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="4706" font-size="16" font-weight="normal" fill="#172539" >+cancel(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-8" class="uml-operation"><title>+reject(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="4728" font-size="16" font-weight="normal" fill="#172539" >+reject(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-9" class="uml-operation"><title>+unreject(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="4750" font-size="16" font-weight="normal" fill="#172539" >+unreject(reservation : Reservation, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-10" class="uml-operation"><title>-update(reservationId : String, onResult : (Boolean) -&gt; Unit, action : (Transaction, Reservation) -&gt; Boolean) : Unit</title>
+<text x="493" y="4772" font-size="16" font-weight="normal" fill="#172539" >-update(reservationId : String, onResult : (Boolean) -&gt; Unit, action : (Transaction, Reservation) -&gt; Boolean) : Unit</text>
+</g>
+<g id="class-ReservationRepository-operation-11" class="uml-operation"><title>-updateBooking(tx : Transaction, reservation : Reservation, change : (BookingSchedule&lt;Lottery&gt;) -&gt; Boolean) : Boolean</title>
+<text x="493" y="4794" font-size="16" font-weight="normal" fill="#172539" >-updateBooking(tx : Transaction, reservation : Reservation, change : (BookingSchedule&lt;Lottery&gt;) -&gt; Boolean) :</text>
+<text x="518" y="4816" font-size="16" font-weight="normal" fill="#172539" >Boolean</text>
+</g>
+<g id="class-ReservationRepository-operation-12" class="uml-operation"><title>-isDocumentId(value : String) : Boolean</title>
+<text x="493" y="4838" font-size="16" font-weight="normal" fill="#172539" >-isDocumentId(value : String) : Boolean</text>
+</g>
+<g id="class-ReservationRepository-operation-13" class="uml-operation"><title>-listen(query : Query, onError : (Exception) -&gt; Unit, onCacheStatus : (Boolean) -&gt; Unit, onChange : (List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="4860" font-size="16" font-weight="normal" fill="#172539" >-listen(query : Query, onError : (Exception) -&gt; Unit, onCacheStatus : (Boolean) -&gt; Unit, onChange :</text>
+<text x="518" y="4882" font-size="16" font-weight="normal" fill="#172539" >(List&lt;Reservation&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-ReservationRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="4358" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="4374" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="4394" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-ReservationRepository-Firestore" class="uml-association"><title>ReservationRepository retains FirebaseFirestore as db</title>
+<path d="M477,4381 L397,4381" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="4373" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="4373" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-ReservationRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 4413 H384 l13 13 V4639 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 4413 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="4435" font-size="15" font-weight="bold" fill="#172539" >reservations/{id}</text>
+<text x="48" y="4455" font-size="15" font-weight="normal" fill="#172539" >Listens by entrant, owner, or across the collection</text>
+<text x="48" y="4475" font-size="15" font-weight="normal" fill="#172539" >for admin. Reads and saves reservation transitions</text>
+<text x="48" y="4495" font-size="15" font-weight="normal" fill="#172539" >in a transaction.</text>
+<text x="48" y="4525" font-size="15" font-weight="bold" fill="#172539" >bookingSchedules/{lotteryId}</text>
+<text x="48" y="4545" font-size="15" font-weight="normal" fill="#172539" >Reads the schedule and stages stay changes in</text>
+<text x="48" y="4565" font-size="15" font-weight="normal" fill="#172539" >the same transaction as the reservation.</text>
+<text x="48" y="4595" font-size="15" font-weight="bold" fill="#172539" >campsites/{id}</text>
+<text x="48" y="4615" font-size="15" font-weight="normal" fill="#172539" >Reads live occupancy while booking a stay.</text>
+</g>
+<path d="M55,4403v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-Reservation-for-ReservationRepository-1" class="uml-class classifier-reference"><title>Reservation</title>
+<rect x="1690" y="4336" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4364.0" font-size="17" font-weight="bold" fill="#172539" >Reservation</text>
+</g>
+<g id="model-link-Reservation-for-ReservationRepository-1" class="uml-dependency"><title>ReservationRepository → Reservation · loads, transitions and saves</title>
+<path d="M1343,4358 L1690,4358" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4350" font-size="15" font-weight="normal" fill="#50637E" >«use» loads, transitions and saves</text>
+<g id="model-BookingSchedule-Lottery-for-ReservationRepository-2" class="uml-class classifier-reference"><title>BookingSchedule&lt;Lottery&gt;</title>
+<rect x="1690" y="4390" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4418.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule&lt;Lottery&gt;</text>
+</g>
+<g id="model-link-BookingSchedule-Lottery-for-ReservationRepository-2" class="uml-dependency"><title>ReservationRepository → BookingSchedule&lt;Lottery&gt; · updates stays with reservations</title>
+<path d="M1343,4412 L1690,4412" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4404" font-size="15" font-weight="normal" fill="#50637E" >«use» updates stays with reservations</text>
+<g id="model-ReservationStatus-for-ReservationRepository-3" class="uml-class classifier-reference"><title>ReservationStatus</title>
+<rect x="1690" y="4444" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="4460" font-size="14" font-weight="normal" fill="#50637E" >«enumeration»</text>
+<text x="1702" y="4480" font-size="17" font-weight="bold" fill="#172539" >ReservationStatus</text>
+</g>
+<g id="model-link-ReservationStatus-for-ReservationRepository-3" class="uml-dependency"><title>ReservationRepository → ReservationStatus · checks transition eligibility</title>
+<path d="M1343,4466 L1690,4466" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="4458" font-size="15" font-weight="normal" fill="#50637E" >«use» checks transition eligibility</text>
+<text x="477" y="5005" font-size="16" font-weight="normal" fill="#50637E" >Eligibility, ratings, reviews and campsite rating aggregates</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/FeedbackRepository.kt#L36">
+<text x="1277" y="5005" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-FeedbackRepository" class="uml-class full-class"><title>FeedbackRepository</title>
+<rect x="477" y="5015" width="866" height="508" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="5016" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="5041" font-size="20" font-weight="bold" fill="#172539" >FeedbackRepository</text>
+<path d="M477,5053H1343 M477,5178H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-FeedbackRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="5075" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-FeedbackRepository-attribute-2" class="uml-attribute"><title>-ratingsCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5097" font-size="16" font-weight="normal" fill="#172539" >-ratingsCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-FeedbackRepository-attribute-3" class="uml-attribute"><title>-reviewsCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5119" font-size="16" font-weight="normal" fill="#172539" >-reviewsCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-FeedbackRepository-attribute-4" class="uml-attribute"><title>-reservationsCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5141" font-size="16" font-weight="normal" fill="#172539" >-reservationsCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-FeedbackRepository-attribute-5" class="uml-attribute"><title>-campsitesCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5163" font-size="16" font-weight="normal" fill="#172539" >-campsitesCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-FeedbackRepository-operation-1" class="uml-operation"><title>+FeedbackRepository(db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="5200" font-size="16" font-weight="normal" fill="#172539" >+FeedbackRepository(db : FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-FeedbackRepository-operation-2" class="uml-operation"><title>+canGiveFeedback(user : User, campsiteId : String, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="5222" font-size="16" font-weight="normal" fill="#172539" >+canGiveFeedback(user : User, campsiteId : String, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-FeedbackRepository-operation-3" class="uml-operation"><title>-checkEligible(user : User, campsiteId : String) : Task&lt;Boolean&gt;</title>
+<text x="493" y="5244" font-size="16" font-weight="normal" fill="#172539" >-checkEligible(user : User, campsiteId : String) : Task&lt;Boolean&gt;</text>
+</g>
+<g id="class-FeedbackRepository-operation-4" class="uml-operation"><title>+submitRating(user : User, campsiteId : String, stars : Int, onResult : (String?) -&gt; Unit) : Unit</title>
+<text x="493" y="5266" font-size="16" font-weight="normal" fill="#172539" >+submitRating(user : User, campsiteId : String, stars : Int, onResult : (String?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-FeedbackRepository-operation-5" class="uml-operation"><title>+submitReview(user : User, campsiteId : String, text : String, onResult : (String?) -&gt; Unit) : Unit</title>
+<text x="493" y="5288" font-size="16" font-weight="normal" fill="#172539" >+submitReview(user : User, campsiteId : String, text : String, onResult : (String?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-FeedbackRepository-operation-6" class="uml-operation"><title>+removeRating(admin : User, ratingId : String, onResult : (String?) -&gt; Unit) : Unit</title>
+<text x="493" y="5310" font-size="16" font-weight="normal" fill="#172539" >+removeRating(admin : User, ratingId : String, onResult : (String?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-FeedbackRepository-operation-7" class="uml-operation"><title>+removeReview(admin : User, reviewId : String, onResult : (String?) -&gt; Unit) : Unit</title>
+<text x="493" y="5332" font-size="16" font-weight="normal" fill="#172539" >+removeReview(admin : User, reviewId : String, onResult : (String?) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-FeedbackRepository-operation-8" class="uml-operation"><title>+listenToReviews(campsiteId : String, onChange : (List&lt;Review&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5354" font-size="16" font-weight="normal" fill="#172539" >+listenToReviews(campsiteId : String, onChange : (List&lt;Review&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-FeedbackRepository-operation-9" class="uml-operation"><title>+listenToRatings(campsiteId : String, onChange : (List&lt;Rating&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5376" font-size="16" font-weight="normal" fill="#172539" >+listenToRatings(campsiteId : String, onChange : (List&lt;Rating&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-FeedbackRepository-operation-10" class="uml-operation"><title>-listen&lt;T : Any&gt;(query : Query, type : Class&lt;T&gt;, onChange : (List&lt;T&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5398" font-size="16" font-weight="normal" fill="#172539" >-listen&lt;T : Any&gt;(query : Query, type : Class&lt;T&gt;, onChange : (List&lt;T&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-FeedbackRepository-operation-11" class="uml-operation"><title>-readTotals(campsite : DocumentSnapshot) : RatingTotals</title>
+<text x="493" y="5420" font-size="16" font-weight="normal" fill="#172539" >-readTotals(campsite : DocumentSnapshot) : RatingTotals</text>
+</g>
+<g id="class-FeedbackRepository-operation-12" class="uml-operation"><title>-totalsFields(totals : RatingTotals) : Map&lt;String, Any&gt;</title>
+<text x="493" y="5442" font-size="16" font-weight="normal" fill="#172539" >-totalsFields(totals : RatingTotals) : Map&lt;String, Any&gt;</text>
+</g>
+<g id="class-FeedbackRepository-operation-13" class="uml-operation"><title>-messageFor(error : Exception, what : String, notEligibleMessage : String?) : String</title>
+<text x="493" y="5464" font-size="16" font-weight="normal" fill="#172539" >-messageFor(error : Exception, what : String, notEligibleMessage : String?) : String</text>
+</g>
+<g id="class-FeedbackRepository-operation-14" class="uml-operation"><title>-isAdmin(user : User) : Boolean</title>
+<text x="493" y="5486" font-size="16" font-weight="normal" fill="#172539" >-isAdmin(user : User) : Boolean</text>
+</g>
+<g id="class-FeedbackRepository-operation-15" class="uml-operation"><title>-isValidDocumentId(value : String) : Boolean</title>
+<text x="493" y="5508" font-size="16" font-weight="normal" fill="#172539" >-isValidDocumentId(value : String) : Boolean</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-FeedbackRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="5050" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="5066" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="5086" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-FeedbackRepository-Firestore" class="uml-association"><title>FeedbackRepository retains FirebaseFirestore as db</title>
+<path d="M477,5073 L397,5073" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="5065" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="5065" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-FeedbackRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 5105 H384 l13 13 V5351 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 5105 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="5127" font-size="15" font-weight="bold" fill="#172539" >ratings and reviews</text>
+<text x="48" y="5147" font-size="15" font-weight="normal" fill="#172539" >Queries and listens. Transactions set or update</text>
+<text x="48" y="5167" font-size="15" font-weight="normal" fill="#172539" >feedback and delete ratings. Review deletion uses</text>
+<text x="48" y="5187" font-size="15" font-weight="normal" fill="#172539" >a direct document write.</text>
+<text x="48" y="5217" font-size="15" font-weight="bold" fill="#172539" >reservations</text>
+<text x="48" y="5237" font-size="15" font-weight="normal" fill="#172539" >Queries stays to validate campsite and entrant</text>
+<text x="48" y="5257" font-size="15" font-weight="normal" fill="#172539" >eligibility.</text>
+<text x="48" y="5287" font-size="15" font-weight="bold" fill="#172539" >campsites/{id}</text>
+<text x="48" y="5307" font-size="15" font-weight="normal" fill="#172539" >Reads ratingTotal and ratingCount. Writes both and</text>
+<text x="48" y="5327" font-size="15" font-weight="normal" fill="#172539" >the derived rating in the rating transaction.</text>
+</g>
+<path d="M55,5095v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-User-for-FeedbackRepository-1" class="uml-class classifier-reference"><title>User</title>
+<rect x="1690" y="5028" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5056.0" font-size="17" font-weight="bold" fill="#172539" >User</text>
+</g>
+<g id="model-link-User-for-FeedbackRepository-1" class="uml-dependency"><title>FeedbackRepository → User · validates feedback author</title>
+<path d="M1343,5050 L1690,5050" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5042" font-size="15" font-weight="normal" fill="#50637E" >«use» validates feedback author</text>
+<g id="model-Reservation-for-FeedbackRepository-2" class="uml-class classifier-reference"><title>Reservation</title>
+<rect x="1690" y="5082" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5110.0" font-size="17" font-weight="bold" fill="#172539" >Reservation</text>
+</g>
+<g id="model-link-Reservation-for-FeedbackRepository-2" class="uml-dependency"><title>FeedbackRepository → Reservation · reads eligibility evidence</title>
+<path d="M1343,5104 L1690,5104" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5096" font-size="15" font-weight="normal" fill="#50637E" >«use» reads eligibility evidence</text>
+<g id="model-ReservationStatus-for-FeedbackRepository-3" class="uml-class classifier-reference"><title>ReservationStatus</title>
+<rect x="1690" y="5136" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5152" font-size="14" font-weight="normal" fill="#50637E" >«enumeration»</text>
+<text x="1702" y="5172" font-size="17" font-weight="bold" fill="#172539" >ReservationStatus</text>
+</g>
+<g id="model-link-ReservationStatus-for-FeedbackRepository-3" class="uml-dependency"><title>FeedbackRepository → ReservationStatus · filters reservation queries</title>
+<path d="M1343,5158 L1690,5158" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5150" font-size="15" font-weight="normal" fill="#50637E" >«use» filters reservation queries</text>
+<g id="model-FeedbackEligibility-for-FeedbackRepository-4" class="uml-class classifier-reference"><title>FeedbackEligibility</title>
+<rect x="1690" y="5190" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5206" font-size="14" font-weight="normal" fill="#50637E" >«Kotlin object»</text>
+<text x="1702" y="5226" font-size="17" font-weight="bold" fill="#172539" >FeedbackEligibility</text>
+</g>
+<g id="model-link-FeedbackEligibility-for-FeedbackRepository-4" class="uml-dependency"><title>FeedbackRepository → FeedbackEligibility · checks start of a reserved stay</title>
+<path d="M1343,5212 L1690,5212" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5204" font-size="15" font-weight="normal" fill="#50637E" >«use» checks start of a reserved stay</text>
+<g id="model-Rating-for-FeedbackRepository-5" class="uml-class classifier-reference"><title>Rating</title>
+<rect x="1690" y="5244" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5272.0" font-size="17" font-weight="bold" fill="#172539" >Rating</text>
+</g>
+<g id="model-link-Rating-for-FeedbackRepository-5" class="uml-dependency"><title>FeedbackRepository → Rating · creates and decodes ratings</title>
+<path d="M1343,5266 L1690,5266" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5258" font-size="15" font-weight="normal" fill="#50637E" >«use» creates and decodes ratings</text>
+<g id="model-Review-for-FeedbackRepository-6" class="uml-class classifier-reference"><title>Review</title>
+<rect x="1690" y="5298" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5326.0" font-size="17" font-weight="bold" fill="#172539" >Review</text>
+</g>
+<g id="model-link-Review-for-FeedbackRepository-6" class="uml-dependency"><title>FeedbackRepository → Review · creates and decodes reviews</title>
+<path d="M1343,5320 L1690,5320" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5312" font-size="15" font-weight="normal" fill="#50637E" >«use» creates and decodes reviews</text>
+<g id="model-RatingTotals-for-FeedbackRepository-7" class="uml-class classifier-reference"><title>RatingTotals</title>
+<rect x="1690" y="5352" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5380.0" font-size="17" font-weight="bold" fill="#172539" >RatingTotals</text>
+</g>
+<g id="model-link-RatingTotals-for-FeedbackRepository-7" class="uml-dependency"><title>FeedbackRepository → RatingTotals · calculates campsite rating summary</title>
+<path d="M1343,5374 L1690,5374" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5366" font-size="15" font-weight="normal" fill="#50637E" >«use» calculates campsite rating summary</text>
+<text x="477" y="5631" font-size="16" font-weight="normal" fill="#50637E" >Reservation conversations, message queries and read markers</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/MessageRepository.kt#L25">
+<text x="1277" y="5631" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-MessageRepository" class="uml-class full-class"><title>MessageRepository</title>
+<rect x="477" y="5641" width="866" height="354" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="5642" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="5667" font-size="20" font-weight="bold" fill="#172539" >MessageRepository</text>
+<path d="M477,5679H1343 M477,5760H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-MessageRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="5701" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-MessageRepository-attribute-2" class="uml-attribute"><title>-messagesCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5723" font-size="16" font-weight="normal" fill="#172539" >-messagesCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-MessageRepository-attribute-3" class="uml-attribute"><title>-reservationsCollection : CollectionReference {readOnly}</title>
+<text x="493" y="5745" font-size="16" font-weight="normal" fill="#172539" >-reservationsCollection : CollectionReference {readOnly}</text>
+</g>
+<g id="class-MessageRepository-operation-1" class="uml-operation"><title>+MessageRepository(db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="5782" font-size="16" font-weight="normal" fill="#172539" >+MessageRepository(db : FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-MessageRepository-operation-2" class="uml-operation"><title>+sendMessage(reservationId : String, sender : User, text : String, onResult : (Boolean) -&gt; Unit) : Unit</title>
+<text x="493" y="5804" font-size="16" font-weight="normal" fill="#172539" >+sendMessage(reservationId : String, sender : User, text : String, onResult : (Boolean) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-MessageRepository-operation-3" class="uml-operation"><title>+listenToConversation(reservationId : String, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5826" font-size="16" font-weight="normal" fill="#172539" >+listenToConversation(reservationId : String, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-MessageRepository-operation-4" class="uml-operation"><title>+listenToUserMessages(userId : String, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5848" font-size="16" font-weight="normal" fill="#172539" >+listenToUserMessages(userId : String, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-MessageRepository-operation-5" class="uml-operation"><title>+listenToUnreadCount(userId : String, onChange : (Int) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5870" font-size="16" font-weight="normal" fill="#172539" >+listenToUnreadCount(userId : String, onChange : (Int) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-MessageRepository-operation-6" class="uml-operation"><title>+listenToOwnerMessages(admin : User, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration?</title>
+<text x="493" y="5892" font-size="16" font-weight="normal" fill="#172539" >+listenToOwnerMessages(admin : User, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration?</text>
+</g>
+<g id="class-MessageRepository-operation-7" class="uml-operation"><title>+markConversationRead(reservationId : String, userId : String, onResult : (Boolean) -&gt; Unit = {}) : Unit</title>
+<text x="493" y="5914" font-size="16" font-weight="normal" fill="#172539" >+markConversationRead(reservationId : String, userId : String, onResult : (Boolean) -&gt; Unit = {}) : Unit</text>
+</g>
+<g id="class-MessageRepository-operation-8" class="uml-operation"><title>-listen(query : Query, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</title>
+<text x="493" y="5936" font-size="16" font-weight="normal" fill="#172539" >-listen(query : Query, onChange : (List&lt;Message&gt;) -&gt; Unit) : ListenerRegistration</text>
+</g>
+<g id="class-MessageRepository-operation-9" class="uml-operation"><title>-toMessages(snapshot : QuerySnapshot) : List&lt;Message&gt;</title>
+<text x="493" y="5958" font-size="16" font-weight="normal" fill="#172539" >-toMessages(snapshot : QuerySnapshot) : List&lt;Message&gt;</text>
+</g>
+<g id="class-MessageRepository-operation-10" class="uml-operation"><title>-isValidDocumentId(value : String) : Boolean</title>
+<text x="493" y="5980" font-size="16" font-weight="normal" fill="#172539" >-isValidDocumentId(value : String) : Boolean</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-MessageRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="5676" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="5692" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="5712" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-MessageRepository-Firestore" class="uml-association"><title>MessageRepository retains FirebaseFirestore as db</title>
+<path d="M477,5699 L397,5699" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="5691" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="5691" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-MessageRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 5731 H384 l13 13 V5927 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 5731 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="5753" font-size="15" font-weight="bold" fill="#172539" >messages/{id}</text>
+<text x="48" y="5773" font-size="15" font-weight="normal" fill="#172539" >Listens by conversation, sender, recipient or</text>
+<text x="48" y="5793" font-size="15" font-weight="normal" fill="#172539" >owner-message query. Sends a message in a</text>
+<text x="48" y="5813" font-size="15" font-weight="normal" fill="#172539" >transaction. A batch marks matching unread</text>
+<text x="48" y="5833" font-size="15" font-weight="normal" fill="#172539" >messages as read.</text>
+<text x="48" y="5863" font-size="15" font-weight="bold" fill="#172539" >reservations/{id}</text>
+<text x="48" y="5883" font-size="15" font-weight="normal" fill="#172539" >Reads the current reservation in the message</text>
+<text x="48" y="5903" font-size="15" font-weight="normal" fill="#172539" >transaction.</text>
+</g>
+<path d="M55,5721v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-Message-for-MessageRepository-1" class="uml-class classifier-reference"><title>Message</title>
+<rect x="1690" y="5654" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5682.0" font-size="17" font-weight="bold" fill="#172539" >Message</text>
+</g>
+<g id="model-link-Message-for-MessageRepository-1" class="uml-dependency"><title>MessageRepository → Message · creates and decodes messages</title>
+<path d="M1343,5676 L1690,5676" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5668" font-size="15" font-weight="normal" fill="#50637E" >«use» creates and decodes messages</text>
+<g id="model-Reservation-for-MessageRepository-2" class="uml-class classifier-reference"><title>Reservation</title>
+<rect x="1690" y="5708" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5736.0" font-size="17" font-weight="bold" fill="#172539" >Reservation</text>
+</g>
+<g id="model-link-Reservation-for-MessageRepository-2" class="uml-dependency"><title>MessageRepository → Reservation · checks live conversation context</title>
+<path d="M1343,5730 L1690,5730" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5722" font-size="15" font-weight="normal" fill="#50637E" >«use» checks live conversation context</text>
+<g id="model-User-for-MessageRepository-3" class="uml-class classifier-reference"><title>User</title>
+<rect x="1690" y="5762" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="5790.0" font-size="17" font-weight="bold" fill="#172539" >User</text>
+</g>
+<g id="model-link-User-for-MessageRepository-3" class="uml-dependency"><title>MessageRepository → User · uses supplied sender</title>
+<path d="M1343,5784 L1690,5784" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="5776" font-size="15" font-weight="normal" fill="#50637E" >«use» uses supplied sender</text>
+<text x="477" y="6103" font-size="16" font-weight="normal" fill="#50637E" >Draw-result materialization, inbox observation and alert acknowledgment</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/data/firebase/NotificationRepository.kt#L37">
+<text x="1277" y="6103" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">Source</text>
+</a>
+<g id="class-NotificationRepository" class="uml-class full-class"><title>NotificationRepository</title>
+<rect x="477" y="6113" width="866" height="486" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="478" y="6114" width="864" height="37" fill="#FFF1D8" stroke="none" rx="0"/>
+<text x="493" y="6139" font-size="20" font-weight="bold" fill="#172539" >NotificationRepository</text>
+<path d="M477,6151H1343 M477,6320H1343" stroke="#A6B5CB" fill="none"/>
+<g id="class-NotificationRepository-attribute-1" class="uml-attribute"><title>-db : FirebaseFirestore {readOnly}</title>
+<text x="493" y="6173" font-size="16" font-weight="normal" fill="#172539" >-db : FirebaseFirestore {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-2" class="uml-attribute"><title>-notifications : CollectionReference {readOnly}</title>
+<text x="493" y="6195" font-size="16" font-weight="normal" fill="#172539" >-notifications : CollectionReference {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-3" class="uml-attribute"><title>-lotteryDrawResults : CollectionReference {readOnly}</title>
+<text x="493" y="6217" font-size="16" font-weight="normal" fill="#172539" >-lotteryDrawResults : CollectionReference {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-4" class="uml-attribute"><title>-users : CollectionReference {readOnly}</title>
+<text x="493" y="6239" font-size="16" font-weight="normal" fill="#172539" >-users : CollectionReference {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-5" class="uml-attribute"><title>-currentInbox : MutableStateFlow&lt;LotteryNotificationInbox&gt; {readOnly}</title>
+<text x="493" y="6261" font-size="16" font-weight="normal" fill="#172539" >-currentInbox : MutableStateFlow&lt;LotteryNotificationInbox&gt; {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-6" class="uml-attribute"><title>+inbox : StateFlow&lt;LotteryNotificationInbox&gt; {readOnly}</title>
+<text x="493" y="6283" font-size="16" font-weight="normal" fill="#172539" >+inbox : StateFlow&lt;LotteryNotificationInbox&gt; {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-attribute-7" class="uml-attribute"><title>-postedUnreadByUser : MutableMap&lt;String, MutableSet&lt;String&gt;&gt; {readOnly}</title>
+<text x="493" y="6305" font-size="16" font-weight="normal" fill="#172539" >-postedUnreadByUser : MutableMap&lt;String, MutableSet&lt;String&gt;&gt; {readOnly}</text>
+</g>
+<g id="class-NotificationRepository-operation-1" class="uml-operation"><title>+NotificationRepository(db : FirebaseFirestore = Firebase.firestore)</title>
+<text x="493" y="6342" font-size="16" font-weight="normal" fill="#172539" >+NotificationRepository(db : FirebaseFirestore = Firebase.firestore)</text>
+</g>
+<g id="class-NotificationRepository-operation-2" class="uml-operation"><title>+«suspend» deliverLotteryResults() : Unit</title>
+<text x="493" y="6364" font-size="16" font-weight="normal" fill="#172539" >+«suspend» deliverLotteryResults() : Unit</text>
+</g>
+<g id="class-NotificationRepository-operation-3" class="uml-operation"><title>«internal» deliverLotteryResultChunk(result : DocumentReference) : Task&lt;Boolean&gt;</title>
+<text x="493" y="6386" font-size="16" font-weight="normal" fill="#172539" >«internal» deliverLotteryResultChunk(result : DocumentReference) : Task&lt;Boolean&gt;</text>
+</g>
+<g id="class-NotificationRepository-operation-4" class="uml-operation"><title>«internal» «suspend» observeInbox(userId : String?, post : ((String, AppNotification) -&gt; Boolean)?) : Unit</title>
+<text x="493" y="6408" font-size="16" font-weight="normal" fill="#172539" >«internal» «suspend» observeInbox(userId : String?, post : ((String, AppNotification) -&gt; Boolean)?) : Unit</text>
+</g>
+<g id="class-NotificationRepository-operation-5" class="uml-operation"><title>«internal» «suspend» postAndAcknowledgeUnread(userId : String, documents : List&lt;DocumentSnapshot&gt;, post : (DocumentSnapshot) -&gt; Boolean) : Unit</title>
+<text x="493" y="6430" font-size="16" font-weight="normal" fill="#172539" >«internal» «suspend» postAndAcknowledgeUnread(userId : String, documents : List&lt;DocumentSnapshot&gt;, post :</text>
+<text x="518" y="6452" font-size="16" font-weight="normal" fill="#172539" >(DocumentSnapshot) -&gt; Boolean) : Unit</text>
+</g>
+<g id="class-NotificationRepository-operation-6" class="uml-operation"><title>-«suspend» observeAndDeliver(query : Query, failureMessage : String, showCachedSnapshots : Boolean = false, onListenError : (Exception) -&gt; Unit = {}, deliver : suspend (QuerySnapshot) -&gt; Unit) : Unit</title>
+<text x="493" y="6474" font-size="16" font-weight="normal" fill="#172539" >-«suspend» observeAndDeliver(query : Query, failureMessage : String, showCachedSnapshots : Boolean = false,</text>
+<text x="518" y="6496" font-size="16" font-weight="normal" fill="#172539" >onListenError : (Exception) -&gt; Unit = {}, deliver : suspend (QuerySnapshot) -&gt; Unit) : Unit</text>
+</g>
+<g id="class-NotificationRepository-operation-7" class="uml-operation"><title>-QuerySnapshot.isCommitted() : Boolean</title>
+<text x="493" y="6518" font-size="16" font-weight="normal" fill="#172539" >-QuerySnapshot.isCommitted() : Boolean</text>
+</g>
+<g id="class-NotificationRepository-operation-8" class="uml-operation"><title>-«suspend» deliverEach(documents : List&lt;DocumentSnapshot&gt;, deliver : suspend (DocumentSnapshot) -&gt; Unit) : Unit</title>
+<text x="493" y="6540" font-size="16" font-weight="normal" fill="#172539" >-«suspend» deliverEach(documents : List&lt;DocumentSnapshot&gt;, deliver : suspend (DocumentSnapshot) -&gt; Unit) :</text>
+<text x="518" y="6562" font-size="16" font-weight="normal" fill="#172539" >Unit</text>
+</g>
+<g id="class-NotificationRepository-operation-9" class="uml-operation"><title>-DocumentSnapshot.recipientIds(field : String) : List&lt;String&gt;</title>
+<text x="493" y="6584" font-size="16" font-weight="normal" fill="#172539" >-DocumentSnapshot.recipientIds(field : String) : List&lt;String&gt;</text>
+</g>
+</g>
+<g id="service-FirebaseFirestore-for-NotificationRepository" class="uml-class classifier-reference"><title>FirebaseFirestore</title>
+<rect x="35" y="6148" width="362" height="45" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="47" y="6164" font-size="14" font-weight="normal" fill="#50637E" >«Cloud Firestore SDK»</text>
+<text x="47" y="6184" font-size="17" font-weight="bold" fill="#172539" >FirebaseFirestore</text>
+</g>
+<g id="association-NotificationRepository-Firestore" class="uml-association"><title>NotificationRepository retains FirebaseFirestore as db</title>
+<path d="M477,6171 L397,6171" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="405" y="6163" font-size="15" font-weight="normal" fill="#50637E" >1</text>
+<text x="443" y="6163" font-size="15" font-weight="normal" fill="#50637E" >db</text>
+<g id="firestore-access-NotificationRepository" class="uml-note"><title>Firestore collections and access</title>
+<path d="M35 6203 H384 l13 13 V6469 H35 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M384 6203 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="48" y="6225" font-size="15" font-weight="bold" fill="#172539" >lotteryDrawResults/{lotteryId}</text>
+<text x="48" y="6245" font-size="15" font-weight="normal" fill="#172539" >Listens for pending draw results. A transaction</text>
+<text x="48" y="6265" font-size="15" font-weight="normal" fill="#172539" >consumes a chunk and updates or deletes its</text>
+<text x="48" y="6285" font-size="15" font-weight="normal" fill="#172539" >pending result.</text>
+<text x="48" y="6315" font-size="15" font-weight="bold" fill="#172539" >notifications/{id}</text>
+<text x="48" y="6335" font-size="15" font-weight="normal" fill="#172539" >Creates result notifications in the same transaction.</text>
+<text x="48" y="6355" font-size="15" font-weight="normal" fill="#172539" >Listens by user and updates read when</text>
+<text x="48" y="6375" font-size="15" font-weight="normal" fill="#172539" >acknowledging an OS post.</text>
+<text x="48" y="6405" font-size="15" font-weight="bold" fill="#172539" >users/{userId}</text>
+<text x="48" y="6425" font-size="15" font-weight="normal" fill="#172539" >Checks that each recipient profile exists before</text>
+<text x="48" y="6445" font-size="15" font-weight="normal" fill="#172539" >creating a notification.</text>
+</g>
+<path d="M55,6193v10" stroke="#50637E" stroke-dasharray="4 3"/>
+<g id="model-LotteryNotificationInbox-for-NotificationRepository-1" class="uml-class classifier-reference"><title>LotteryNotificationInbox</title>
+<rect x="1690" y="6126" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="6154.0" font-size="17" font-weight="bold" fill="#172539" >LotteryNotificationInbox</text>
+</g>
+<g id="model-link-LotteryNotificationInbox-for-NotificationRepository-1" class="uml-association"><title>NotificationRepository → LotteryNotificationInbox · inbox.value · current inbox</title>
+<path d="M1343,6148 L1690,6148" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="6140" font-size="15" font-weight="normal" fill="#50637E" >inbox.value · current inbox</text>
+<text x="1643" y="6166" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<g id="model-AppNotification-for-NotificationRepository-2" class="uml-class classifier-reference"><title>AppNotification</title>
+<rect x="1690" y="6180" width="315" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1702" y="6208.0" font-size="17" font-weight="bold" fill="#172539" >AppNotification</text>
+</g>
+<g id="model-link-AppNotification-for-NotificationRepository-2" class="uml-dependency"><title>NotificationRepository → AppNotification · builds, decodes and filters unread</title>
+<path d="M1343,6202 L1690,6202" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1355" y="6194" font-size="15" font-weight="normal" fill="#50637E" >«use» builds, decodes and filters unread</text>
+<g id="usage-UserRepository-LotteryRepository" class="uml-dependency"><title>UserRepository calls LotteryRepository.Companion.canViewLotteryWaitlist</title>
+<path d="M1189,812 L1189,930" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="940" y="875" font-size="15" font-weight="normal" fill="#50637E" >«use» calls canViewLotteryWaitlist()</text>
+<g id="association-CampsiteRepository-LotteryRepository" class="uml-association"><title>CampsiteRepository retains one lotteryRepository and subscribes via observeLotteries</title>
+<path d="M1189,3030 L1189,2912" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="736" y="2975" font-size="15" font-weight="normal" fill="#50637E" >lotteryRepository · shared or fallback; subscribes to lottery changes</text>
+<text x="1170" y="2932" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<text x="1202" y="3021" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="composition-CampsiteRepository-BookingScheduleRepository" class="uml-composition"><title>CampsiteRepository creates and exclusively owns its private scheduleRepository</title>
+<path d="M1189,3824 L1189,3942" fill="none" stroke="#425571" stroke-width="1.35" marker-start="url(#composition-diamond)" marker-end="url(#open-arrow)"/>
+</g>
+<text x="762" y="3887" font-size="15" font-weight="normal" fill="#50637E" >scheduleRepository · creates and owns private schedule helper</text>
+<text x="1170" y="3932" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<text x="1202" y="3842" font-size="14" font-weight="normal" fill="#50637E" >0..1</text>
+<g id="association-ReservationRepository-BookingScheduleRepository" class="uml-association"><title>ReservationRepository retains one supplied or default scheduleRepository and uses companion mappers</title>
+<path d="M1189,4323 L1189,4205" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="707" y="4268" font-size="15" font-weight="normal" fill="#50637E" >scheduleRepository · locates documents and uses companion mappers</text>
+<text x="1170" y="4225" font-size="14" font-weight="normal" fill="#50637E" >1</text>
+<text x="1202" y="4314" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="usage-LotteryRepository-BookingScheduleRepository" class="uml-dependency"><title>LotteryRepository uses BookingScheduleRepository companion fromSnapshot and toMap</title>
+<path d="M1242,2912 L1242,2946 L2037,2946 L2037,3900 L1219,3900 L1219,3942" fill="none" stroke="#425571" stroke-width="1.35" stroke-dasharray="7 5" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1410" y="2938" font-size="15" font-weight="normal" fill="#50637E" >«use» BookingScheduleRepository companion mappers</text>
+<text x="1410" y="3892" font-size="15" font-weight="normal" fill="#50637E" >fromSnapshot() and toMap()</text>
+<rect x="34" y="6658" width="1988" height="104" fill="#E8EFF8" stroke="#A6B5CB" rx="5"/>
+<text x="50" y="6683" font-size="18" font-weight="bold" fill="#172539" >Runtime wiring and shared Firestore data</text>
+<text x="50" y="6709" font-size="16" font-weight="normal" fill="#172539" >MainActivity supplies LotteryRepository with UserRepository::findUser and a CampsiteRepository.campsitesMap lookup. The repository retains function values and calls them to resolve loaded references.</text>
+<text x="50" y="6733" font-size="16" font-weight="normal" fill="#172539" >LotteryRepository writes waitlist membership to users/{id} and stages lotteryDrawResults. UserRepository and NotificationRepository receive those documents through their own Firestore listeners.</text>
+<a href="https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/dfea396c389552dadee4ff034ee37a29fdc0587f/android_files/app/src/main/java/com/example/myapplication/app/MainActivity.kt#L67-L105">
+<text x="50" y="6753" font-size="15" font-weight="normal" fill="#245C88" text-decoration="underline">MainActivity construction and lifecycle</text>
+</a>
+<text x="420" y="6753" font-size="15" font-weight="normal" fill="#50637E" >Repeated classifier names denote the same type. The Firestore associations show retained SDK handles.</text>
+<text x="34" y="6810" font-size="24" font-weight="bold" fill="#172539" >Repository-specific helpers</text>
+<text x="35" y="6835" font-size="15" font-weight="normal" fill="#50637E" >Companion boxes show Kotlin classifier-level access. File-private helper visibility is marked on the classifier.</text>
+<g id="helper-LotteryRepository-Companion" class="uml-class full-class"><title>LotteryRepository.Companion</title>
+<rect x="34" y="6860" width="960" height="433" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="35" y="6861" width="958" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="50" y="6876" font-size="14" font-weight="normal" fill="#50637E" >«companion object»</text>
+<text x="50" y="6895" font-size="18" font-weight="bold" fill="#172539" >LotteryRepository.Companion</text>
+<path d="M34,6902H994 M34,6926H994" stroke="#A6B5CB" fill="none"/>
+<g id="helper-LotteryRepository-Companion-operation-1" class="uml-operation"><title>+canJoinWaitlist(lottery : Lottery, entrantId : String, campsiteOwnerIds : Collection&lt;String&gt; = lottery.campsites.values.mapNotNull { it?.ownerID }, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : Boolean</title>
+<text x="50" y="6948" font-size="16" font-weight="normal" fill="#172539" >+canJoinWaitlist(lottery : Lottery, entrantId : String, campsiteOwnerIds : Collection&lt;String&gt; = lottery.campsites.values.mapNotNull {</text>
+<text x="75" y="6970" font-size="16" font-weight="normal" fill="#172539" >it?.ownerID }, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : Boolean</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-2" class="uml-operation"><title>+canEditLotteryListing(user : User?, lottery : Lottery, campsites : Map&lt;String, Campsite&gt;) : Boolean</title>
+<text x="50" y="6992" font-size="16" font-weight="normal" fill="#172539" >+canEditLotteryListing(user : User?, lottery : Lottery, campsites : Map&lt;String, Campsite&gt;) : Boolean</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-3" class="uml-operation"><title>+canLeaveLotteryWaitlist(user : User?, lottery : Lottery) : Boolean</title>
+<text x="50" y="7014" font-size="16" font-weight="normal" fill="#172539" >+canLeaveLotteryWaitlist(user : User?, lottery : Lottery) : Boolean</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-4" class="uml-operation"><title>+canViewLotteryWaitlist(user : User?, lottery : Lottery, campsites : Map&lt;String, Campsite&gt;) : Boolean</title>
+<text x="50" y="7036" font-size="16" font-weight="normal" fill="#172539" >+canViewLotteryWaitlist(user : User?, lottery : Lottery, campsites : Map&lt;String, Campsite&gt;) : Boolean</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-5" class="uml-operation"><title>+currentCampsiteLottery(campsite : Campsite) : Lottery?</title>
+<text x="50" y="7058" font-size="16" font-weight="normal" fill="#172539" >+currentCampsiteLottery(campsite : Campsite) : Lottery?</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-6" class="uml-operation"><title>+validateLotteryListingInputs(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput : String, registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule : BookingSchedule&lt;Lottery&gt;?, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : String?</title>
+<text x="50" y="7080" font-size="16" font-weight="normal" fill="#172539" >+validateLotteryListingInputs(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput : String,</text>
+<text x="75" y="7102" font-size="16" font-weight="normal" fill="#172539" >registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule :</text>
+<text x="75" y="7124" font-size="16" font-weight="normal" fill="#172539" >BookingSchedule&lt;Lottery&gt;?, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : String?</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-7" class="uml-operation"><title>-validatedListingInputs(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput : String, registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule : BookingSchedule&lt;Lottery&gt;?, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : Result&lt;ListingDetails&gt;</title>
+<text x="50" y="7146" font-size="16" font-weight="normal" fill="#172539" >-validatedListingInputs(user : User?, lottery : Lottery?, campsites : Map&lt;String, Campsite&gt;, registrationStartInput : String,</text>
+<text x="75" y="7168" font-size="16" font-weight="normal" fill="#172539" >registrationEndInput : String, numWinnersInput : String, waitlistCapacityInput : String, bookingSchedule :</text>
+<text x="75" y="7190" font-size="16" font-weight="normal" fill="#172539" >BookingSchedule&lt;Lottery&gt;?, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : Result&lt;ListingDetails&gt;</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-8" class="uml-operation"><title>-parseListingDate(input : String, message : String) : LocalDateTime</title>
+<text x="50" y="7212" font-size="16" font-weight="normal" fill="#172539" >-parseListingDate(input : String, message : String) : LocalDateTime</text>
+</g>
+<g id="helper-LotteryRepository-Companion-operation-9" class="uml-operation"><title>-validateLotteryListingDetails(lottery : Lottery, occupancyByCampsite : Map&lt;String, Int&gt;, bookingSchedule : BookingSchedule&lt;Lottery&gt;, registrationStart : LocalDateTime, registrationEnd : LocalDateTime, numWinners : Int, waitlistCapacity : Int, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : String?</title>
+<text x="50" y="7234" font-size="16" font-weight="normal" fill="#172539" >-validateLotteryListingDetails(lottery : Lottery, occupancyByCampsite : Map&lt;String, Int&gt;, bookingSchedule :</text>
+<text x="75" y="7256" font-size="16" font-weight="normal" fill="#172539" >BookingSchedule&lt;Lottery&gt;, registrationStart : LocalDateTime, registrationEnd : LocalDateTime, numWinners : Int,</text>
+<text x="75" y="7278" font-size="16" font-weight="normal" fill="#172539" >waitlistCapacity : Int, now : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)) : String?</text>
+</g>
+</g>
+<g id="helper-LotteryCopies" class="uml-class full-class"><title>LotteryCopies</title>
+<rect x="34" y="7317" width="960" height="138" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="35" y="7318" width="958" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="50" y="7333" font-size="14" font-weight="normal" fill="#50637E" >«file-private»</text>
+<text x="50" y="7352" font-size="18" font-weight="bold" fill="#172539" >LotteryCopies</text>
+<path d="M34,7359H994 M34,7418H994" stroke="#A6B5CB" fill="none"/>
+<g id="helper-LotteryCopies-attribute-1" class="uml-attribute"><title>+primarySnapshot : DocumentSnapshot {readOnly}</title>
+<text x="50" y="7381" font-size="16" font-weight="normal" fill="#172539" >+primarySnapshot : DocumentSnapshot {readOnly}</text>
+</g>
+<g id="helper-LotteryCopies-attribute-2" class="uml-attribute"><title>+campsiteIds : List&lt;String&gt; {readOnly}</title>
+<text x="50" y="7403" font-size="16" font-weight="normal" fill="#172539" >+campsiteIds : List&lt;String&gt; {readOnly}</text>
+</g>
+<g id="helper-LotteryCopies-operation-1" class="uml-operation"><title>+«create» LotteryCopies(primarySnapshot : DocumentSnapshot, campsiteIds : List&lt;String&gt;)</title>
+<text x="50" y="7440" font-size="16" font-weight="normal" fill="#172539" >+«create» LotteryCopies(primarySnapshot : DocumentSnapshot, campsiteIds : List&lt;String&gt;)</text>
+</g>
+</g>
+<g id="helper-ListingDetails" class="uml-class full-class"><title>ListingDetails</title>
+<rect x="34" y="7479" width="960" height="204" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="35" y="7480" width="958" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="50" y="7495" font-size="14" font-weight="normal" fill="#50637E" >«file-private»</text>
+<text x="50" y="7514" font-size="18" font-weight="bold" fill="#172539" >ListingDetails</text>
+<path d="M34,7521H994 M34,7624H994" stroke="#A6B5CB" fill="none"/>
+<g id="helper-ListingDetails-attribute-1" class="uml-attribute"><title>+registrationStart : LocalDateTime {readOnly}</title>
+<text x="50" y="7543" font-size="16" font-weight="normal" fill="#172539" >+registrationStart : LocalDateTime {readOnly}</text>
+</g>
+<g id="helper-ListingDetails-attribute-2" class="uml-attribute"><title>+registrationEnd : LocalDateTime {readOnly}</title>
+<text x="50" y="7565" font-size="16" font-weight="normal" fill="#172539" >+registrationEnd : LocalDateTime {readOnly}</text>
+</g>
+<g id="helper-ListingDetails-attribute-3" class="uml-attribute"><title>+numWinners : Int {readOnly}</title>
+<text x="50" y="7587" font-size="16" font-weight="normal" fill="#172539" >+numWinners : Int {readOnly}</text>
+</g>
+<g id="helper-ListingDetails-attribute-4" class="uml-attribute"><title>+waitlistCapacity : Int {readOnly}</title>
+<text x="50" y="7609" font-size="16" font-weight="normal" fill="#172539" >+waitlistCapacity : Int {readOnly}</text>
+</g>
+<g id="helper-ListingDetails-operation-1" class="uml-operation"><title>+«create» ListingDetails(registrationStart : LocalDateTime, registrationEnd : LocalDateTime, numWinners : Int, waitlistCapacity : Int)</title>
+<text x="50" y="7646" font-size="16" font-weight="normal" fill="#172539" >+«create» ListingDetails(registrationStart : LocalDateTime, registrationEnd : LocalDateTime, numWinners : Int, waitlistCapacity :</text>
+<text x="75" y="7668" font-size="16" font-weight="normal" fill="#172539" >Int)</text>
+</g>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog" class="uml-class full-class"><title>BookingScheduleRepository.Catalog</title>
+<rect x="1028" y="6860" width="631" height="248" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="1029" y="6861" width="629" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="1044" y="6876" font-size="14" font-weight="normal" fill="#50637E" >«nested»</text>
+<text x="1044" y="6895" font-size="18" font-weight="bold" fill="#172539" >BookingScheduleRepository.Catalog</text>
+<path d="M1028,6902H1659 M1028,7027H1659" stroke="#A6B5CB" fill="none"/>
+<g id="helper-BookingScheduleRepository-Catalog-attribute-1" class="uml-attribute"><title>+schedules : List&lt;BookingSchedule&lt;Lottery&gt;&gt;? {readOnly}</title>
+<text x="1044" y="6924" font-size="16" font-weight="normal" fill="#172539" >+schedules : List&lt;BookingSchedule&lt;Lottery&gt;&gt;? {readOnly}</text>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog-attribute-2" class="uml-attribute"><title>+fromCache : Boolean {readOnly}</title>
+<text x="1044" y="6946" font-size="16" font-weight="normal" fill="#172539" >+fromCache : Boolean {readOnly}</text>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog-attribute-3" class="uml-attribute"><title>+error : Exception? {readOnly}</title>
+<text x="1044" y="6968" font-size="16" font-weight="normal" fill="#172539" >+error : Exception? {readOnly}</text>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog-attribute-4" class="uml-attribute"><title>+checking : Boolean {readOnly}</title>
+<text x="1044" y="6990" font-size="16" font-weight="normal" fill="#172539" >+checking : Boolean {readOnly}</text>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog-attribute-5" class="uml-attribute"><title>+byCampsite : Map&lt;String, List&lt;BookingSchedule&lt;Lottery&gt;&gt;&gt;? {readOnly}</title>
+<text x="1044" y="7012" font-size="16" font-weight="normal" fill="#172539" >+byCampsite : Map&lt;String, List&lt;BookingSchedule&lt;Lottery&gt;&gt;&gt;? {readOnly}</text>
+</g>
+<g id="helper-BookingScheduleRepository-Catalog-operation-1" class="uml-operation"><title>«internal» Catalog(schedules : List&lt;BookingSchedule&lt;Lottery&gt;&gt;? = null, fromCache : Boolean = false, error : Exception? = null, checking : Boolean = schedules == null &amp;&amp; error == null)</title>
+<text x="1044" y="7049" font-size="16" font-weight="normal" fill="#172539" >«internal» Catalog(schedules : List&lt;BookingSchedule&lt;Lottery&gt;&gt;? = null, fromCache</text>
+<text x="1069" y="7071" font-size="16" font-weight="normal" fill="#172539" >: Boolean = false, error : Exception? = null, checking : Boolean = schedules ==</text>
+<text x="1069" y="7093" font-size="16" font-weight="normal" fill="#172539" >null &amp;&amp; error == null)</text>
+</g>
+</g>
+<g id="model-BookingSchedule-for-Catalog" class="uml-class classifier-reference"><title>BookingSchedule&lt;Lottery&gt;</title>
+<rect x="1763" y="6881" width="259" height="44" fill="#EDE9FA" stroke="#425571" rx="2"/>
+<text x="1775" y="6909.0" font-size="17" font-weight="bold" fill="#172539" >BookingSchedule&lt;Lottery&gt;</text>
+</g>
+<g id="association-Catalog-BookingSchedule" class="uml-association"><title>Catalog retains zero or more schedules in schedules and byCampsite</title>
+<path d="M1659,6903 L1763,6903" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#open-arrow)"/>
+</g>
+<text x="1666" y="6895" font-size="15" font-weight="normal" fill="#50637E" >schedules</text>
+<text x="1726" y="6921" font-size="14" font-weight="normal" fill="#50637E" >0..*</text>
+<g id="helper-BookingScheduleRepository-Companion" class="uml-class full-class"><title>BookingScheduleRepository.Companion</title>
+<rect x="1028" y="7132" width="994" height="169" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="1029" y="7133" width="992" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="1044" y="7148" font-size="14" font-weight="normal" fill="#50637E" >«companion object»</text>
+<text x="1044" y="7167" font-size="18" font-weight="bold" fill="#172539" >BookingScheduleRepository.Companion</text>
+<path d="M1028,7174H2022 M1028,7198H2022" stroke="#A6B5CB" fill="none"/>
+<g id="helper-BookingScheduleRepository-Companion-operation-1" class="uml-operation"><title>+toMap(schedule : BookingSchedule&lt;Lottery&gt;) : Map&lt;String, Any&gt;</title>
+<text x="1044" y="7220" font-size="16" font-weight="normal" fill="#172539" >+toMap(schedule : BookingSchedule&lt;Lottery&gt;) : Map&lt;String, Any&gt;</text>
+</g>
+<g id="helper-BookingScheduleRepository-Companion-operation-2" class="uml-operation"><title>+fromSnapshot(doc : DocumentSnapshot) : BookingSchedule&lt;Lottery&gt;?</title>
+<text x="1044" y="7242" font-size="16" font-weight="normal" fill="#172539" >+fromSnapshot(doc : DocumentSnapshot) : BookingSchedule&lt;Lottery&gt;?</text>
+</g>
+<g id="helper-BookingScheduleRepository-Companion-operation-3" class="uml-operation"><title>-isDocumentId(value : String) : Boolean</title>
+<text x="1044" y="7264" font-size="16" font-weight="normal" fill="#172539" >-isDocumentId(value : String) : Boolean</text>
+</g>
+<g id="helper-BookingScheduleRepository-Companion-operation-4" class="uml-operation"><title>-DocumentSnapshot.optionalField(field : String) : Any?</title>
+<text x="1044" y="7286" font-size="16" font-weight="normal" fill="#172539" >-DocumentSnapshot.optionalField(field : String) : Any?</text>
+</g>
+</g>
+<g id="helper-FeedbackRepository-NotEligibleException" class="uml-class full-class"><title>FeedbackRepository.NotEligibleException</title>
+<rect x="1028" y="7325" width="470" height="90" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="1029" y="7326" width="468" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="1044" y="7341" font-size="14" font-weight="normal" fill="#50637E" >«private nested»</text>
+<text x="1044" y="7360" font-size="18" font-weight="bold" fill="#172539" >FeedbackRepository.NotEligibleException</text>
+<path d="M1028,7367H1498 M1028,7391H1498" stroke="#A6B5CB" fill="none"/>
+</g>
+<g id="helper-superclass-Exception" class="uml-class classifier-reference"><title>Exception</title>
+<rect x="1703" y="7348" width="263" height="42" fill="#E9EDF2" stroke="#425571" rx="2"/>
+<text x="1715" y="7375.0" font-size="17" font-weight="bold" fill="#172539" >Exception</text>
+</g>
+<g id="generalization-FeedbackRepository-NotEligibleException-Exception" class="uml-generalization"><title>FeedbackRepository.NotEligibleException inherits from Exception</title>
+<path d="M1498,7368 L1703,7368" fill="none" stroke="#425571" stroke-width="1.35" marker-end="url(#triangle)"/>
+</g>
+<g id="helper-FeedbackRepository-Companion" class="uml-class full-class"><title>FeedbackRepository.Companion</title>
+<rect x="1028" y="7439" width="994" height="103" fill="#FFFFFF" stroke="#425571" rx="2"/>
+<rect x="1029" y="7440" width="992" height="41" fill="#E8EFF8" stroke="none" rx="0"/>
+<text x="1044" y="7455" font-size="14" font-weight="normal" fill="#50637E" >«private companion object»</text>
+<text x="1044" y="7474" font-size="18" font-weight="bold" fill="#172539" >FeedbackRepository.Companion</text>
+<path d="M1028,7481H2022 M1028,7518H2022" stroke="#A6B5CB" fill="none"/>
+<g id="helper-FeedbackRepository-Companion-attribute-1" class="uml-attribute"><title>+TAG : String = &quot;Feedback&quot; {readOnly, const}</title>
+<text x="1044" y="7503" font-size="16" font-weight="normal" fill="#172539" >+TAG : String = &quot;Feedback&quot; {readOnly, const}</text>
+</g>
+</g>
+<g id="notification-repository-file-constants" class="uml-note"><title>Firestore collections and access</title>
+<path d="M1028 7566 H2009 l13 13 V7632 H1028 Z" fill="#F3F6FB" stroke="#A6B5CB"/><path d="M2009 7566 v13 h13" fill="none" stroke="#A6B5CB"/>
+<text x="1041" y="7588" font-size="15" font-weight="bold" fill="#172539" >NotificationRepository.kt · private file-level constants</text>
+<text x="1041" y="7608" font-size="15" font-weight="normal" fill="#172539" >TAG : String = &quot;LotteryNotifications&quot;   ·   RETRY_DELAY_MS : Long = 5_000L   ·   RECIPIENTS_PER_TRANSACTION : Int = 100</text>
+</g>
+</svg>
