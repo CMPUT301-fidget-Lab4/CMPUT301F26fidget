@@ -19,6 +19,7 @@ import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.LotteryDrawOutcome
 import com.example.myapplication.features.lottery.Registration
+import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
@@ -263,7 +264,7 @@ class LotteryRepository(
             }
             if (entrantIds.isNotEmpty()) {
                 // A committed result can be delivered after a restart or an inbox write failure.
-                transaction.set(db.collection("lotteryDrawResults").document(lottery.id), mapOf(
+                transaction.set(db.collection(PENDING_NOTIFICATION_DRAWS).document(lottery.id), mapOf(
                     "campsiteName" to primaryCampsiteId,
                     "remainingEntrantIds" to entrantIds,
                     "winnerIds" to winners
@@ -759,9 +760,13 @@ class LotteryRepository(
                 )
             }
             for (campsiteId in selectedCampsiteIds) {
+                val campsiteOwnerId = checkNotNull(campsiteSnapshots.getValue(campsiteId).getString("ownerID"))
                 transaction.set(
                     lotteryDocument(campsiteId),
-                    lotteryData + ("isPrimary" to (campsiteId == selectedCampsiteIds.first()))
+                    lotteryData + mapOf(
+                        "isPrimary" to (campsiteId == selectedCampsiteIds.first()),
+                        "campsiteOwnerId" to campsiteOwnerId
+                    )
                 )
                 transaction.update(campsitesCollection.document(campsiteId), mapOf("inLottery" to true))
             }
@@ -1102,10 +1107,10 @@ class LotteryRepository(
          * Checks whether a role allows access to waitlist actions.
          *
          * @param userType Profile role. The check trims whitespace and ignores case.
-         * @return True for entrant and admin roles.
+         * @return True for entrants, campsite owners, and admins. Joining also checks lottery ownership.
          */
         internal fun canEnterLottery(userType: String): Boolean =
-            userType.trim().lowercase() in setOf("entrant", "admin")
+            userType.trim().lowercase() in setOf("entrant", "campsite owner", "admin")
 
         /**
          * Checks if an entrant ID may join the waitlist for this lottery.
@@ -1142,7 +1147,7 @@ class LotteryRepository(
 
         /**
          * Checks whether the user can leave an undrawn lottery's waitlist.
-         * A member with an entrant or admin role can still leave after registration closes.
+         * A member can still leave after registration closes.
          *
          * @param user Profile requesting removal from the waitlist, if signed in.
          * @param lottery Lottery whose draw state and membership are checked.

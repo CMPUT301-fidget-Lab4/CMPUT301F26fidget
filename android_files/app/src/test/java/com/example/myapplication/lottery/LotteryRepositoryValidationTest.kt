@@ -92,27 +92,9 @@ class LotteryRepositoryValidationTest {
     // Joining the waitlist
     // ---------------------------------------------------------------
 
-    /**
-     * Campsite owners cannot join a lottery waitlist.
-     */
     @Test
-    fun campsiteOwnerCannotJoin() {
-        val owner = User(
-            userType = "campsite owner",
-            deviceID = "owner1"
-        )
-
-        var result: Boolean? = null
-
-        lotteryRepository.joinLotteryWaitlist(
-            "CampA",
-            owner,
-            "test-lottery"
-        ) { success ->
-            result = success == JoinWaitlistResult.JOINED
-        }
-
-        Assert.assertEquals(false, result)
+    fun campsiteOwnerRoleAllowsWaitlistActions() {
+        Assert.assertTrue(LotteryRepository.canEnterLottery("Campsite Owner"))
     }
 
     /**

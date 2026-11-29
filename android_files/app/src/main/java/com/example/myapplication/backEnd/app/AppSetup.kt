@@ -1,16 +1,30 @@
+/*
+ * This file was co-created with OpenAI Codex. Codex helped implement Firebase session
+ * initialization, repository lifecycle management, and notification delivery (OpenAI, n.d.).
+ *
+ * OpenAI. (n.d.). Codex [AI coding agent]. https://openai.com/codex/
+ */
+
 package com.example.myapplication.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings.Secure
 import android.util.Log
 import androidx.activity.ComponentActivity
-import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -28,29 +42,128 @@ import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.lottery.LotteryDrawOutcome
 import com.example.myapplication.features.notification.AndroidLotteryNotificationPresenter
+import com.example.myapplication.features.profile.AuthState
+import com.example.myapplication.frontEnd.theme.MyApplicationTheme
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 
+
+
 private const val LOTTERY_RETRY_DELAY_MS = 30_000L
 private const val NOTIFICATION_PERMISSION_STATE = "lotteryNotificationPermission"
 private const val NOTIFICATION_PERMISSION_REQUESTED = "notificationPermissionRequested"
 
-/** Creates the repositories and connects the ones that share data. */
-@SuppressLint("HardwareIds")
-internal fun setupRepositories(activity: ComponentActivity): AppRepositories {
-    val deviceId: String = Secure.getString(activity.contentResolver, Secure.ANDROID_ID)
+/**
+ * Prepares the Firebase session and starts activity-scoped services before showing the app.
+ * Create this during `onCreate` so the permission launcher is registered before the activity starts.
+ */
+internal class AppSetup(
+    private val activity: ComponentActivity,
+    savedInstanceState: Bundle?
+) {
+    private var notificationPermissionRequested = activity.savedStateRegistry
+        .consumeRestoredStateForKey(NOTIFICATION_PERMISSION_STATE)
+        ?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
+        ?: savedInstanceState?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
+        ?: false
+    private val notificationPermissionGrants = MutableStateFlow(0)
+    private val notificationPermissionLauncher =
+        activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) notificationPermissionGrants.value++
+        }
+
+    init {
+        activity.savedStateRegistry.registerSavedStateProvider(NOTIFICATION_PERMISSION_STATE) {
+            Bundle().apply { putBoolean(NOTIFICATION_PERMISSION_REQUESTED, notificationPermissionRequested) }
+        }
+    }
+
+    /** Resolves the profile and calls [onReady] once the repositories are available. */
+    fun start(onReady: (AppRepositories) -> Unit) {
+        val retry = { start(onReady) }
+        showSessionStatus(retry = retry)
+        activity.lifecycleScope.launch {
+            val profileId = try {
+                resolveProfileId()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("ProfileSession", "Could not resolve the Firebase profile", error)
+                showSessionStatus(failed = true, retry = retry)
+                return@launch
+            }
+            val repositories = setupRepositories(activity, profileId)
+            RepositoryLifecycle(activity, repositories, notificationPermissionGrants).start()
+            onReady(repositories)
+            activity.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                // Device permission also covers messages and is independent of lottery preferences.
+                repositories.userRepository.authState.filterIsInstance<AuthState.LoggedIn>().first()
+                requestNotificationPermissionIfNeeded()
+            }
+        }
+    }
+
+    /** Reuses the Firebase session and resolves its provisioned legacy profile, when present. */
+    private suspend fun resolveProfileId(): String {
+        val auth = FirebaseAuth.getInstance()
+        val uid = auth.currentUser?.uid ?: checkNotNull(auth.signInAnonymously().await().user).uid
+        val binding = FirebaseFirestore.getInstance().collection("profileAuth").document(uid)
+            .get(Source.SERVER).await()
+        if (!binding.exists()) return uid
+        val profileId = checkNotNull(binding.getString("profileId"))
+        check(profileId.isNotBlank() && '/' !in profileId) { "Invalid profile binding" }
+        return profileId
+    }
+
+    private fun showSessionStatus(failed: Boolean = false, retry: () -> Unit) {
+        activity.setContent {
+            MyApplicationTheme {
+                Column(
+                    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    if (failed) {
+                        Text("Unable to connect to your account.")
+                        Button(onClick = retry) { Text("Try again") }
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequested = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+}
+
+/** Connects the repositories after Firebase has resolved the signed-in profile ID. */
+private fun setupRepositories(activity: ComponentActivity, profileId: String): AppRepositories {
     val scheduleRepository = BookingScheduleRepository()
     val reservationRepository = ReservationRepository(scheduleRepository)
-    val userRepository = UserRepository(deviceId)
+    val userRepository = UserRepository(profileId)
     val notificationViewModel = ViewModelProvider(activity)[LotteryNotificationViewModel::class.java]
     val messageRepository = MessageRepository()
     val feedbackRepository = FeedbackRepository()
@@ -67,6 +180,7 @@ internal fun setupRepositories(activity: ComponentActivity): AppRepositories {
     )
 
     return AppRepositories(
+        profileId = profileId,
         scheduleRepository = scheduleRepository,
         reservationRepository = reservationRepository,
         userRepository = userRepository,
@@ -79,6 +193,7 @@ internal fun setupRepositories(activity: ComponentActivity): AppRepositories {
 }
 
 internal class AppRepositories(
+    val profileId: String,
     val scheduleRepository: BookingScheduleRepository,
     val reservationRepository: ReservationRepository,
     val userRepository: UserRepository,
@@ -95,15 +210,11 @@ internal class LotteryNotificationViewModel(
 ) : ViewModel()
 
 /** Runs foreground work and closes activity-owned listeners when the activity is destroyed. */
-internal class RepositoryLifecycle(
+private class RepositoryLifecycle(
     private val activity: ComponentActivity,
     private val repositories: AppRepositories,
-    savedInstanceState: Bundle?
+    private val notificationPermissionGrants: Flow<Int>
 ) {
-    private var notificationPermissionRequested = false
-    private val notificationPermissionGrants = MutableStateFlow(0)
-    private val notificationPermissionLauncher = registerNotificationPermission(savedInstanceState)
-
     fun start() {
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
@@ -122,6 +233,9 @@ internal class RepositoryLifecycle(
     /** Processes saved draw results and keeps the current profile's inbox up to date. */
     private suspend fun deliverLotteryNotifications(): Unit = coroutineScope {
         val notificationRepository = repositories.notificationRepository
+        val messagePresenter by lazy {
+            AndroidLotteryNotificationPresenter.createForMessages(activity.applicationContext)
+        }
         launch { notificationRepository.deliverLotteryResults() }
 
         val profileAlerts = snapshotFlow {
@@ -132,11 +246,12 @@ internal class RepositoryLifecycle(
             .collectLatest { profile ->
                 val userId = profile?.first
                 val alertsEnabled = profile?.second == true
-                val presenter = if (alertsEnabled) {
-                    requestNotificationPermissionIfNeeded()
+                val lotteryPresenter = if (alertsEnabled) {
                     AndroidLotteryNotificationPresenter.create(activity.applicationContext)
                 } else null
-                notificationRepository.observeInbox(userId, presenter?.let { it::post })
+                notificationRepository.observeInbox(userId, lotteryPresenter?.let { it::post }) { id, notification ->
+                    messagePresenter?.post(id, notification) == true
+                }
             }
     }
 
@@ -219,32 +334,6 @@ internal class RepositoryLifecycle(
         } catch (error: Exception) {
             Log.e("LotteryAutoDraw", "Could not check closed lotteries", error)
             false
-        }
-    }
-
-    private fun registerNotificationPermission(savedInstanceState: Bundle?): ActivityResultLauncher<String> {
-        val savedState = activity.savedStateRegistry
-        notificationPermissionRequested = savedState
-            .consumeRestoredStateForKey(NOTIFICATION_PERMISSION_STATE)
-            ?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
-            ?: savedInstanceState?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
-            ?: false
-        savedState.registerSavedStateProvider(NOTIFICATION_PERMISSION_STATE) {
-            Bundle().apply {
-                putBoolean(NOTIFICATION_PERMISSION_REQUESTED, notificationPermissionRequested)
-            }
-        }
-        return activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) notificationPermissionGrants.value++
-        }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionRequested &&
-            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionRequested = true
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

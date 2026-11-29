@@ -1,0 +1,330 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profilePath(id) {
+      return /databases/$(database)/documents/users/$(id);
+    }
+
+    function campsitePath(id) {
+      return /databases/$(database)/documents/campsites/$(id);
+    }
+
+    function lotteryPath(campsiteId, recordId) {
+      return /databases/$(database)/documents/campsites/$(campsiteId)/lottery/$(recordId);
+    }
+
+    function profileId() {
+      let binding = /databases/$(database)/documents/profileAuth/$(request.auth.uid);
+      return exists(binding) ? get(binding).data.profileId : request.auth.uid;
+    }
+
+    function ownsProfile(id) {
+      return signedIn() && profileId() == id;
+    }
+
+    function role() {
+      return get(profilePath(profileId())).data.get('userType', '').lower();
+    }
+
+    function isAdmin() {
+      return signedIn() && role() == 'admin';
+    }
+
+    function isDeletingOwnProfile() {
+      let path = profilePath(profileId());
+      return exists(path) && !existsAfter(path);
+    }
+
+    function managesCampsite(id) {
+      return isAdmin() || (role() == 'campsite owner' &&
+        get(campsitePath(id)).data.ownerID == profileId());
+    }
+
+    function ids(data, key) {
+      return data.get(key, []).toSet();
+    }
+
+    match /profileAuth/{uid} {
+      // Only trusted server migration can associate an authenticated account with a legacy ID.
+      allow get: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /users/{id} {
+      // The existing client resolves profile information for its shared app views.
+      allow read: if signedIn();
+      allow create: if ownsProfile(id) && !('deviceID' in request.resource.data) &&
+        request.resource.data.userType in ['entrant', 'campsite owner'];
+      allow update: if signedIn() &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['userType', 'deviceID']) &&
+        (ownsProfile(id) || ((isAdmin() || isDeletingOwnProfile()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['joinedLotteries', 'campsiteIds'])));
+      allow delete: if ownsProfile(id) || isAdmin();
+    }
+
+    function updatesOwnRatingTotals(campsiteId) {
+      let ratingId = campsiteId + '_' + profileId();
+      let path = /databases/$(database)/documents/ratings/$(ratingId);
+      let old = exists(path) ? get(path).data.stars : 0;
+      let next = getAfter(path).data;
+      let total = resource.data.get('ratingTotal', 0) - old + next.stars;
+      let count = resource.data.get('ratingCount', 0) + (old == 0 ? 1 : 0);
+      return next.entrantId == profileId() && next.campsiteId == campsiteId &&
+        request.resource.data.ratingTotal == total && request.resource.data.ratingCount == count &&
+        request.resource.data.rating == (count > 0 ? total / (1.0 * count) : 0.0);
+    }
+
+    match /campsites/{id} {
+      allow read: if signedIn();
+      allow create: if ownsProfile(request.resource.data.ownerID) &&
+        role() in ['campsite owner', 'admin'] && request.resource.data.name == id;
+      allow update: if signedIn() && request.resource.data.ownerID == resource.data.ownerID &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['name']) && (
+          managesCampsite(id) ||
+          (request.resource.data.inLottery == false &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inLottery'])) ||
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'ratingTotal', 'ratingCount']) &&
+            (isDeletingOwnProfile() || updatesOwnRatingTotals(id)))
+        );
+      allow delete: if signedIn() && (isAdmin() || resource.data.ownerID == profileId());
+    }
+
+    function newLottery(campsiteId) {
+      let next = request.resource.data;
+      let campsite = get(campsitePath(campsiteId)).data;
+      return managesCampsite(campsiteId) && next.createdById == profileId() &&
+        next.campsiteOwnerId == campsite.ownerID && campsiteId in next.campsiteIds &&
+        next.waitlist == [] && next.winners == [] && next.drawn == false && !next.get('isHistorical', false);
+    }
+
+    function archiveLottery(campsiteId, recordId) {
+      let current = get(lotteryPath(campsiteId, 'current')).data;
+      return managesCampsite(campsiteId) && current.drawn == true &&
+        recordId == 'history_' + current.id && request.resource.data.isHistorical == true &&
+        request.resource.data.diff(current).affectedKeys().hasOnly(['isHistorical']);
+    }
+
+    function belongsToAnotherOwnerAt(campsites, index, actorId) {
+      return index >= campsites.size() ||
+        get(campsitePath(campsites[index])).data.ownerID != actorId;
+    }
+
+    function joinsAlongsidePrimary(primaryPath, campsiteId, lotteryId, actorId) {
+      let before = get(primaryPath).data;
+      let after = getAfter(primaryPath).data;
+      return before.id == lotteryId && after.id == lotteryId && campsiteId in before.campsiteIds &&
+        !(actorId in ids(before, 'waitlist')) && actorId in ids(after, 'waitlist');
+    }
+
+    function joinsAnotherOwnersLottery(campsiteId, lottery, actorId) {
+      let campsites = lottery.get('campsiteIds', []);
+      let primary = campsites.size() == 0 ? campsiteId : campsites[0];
+      // The primary verifies live ownership within Firestore's document access limit.
+      // A secondary may add the entrant only with the corresponding primary addition.
+      return primary == campsiteId
+        ? campsites.size() <= 8 &&
+          belongsToAnotherOwnerAt(campsites, 0, actorId) && belongsToAnotherOwnerAt(campsites, 1, actorId) &&
+          belongsToAnotherOwnerAt(campsites, 2, actorId) && belongsToAnotherOwnerAt(campsites, 3, actorId) &&
+          belongsToAnotherOwnerAt(campsites, 4, actorId) && belongsToAnotherOwnerAt(campsites, 5, actorId) &&
+          belongsToAnotherOwnerAt(campsites, 6, actorId) && belongsToAnotherOwnerAt(campsites, 7, actorId)
+        : joinsAlongsidePrimary(lotteryPath(primary, 'current'), campsiteId, lottery.id, actorId);
+    }
+
+    function changesOwnWaitlistMembership(campsiteId) {
+      let id = profileId();
+      let previous = resource.data;
+      let next = request.resource.data;
+      let before = ids(previous, 'waitlist');
+      let after = ids(next, 'waitlist');
+      let capacity = previous.get('waitlistCapacity', 0);
+      let actorRole = role();
+      return actorRole in ['entrant', 'campsite owner', 'admin'] && !previous.get('drawn', false) &&
+        next.diff(previous).affectedKeys().hasOnly(['waitlist']) &&
+        after.size() == next.waitlist.size() &&
+        ((after == before.difference([id].toSet())) ||
+          (id != previous.get('ownerId', '') && id != previous.get('createdById', '') &&
+            id != get(campsitePath(campsiteId)).data.ownerID && !(id in ids(previous, 'winners')) &&
+            (capacity <= 0 || before.size() < capacity) &&
+            (!('registrationEndAt' in previous) || request.time < previous.registrationEndAt) &&
+            after == before.union([id].toSet()) &&
+            (actorRole != 'campsite owner' || joinsAnotherOwnersLottery(campsiteId, previous, id))));
+    }
+
+    function legacyDraw() {
+      let previous = resource.data;
+      let next = request.resource.data;
+      return !previous.get('drawn', false) && next.drawn == true &&
+        (!('registrationEndAt' in previous) || request.time >= previous.registrationEndAt) &&
+        next.diff(previous).affectedKeys().hasOnly(['drawn', 'winners']) &&
+        ids(previous, 'waitlist').hasAll(next.winners);
+    }
+
+    function removesProfileMembership() {
+      let previous = resource.data;
+      let next = request.resource.data;
+      let waitlistBefore = ids(previous, 'waitlist');
+      let waitlistAfter = ids(next, 'waitlist');
+      let winnersBefore = ids(previous, 'winners');
+      let winnersAfter = ids(next, 'winners');
+      let actor = [profileId()].toSet();
+      return next.diff(previous).affectedKeys().hasOnly([
+          'waitlist', 'winners', 'campsiteIds', 'ownerId', 'isPrimary', 'createdById'
+        ]) && ids(previous, 'campsiteIds').hasAll(ids(next, 'campsiteIds')) &&
+        waitlistBefore.hasAll(waitlistAfter) && winnersBefore.hasAll(winnersAfter) &&
+        (isAdmin() || (isDeletingOwnProfile() && actor.hasAll(waitlistBefore.difference(waitlistAfter)) &&
+          actor.hasAll(winnersBefore.difference(winnersAfter))));
+    }
+
+    // These collection-group reads are used for the existing shared lottery catalog and profile cleanup.
+    match /{parent=**}/lottery/{recordId} {
+      allow read: if signedIn();
+    }
+
+    match /campsites/{campsiteId}/lottery/{recordId} {
+      allow create: if signedIn() && ((recordId == 'current' && newLottery(campsiteId)) ||
+        archiveLottery(campsiteId, recordId));
+      allow update: if signedIn() && (
+        (recordId == 'current' && (
+          changesOwnWaitlistMembership(campsiteId) || legacyDraw() ||
+          (managesCampsite(campsiteId) && !resource.data.get('drawn', false) &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'registrationStart', 'registrationEnd', 'registrationEndAt', 'numWinners', 'waitlistCapacity'
+            ])) ||
+          (resource.data.get('drawn', false) && newLottery(campsiteId) &&
+            request.resource.data.id != resource.data.id &&
+            existsAfter(lotteryPath(campsiteId, 'history_' + resource.data.id)))
+        )) || removesProfileMembership()
+      );
+      allow delete: if signedIn() && (isAdmin() || (isDeletingOwnProfile() &&
+        (!existsAfter(campsitePath(campsiteId)) || resource.data.ownerId == profileId())));
+    }
+
+    function validId(value) {
+      return value is string && value.size() <= 1500 && value.matches('[^/]+');
+    }
+
+    function isWaitlisted(lottery, notice, admin) {
+      return lottery.id == notice.lotteryId &&
+        (admin || lottery.get('campsiteOwnerId', lottery.get('ownerId', '')) == notice.senderId) &&
+        notice.campsiteId in lottery.get('campsiteIds', [notice.campsiteId]) &&
+        notice.userId in lottery.get('waitlist', []);
+    }
+
+    function isUndrawnWaitlist(lottery) {
+      return !lottery.get('drawn', false) && !lottery.get('isHistorical', false);
+    }
+
+    function mayOwnerSendToCurrentWaitlist(current, notice) {
+      let lottery = getAfter(current).data;
+      let primaryCampsite = lottery.get('campsiteIds', [notice.campsiteId])[0];
+      let primary = getAfter(lotteryPath(primaryCampsite, 'current')).data;
+      // Check the primary too so a stale secondary copy cannot reopen a drawn waitlist.
+      return isWaitlisted(lottery, notice, false) && isUndrawnWaitlist(lottery) &&
+        isWaitlisted(primary, notice, true) && isUndrawnWaitlist(primary);
+    }
+
+    function hasWaitlistSenderRole() {
+      return role() in ['campsite owner', 'admin'];
+    }
+
+    function validWaitlistRecipient(notice) {
+      let recipient = profilePath(notice.userId);
+      return exists(recipient) && (!('recipientName' in notice) ||
+        (notice.recipientName is string && notice.recipientName == get(recipient).data.get('name', '')));
+    }
+
+    function maySendToWaitlistedEntrant(notice) {
+      let campsite = campsitePath(notice.campsiteId);
+      let current = lotteryPath(notice.campsiteId, 'current');
+      let historical = lotteryPath(notice.campsiteId, 'history_' + notice.lotteryId);
+      let admin = isAdmin();
+      return ownsProfile(notice.senderId) && hasWaitlistSenderRole() &&
+        (admin ? exists(campsite) : get(campsite).data.ownerID == notice.senderId) &&
+        validWaitlistRecipient(notice) &&
+        (admin
+          ? ((exists(current) && isWaitlisted(get(current).data, notice, true)) ||
+            (exists(historical) && isWaitlisted(get(historical).data, notice, true)))
+          : exists(current) && mayOwnerSendToCurrentWaitlist(current, notice));
+    }
+
+    function validWaitlistNotification(id, notice) {
+      let keys = ['id', 'senderId', 'userId', 'campsiteId', 'lotteryId', 'type', 'message', 'sentAt', 'read'];
+      return notice.keys().hasAll(keys) && notice.keys().hasOnly(keys.concat(['recipientName'])) &&
+        id.matches('[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}') && notice.id == id &&
+        notice.type == 'WAITLIST_MESSAGE' && validId(notice.senderId) && validId(notice.userId) &&
+        notice.senderId != notice.userId && validId(notice.campsiteId) && validId(notice.lotteryId) &&
+        notice.message is string && notice.message.size() <= 2000 &&
+        notice.message.matches('(?s).*[^\\s\\p{Z}\\x0B\\x1C-\\x1F].*') && notice.read == false && notice.sentAt == request.time;
+    }
+
+    match /notifications/waitlist/items/{id} {
+      allow read: if (ownsProfile(resource.data.userId) && exists(profilePath(profileId()))) ||
+        (ownsProfile(resource.data.senderId) && hasWaitlistSenderRole());
+      allow create: if validWaitlistNotification(id, request.resource.data) &&
+        maySendToWaitlistedEntrant(request.resource.data);
+      allow update: if (ownsProfile(resource.data.userId) && request.resource.data.read == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])) ||
+        // A repeat of a committed send leaves the entire document, including read and sentAt, intact.
+        (ownsProfile(resource.data.senderId) && request.resource.data == resource.data);
+    }
+
+    function sendsMessageWithNotification(id, notice) {
+      let messagePath = /databases/$(database)/documents/messages/$(id);
+      let reservationPath = /databases/$(database)/documents/reservations/$(notice.reservationId);
+      let reservation = get(reservationPath).data;
+      let updatedReservation = getAfter(reservationPath).data;
+      let message = getAfter(messagePath).data;
+      return reservation.status in ['INVITED', 'RESERVED'] &&
+        ((reservation.ownerId == notice.senderId && reservation.entrantId == notice.userId) ||
+          (reservation.entrantId == notice.senderId && reservation.ownerId == notice.userId)) &&
+        !exists(messagePath) && message.id == id && message.reservationId == notice.reservationId &&
+        message.senderId == notice.senderId && message.recipientId == notice.userId && message.read == false &&
+        message.text is string && message.text.size() > 0 && message.text.size() <= 1000 &&
+        reservation.get('lastMessageId', '') != id && updatedReservation.lastMessageId == id &&
+        updatedReservation.diff(reservation).affectedKeys().hasOnly(['lastMessageId']);
+    }
+
+    function validMessageNotification(id, notice) {
+      let keys = ['userId', 'senderId', 'reservationId', 'sentAt', 'read'];
+      return notice.keys().hasAll(keys) && notice.keys().hasOnly(keys) &&
+        validId(id) && validId(notice.userId) && validId(notice.senderId) && validId(notice.reservationId) &&
+        notice.userId != notice.senderId && notice.read == false && notice.sentAt == request.time &&
+        ownsProfile(notice.senderId) && exists(profilePath(notice.senderId)) && exists(profilePath(notice.userId)) &&
+        sendsMessageWithNotification(id, notice);
+    }
+
+    function isMessageNotificationRecipient() {
+      return ownsProfile(resource.data.userId) && exists(profilePath(profileId()));
+    }
+
+    match /notifications/messages/items/{id} {
+      allow create: if validMessageNotification(id, request.resource.data);
+      allow read: if isMessageNotificationRecipient();
+      allow update: if isMessageNotificationRecipient() && request.resource.data.read == true &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+    }
+
+    match /ratings/{id} {
+      allow read: if signedIn();
+      allow create, update: if ownsProfile(request.resource.data.entrantId) &&
+        id == request.resource.data.campsiteId + '_' + profileId() &&
+        request.resource.data.stars is int && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
+      allow delete: if signedIn() && (isAdmin() || isDeletingOwnProfile());
+    }
+
+    // Foreground draw delivery and profile cleanup also use these system records.
+    match /notifications/system/{collection}/{id} {
+      allow read, write: if signedIn() && collection in ['items', 'pendingDraws'];
+    }
+
+    // These records still support reservations, conversations, and profile cleanup.
+    match /{collection}/{id} {
+      allow read, write: if signedIn() && collection in [
+        'bookingSchedules', 'reservations', 'messages', 'reviews'
+      ];
+    }
+  }
+}

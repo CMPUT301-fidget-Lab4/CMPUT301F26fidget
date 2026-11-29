@@ -56,15 +56,15 @@ class ProfileDeletionInvariantsTest {
         docs["messages/from"] = mapOf("senderId" to "deleted", "recipientId" to "other")
         docs["messages/to"] = mapOf("senderId" to "other", "recipientId" to "deleted")
         docs["messages/unrelated"] = mapOf("senderId" to "one", "recipientId" to "two")
-        docs["notifications/related"] = mapOf("userId" to "deleted")
-        docs["notifications/unrelated"] = mapOf("userId" to "other")
+        docs["notifications/system/items/related"] = mapOf("userId" to "deleted")
+        docs["notifications/system/items/unrelated"] = mapOf("userId" to "other")
         val plan = ProfileDeletionPlan.build("deleted", docs).changes
         listOf("INVITED", "RESERVED").forEach { status ->
             assertNull(plan.getValue("reservations/$status"))
         }
-        listOf("messages/from", "messages/to", "notifications/related").forEach { assertTrue(plan.containsKey(it)); assertNull(plan[it]) }
+        listOf("messages/from", "messages/to", "notifications/system/items/related").forEach { assertTrue(plan.containsKey(it)); assertNull(plan[it]) }
         assertFalse(plan.containsKey("messages/unrelated"))
-        assertFalse(plan.containsKey("notifications/unrelated"))
+        assertFalse(plan.containsKey("notifications/system/items/unrelated"))
     }
     @Test fun unrelatedSparseAndOrphanLotteryCopiesAreNotNormalizedOrDeleted() {
         val docs = mapOf(

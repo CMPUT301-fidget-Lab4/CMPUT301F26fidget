@@ -12,10 +12,12 @@ import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -32,6 +34,10 @@ import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.features.notification.LotteryNotificationInbox
+import com.example.myapplication.features.notification.MESSAGE_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.SentNotificationHistory
+import com.example.myapplication.features.notification.SentWaitlistNotification
+import com.example.myapplication.features.notification.WAITLIST_NOTIFICATION_TYPE
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.data.firebase.NotificationRepository
@@ -49,6 +55,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -66,6 +73,8 @@ class NotificationsNavigationTest {
         var rootBacks = 0
         compose.setContent { notificationApp(onRootBack = { rootBacks++ }) }
         openInbox()
+        compose.onNodeWithTag("notificationsSentTab").assertDoesNotExist()
+        compose.onNodeWithTag("notificationsSend").assertDoesNotExist()
 
         val statusBarPx = compose.runOnIdle {
             val root = compose.activity.window.decorView
@@ -95,6 +104,114 @@ class NotificationsNavigationTest {
         compose.onNodeWithTag("createLotteryButton").assertExists()
         compose.onNodeWithTag("viewOwnedLotteries").assertExists()
         compose.onNodeWithTag("adminProfileBrowse").assertDoesNotExist()
+    }
+
+    @Test
+    fun ownerCanSwitchToSentMessagesGroupedByRecipientName() {
+        val owner = profile.copy(userType = "campsite owner")
+        val incoming = AppNotification(
+            id = UUID.randomUUID().toString(),
+            userId = owner.deviceID,
+            type = WAITLIST_NOTIFICATION_TYPE,
+            message = "Welcome to the River waitlist.",
+            campsiteName = "Pine River"
+        )
+        val history = SentNotificationHistory(
+            notifications = listOf(
+                SentWaitlistNotification("z2", "zoe", "Zoe at send time", "Pine", "Pack a lantern.", 3000L),
+                SentWaitlistNotification("z1", "zoe", null, "Pine", "Check-in starts at noon.", 2000L),
+                SentWaitlistNotification("a1", "ada", "Ada", "Pine", "The south gate is open.", 1000L)
+            ),
+            loading = false
+        )
+        compose.setContent {
+            notificationApp(
+                owner,
+                sentHistory = history,
+                recipients = listOf(User(deviceID = "zoe", name = "Zoe")),
+                received = listOf(incoming, results.first())
+            )
+        }
+        compose.onNodeWithText("Waitlist update · Pine River").assertIsDisplayed()
+        compose.onNodeWithText(incoming.message).assertIsDisplayed()
+        compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
+        openInbox()
+        compose.onNodeWithText(incoming.message).assertIsDisplayed()
+        compose.onNodeWithText(results.first().message).assertIsDisplayed()
+        compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
+        compose.onNodeWithTag("notificationsSentTab").performClick()
+
+        val ada = compose.onNodeWithTag("sentRecipient_ada")
+        val zoe = compose.onNodeWithTag("sentRecipient_zoe")
+        assertTrue(ada.getUnclippedBoundsInRoot().top < zoe.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("Ada").assertIsDisplayed()
+        compose.onAllNodesWithText("Zoe").assertCountEquals(1)
+        compose.onNodeWithText("Pack a lantern.").assertIsDisplayed()
+        compose.onNodeWithText("Check-in starts at noon.").assertIsDisplayed()
+        compose.onNodeWithText("The south gate is open.").assertIsDisplayed()
+        compose.onNodeWithText(incoming.message).assertDoesNotExist()
+        compose.onNodeWithTag("notificationsReceivedTab").performClick()
+        compose.onNodeWithText(incoming.message).assertIsDisplayed()
+        compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
+    }
+
+    @Test
+    fun adminCanViewSentHistoryAndOpenTheSendingFlow() {
+        val admin = profile.copy(userType = "admin")
+        val sent = SentWaitlistNotification("admin-sent", "sam", "Sam", "Pine", "Bring a map.", 3000L)
+        compose.setContent {
+            notificationApp(admin, sentHistory = SentNotificationHistory(listOf(sent), loading = false))
+        }
+        openInbox()
+        compose.onNodeWithText(results.first().message).assertIsDisplayed()
+        compose.onNodeWithText(sent.message).assertDoesNotExist()
+        compose.onNodeWithTag("notificationsSentTab").performClick()
+        compose.onNodeWithText(sent.message).assertIsDisplayed()
+        compose.onNodeWithText(results.first().message).assertDoesNotExist()
+        compose.onNodeWithTag("notificationsSend").performClick()
+        compose.onNodeWithText("All active lotteries").assertIsDisplayed()
+
+        pressBack()
+        compose.onNodeWithText(sent.message).assertIsDisplayed()
+    }
+
+    @Test
+    fun messageAlertOpensTheReservationConversationAndReturnsToNotifications() {
+        val notification = AppNotification(
+            id = "new-message",
+            userId = profile.deviceID,
+            type = MESSAGE_NOTIFICATION_TYPE,
+            message = "You received a reservation message.",
+            reservationId = "pine river-reservation"
+        )
+        compose.setContent { notificationApp(received = listOf(notification)) }
+        openInbox()
+        compose.onNodeWithText("New message").assertIsDisplayed()
+        compose.onNodeWithText("Open conversation").performClick()
+
+        compose.onNodeWithTag("conversationTitle").assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText("New message").assertIsDisplayed()
+    }
+
+    @Test
+    fun viewingReceivedClearsTheWelcomePreviewUntilAnotherAlertArrives() {
+        val first = results.first().copy(id = UUID.randomUUID().toString())
+        val inbox = MutableStateFlow(LotteryNotificationInbox(profile.deviceID, listOf(first), loading = false))
+        compose.setContent { notificationApp(receivedUpdates = inbox) }
+
+        compose.onNodeWithTag("latestReceivedNotification").assertIsDisplayed()
+        openInbox()
+        compose.onNodeWithText(first.message).assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithTag("latestReceivedNotification").assertDoesNotExist()
+
+        val next = first.copy(id = UUID.randomUUID().toString(), message = "A new lottery update.")
+        compose.runOnIdle { inbox.value = inbox.value.copy(notifications = listOf(next, first)) }
+        compose.onNodeWithText(next.message).assertIsDisplayed()
+        openInbox()
+        compose.onNodeWithText(first.message).assertIsDisplayed()
+        compose.onNodeWithText(next.message).assertIsDisplayed()
     }
 
     @Test
@@ -161,20 +278,27 @@ class NotificationsNavigationTest {
     private fun notificationApp(
         user: User? = profile,
         auth: MutableStateFlow<AuthState> = remember { MutableStateFlow<AuthState>(AuthState.LoggedIn(profile)) },
-        onRootBack: (() -> Unit)? = null
+        onRootBack: (() -> Unit)? = null,
+        sentHistory: SentNotificationHistory? = null,
+        recipients: List<User> = emptyList(),
+        received: List<AppNotification> = results,
+        receivedUpdates: MutableStateFlow<LotteryNotificationInbox>? = null
     ) {
         BackHandler(enabled = onRootBack != null) { onRootBack?.invoke() }
         val notificationRepository = remember {
             mockk<NotificationRepository>().also { repository ->
-                every { repository.inbox } returns MutableStateFlow(
-                    LotteryNotificationInbox(profile.deviceID, results, loading = false)
-                )
+                every { repository.inbox } returns (receivedUpdates ?: MutableStateFlow(
+                    LotteryNotificationInbox(profile.deviceID, received, loading = false)
+                ))
+                sentHistory?.let { history ->
+                    every { repository.observeSentNotifications(profile.deviceID) } returns MutableStateFlow(history)
+                }
             }
         }
         MyApplicationTheme(dynamicColor = false) {
             CampsiteApp(
                 user = user,
-                users = listOfNotNull(user),
+                users = listOfNotNull(user) + recipients,
                 onAddUser = {},
                 onDeleteUser = { error("No profile writes in this fixture") },
                 onUpdateUser = { _, _ -> error("No profile writes in this fixture") },

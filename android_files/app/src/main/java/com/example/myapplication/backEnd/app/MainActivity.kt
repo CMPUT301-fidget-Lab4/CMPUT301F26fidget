@@ -12,9 +12,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val repositories = setupRepositories(this)
-        RepositoryLifecycle(this, repositories, savedInstanceState).start()
+        AppSetup(this, savedInstanceState).start(::showApp)
+    }
 
+    private fun showApp(repositories: AppRepositories) {
         val userRepository = repositories.userRepository
         setContent {
             MyApplicationTheme {
@@ -26,7 +27,7 @@ class MainActivity : ComponentActivity() {
                     onUpdateUser = userRepository::updateUser,
                     findUser = userRepository::findUser,
                     userRepository = userRepository,
-                    getAndroidId = userRepository::getDeviceID,
+                    getAndroidId = { repositories.profileId },
                     authState = userRepository.authState,
                     campsiteRepository = repositories.campsiteRepository,
                     reservationRepository = repositories.reservationRepository,

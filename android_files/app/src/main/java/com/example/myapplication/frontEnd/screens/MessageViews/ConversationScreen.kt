@@ -29,11 +29,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.example.myapplication.features.messaging.Message
+import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.MessageRepository
+import com.example.myapplication.data.firebase.ReservationRepository
+import com.example.myapplication.features.booking.Reservation
+import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.messaging.Message
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
@@ -43,6 +48,7 @@ private val InlineConversationActionsWidth = 360.dp
 
 /**
  * Opens the thread identified by [reservationId] and displays its messages while the listener is active.
+ * The reservation identifies its participants and campsite even when the conversation is empty.
  * Incoming unread messages for [user] are marked as read. Sending uses the reservation to identify
  * the participants. Send failures appear alongside the draft, and leaving the screen releases the listener.
  */
@@ -52,7 +58,10 @@ fun ConversationScreen(
     reservationId: String,
     user: User?,
     findUser: (String) -> User?,
-    messageRepository: MessageRepository
+    messageRepository: MessageRepository,
+    reservationRepository: ReservationRepository,
+    scheduleRepository: BookingScheduleRepository,
+    findLottery: (String) -> Lottery?
 ) {
     val goBack: () -> Unit = { navController.popBackStack() }
     if (user == null) {
@@ -62,34 +71,62 @@ fun ConversationScreen(
         return
     }
 
-    var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
-    var draft by rememberSaveable(reservationId) { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val viewerId = user.deviceID
+    var messages by remember(messageRepository, reservationId, viewerId) { mutableStateOf<List<Message>>(emptyList()) }
+    var reservation by remember(reservationRepository, reservationId, viewerId) { mutableStateOf<Reservation?>(null) }
+    var draft by rememberSaveable(reservationId, viewerId) { mutableStateOf("") }
+    var sending by remember(reservationId, viewerId) { mutableStateOf(false) }
+    var errorMessage by remember(reservationId, viewerId) { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
 
-    DisposableEffect(reservationId) {
+    DisposableEffect(messageRepository, reservationId, viewerId) {
         val registration = messageRepository.listenToConversation(reservationId) { messages = it }
         onDispose { registration.remove() }
     }
+    DisposableEffect(reservationRepository, reservationId, viewerId) {
+        val registration = reservationRepository.listenToReservation(reservationId) { record ->
+            reservation = record?.takeIf { it.ownerId == viewerId || it.entrantId == viewerId }
+        }
+        onDispose { registration.remove() }
+    }
 
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(reservationId, viewerId, messages.size) {
         if (messages.any { it.recipientId == user.deviceID && !it.read }) {
             messageRepository.markConversationRead(reservationId, user.deviceID)
         }
     }
 
-    val first = messages.firstOrNull()
-    val otherId = first?.otherParticipant(user.deviceID)
+    val booking = reservation
+    val otherId = when {
+        booking == null -> messages.firstOrNull { it.involves(viewerId) }?.otherParticipant(viewerId)
+        booking.entrantId == viewerId -> booking.ownerId
+        else -> booking.entrantId
+    }?.takeIf(String::isNotBlank)
     val title = otherId?.let { displayName(it, findUser) } ?: "Conversation"
-    val campsite = first?.campsiteId.orEmpty()
+    val bookedCampsite = booking?.campsiteId?.takeIf(String::isNotBlank)
+    val lotteryId = booking?.lotteryId?.takeIf(String::isNotBlank)
+    val lotteryCampsites = if (lotteryId != null && bookedCampsite == null) {
+        findLottery(lotteryId)?.campsiteIds.orEmpty().filter(String::isNotBlank)
+    } else emptyList()
+    val scheduleId = lotteryId?.takeIf { bookedCampsite == null && lotteryCampsites.isEmpty() }
+    val scheduledCampsites = remember(scheduleRepository, scheduleId) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(scheduleRepository, scheduleId) {
+        if (scheduleId != null) {
+            scheduleRepository.getSchedule(scheduleId) { schedule ->
+                scheduledCampsites.value = schedule?.registration?.campsiteIds.orEmpty().filter(String::isNotBlank)
+            }
+        }
+    }
+    val campsiteNames = when {
+        bookedCampsite != null -> listOf(bookedCampsite)
+        booking != null -> lotteryCampsites.ifEmpty { scheduledCampsites.value }.distinct()
+        else -> listOfNotNull(messages.lastOrNull { it.involves(viewerId) && it.campsiteId.isNotBlank() }?.campsiteId)
+    }
     val showSendError = errorMessage != null
 
     LaunchedEffect(messages.size, showSendError) {
-        // Item zero is the conversation heading. Scroll past the empty state or last
-        // message when there is an error to show at the end of the list.
-        if (showSendError) listState.animateScrollToItem(maxOf(messages.size, 1) + 1)
-        else if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+        if (showSendError) listState.animateScrollToItem(maxOf(messages.size, 1))
+        else if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
     AdaptiveContent {
@@ -109,27 +146,31 @@ fun ConversationScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
             ) {
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("conversationTitle")
+                    )
+                    if (campsiteNames.isNotEmpty()) {
+                        val label = if (campsiteNames.size == 1) "Campsite" else "Campsites"
+                        Text(
+                            text = "$label: ${campsiteNames.joinToString()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("conversationCampsite")
+                        )
+                    }
+                }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f).fillMaxWidth().testTag("messageList"),
                     verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
                 ) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.testTag("conversationTitle")
-                            )
-                            if (campsite.isNotBlank()) {
-                                Text(
-                                    text = campsite,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
                     if (messages.isEmpty()) item { Text("No messages yet.") }
                     items(messages, key = { it.id }) { message ->
                         MessageBubble(message, mine = message.isFrom(user.deviceID), maxWidth = maxBubbleWidth)

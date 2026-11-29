@@ -64,8 +64,8 @@ private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 /**
  * Listens for the signed-in user's reservations and groups them by invitation, stay, or cancellation.
- * Entrants can respond to invitations and manage their stays. Owners see their reservations, and admins
- * can manage all reservations. The screen distinguishes cached results from loading and read failures.
+ * Entrants can respond to invitations and manage their stays. Owners see their hosted and personal
+ * reservations. Admins can manage all reservations. Cached results include a connection status.
  *
  * @param category Optional category selected from the reservations menu.
  * @param campsites Catalog used for occupancy, available campsites and their policies.
@@ -98,6 +98,9 @@ fun ReservationScreen(
     val isAdmin = user.userType.trim().equals("admin", ignoreCase = true)
     val isOwner = user.userType.trim().equals("campsite owner", ignoreCase = true)
     val canManage = isOwner || isAdmin
+    fun manages(reservation: Reservation): Boolean =
+        reservation.entrantId != user.deviceID && (isAdmin || (isOwner && reservation.ownerId == user.deviceID))
+
     var managingPeriods by remember(user.deviceID) { mutableStateOf(false) }
     if (canManage && managingPeriods && lotteryRepository != null) {
         ManageBookingPeriodsDialog(user, campsites, lotteryRepository) { managingPeriods = false }
@@ -164,9 +167,10 @@ fun ReservationScreen(
     val displayedReservations = selectedCategory?.let { selected ->
         reservations.filter { selected.includes(it, now) }
     } ?: reservations
+    val invitations = displayedReservations.filter { it.status == ReservationStatus.INVITED }
     val sections = listOf(
-        (if (canManage) "Waiting for an answer" else "Invitations") to
-                displayedReservations.filter { it.status == ReservationStatus.INVITED },
+        "Waiting for an answer" to invitations.filter(::manages),
+        "Invitations" to invitations.filterNot(::manages),
         "Active" to
                 displayedReservations.filter { it.status == ReservationStatus.RESERVED && it.isActive(now) },
         "Past" to
@@ -192,7 +196,6 @@ fun ReservationScreen(
                 item(key = "heading") {
                     val title = selectedCategory?.title ?: when {
                         isAdmin -> "All reservations"
-                        isOwner -> "Reservations for my campsites"
                         else -> "My reservations"
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall)
@@ -257,7 +260,7 @@ fun ReservationScreen(
                             }.filter { it.isNotBlank() }.distinct(),
                             existingCampsiteIds = campsites.keys,
                             scheduleRepository = scheduleRepository,
-                            isOwner = canManage,
+                            isOwner = manages(reservation),
                             entrant = users.firstOrNull { it.deviceID == reservation.entrantId },
                             now = now,
                             onReserve = { reserving = reservation },
@@ -283,7 +286,9 @@ fun ReservationScreen(
 
     // Re-check the live reservation so deletion also closes an already-open date picker.
     val bookableReservation = reserving?.let { selected ->
-        reservations.firstOrNull { it.id == selected.id }?.takeIf { !canManage && it.canChooseDates() }
+        reservations.firstOrNull { it.id == selected.id }?.takeIf {
+            it.entrantId == user.deviceID && it.canChooseDates()
+        }
     }
     LaunchedEffect(bookableReservation) {
         if (bookableReservation == null) reserving = null

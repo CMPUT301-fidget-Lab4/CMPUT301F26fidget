@@ -1,6 +1,8 @@
 package com.example.myapplication.features.profile
 
 import com.example.myapplication.features.feedback.RatingTotals
+import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
+import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 
 /** Plans the Firestore cleanup and inbox notices for profile removal. */
 internal object ProfileDeletionPlan {
@@ -60,8 +62,8 @@ internal object ProfileDeletionPlan {
             docs.keys.filter { path ->
                 path.startsWith("bookingSchedules/") && docs[path]?.id("lotteryId") in relatedScheduleIds
             }
-        val pending = docs.keys.filter { it.startsWith("lotteryDrawResults/") } +
-            (structuralIds + cleanup.removedLotteryIds).map { "lotteryDrawResults/$it" }
+        val pending = docs.keys.filter { it.substringBeforeLast('/') == PENDING_NOTIFICATION_DRAWS } +
+            (structuralIds + cleanup.removedLotteryIds).map { "$PENDING_NOTIFICATION_DRAWS/$it" }
         val noticeProfiles = cleanup.notices.keys.map { "users/$it" }
         val ratedCampsites = changes.keys.filter { it.startsWith("ratings/") }
             .mapNotNull { docs[it]?.id("campsiteId") }.map { "campsites/$it" }
@@ -195,11 +197,11 @@ internal object ProfileDeletionPlan {
 
         val removedRatingStars = mutableMapOf<String, MutableList<Int>>()
         docs.forEach { (path, data) ->
-            val documentId = path.substringAfter('/')
+            val documentId = path.substringAfterLast('/')
             val lotteryId = data.id("lotteryId")
             val campsiteId = data.id("campsiteId")
             val lotteryChange = lotteryChanges[lotteryId]
-            when (path.substringBefore('/')) {
+            when (path.substringBeforeLast('/')) {
                 "campsites" -> if (documentId in removedCampsites) changes[path] = null
                 "bookingSchedules" -> {
                     val scheduleLotteryId = lotteryId ?: documentId
@@ -281,7 +283,7 @@ internal object ProfileDeletionPlan {
                     if (surviving != owned) fields["campsiteIds"] = surviving
                     if (fields.isNotEmpty()) changes[path] = fields
                 }
-                "lotteryDrawResults" -> {
+                PENDING_NOTIFICATION_DRAWS -> {
                     val fields = linkedMapOf<String, Any?>()
                     val recipients = data["remainingEntrantIds"] as? List<*>
                     val winners = data["winnerIds"] as? List<*>
@@ -311,7 +313,7 @@ internal object ProfileDeletionPlan {
                         if (fields.isNotEmpty()) changes[path] = fields
                     }
                 }
-                "notifications" -> {
+                SYSTEM_NOTIFICATIONS -> {
                     val removedResult = lotteryId in removedLotteries &&
                         (data["type"] == "WIN" || data["type"] == "LOSE")
                     if (removedResult) notify(data.id("userId"), lotteryRemovedMessage(lotteryId))
