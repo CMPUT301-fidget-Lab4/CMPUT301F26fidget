@@ -124,3 +124,11 @@ data class SentNotificationHistory(
     val loadFailed: Boolean = false,
     val fromCache: Boolean = false
 )
+
+/** Combines notification sources into one log, newest first, keeping at most [limit]. */
+/** this is really just for testing */
+fun mergeNotificationLogs(
+    vararg sources: List<AppNotification>,
+    limit: Int = 200
+): List<AppNotification> =
+    sources.flatMap { it }.sortedByDescending { it.createdAt }.take(limit)
