@@ -1,19 +1,20 @@
 package com.example.myapplication.frontEnd.screens.campsiteViews
 
-import com.example.myapplication.backEnd.time.AlbertaTime
+import com.example.myapplication.core.datetime.AlbertaTime
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.util.Base64
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -32,16 +33,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import com.example.myapplication.backEnd.featureModels.Campsite
-import com.example.myapplication.backEnd.featureModels.Lottery
-import com.example.myapplication.backEnd.firebaseRepositories.LotteryRepository
-import com.example.myapplication.backEnd.userModels.User
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsitePhotoCodec
+import com.example.myapplication.features.lottery.JoinWaitlistResult
+import com.example.myapplication.data.firebase.LotteryRepository.Companion.canJoinWaitlist
+import com.example.myapplication.frontEnd.screens.LotteryViews.LeaveWaitlistButton
+import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.theme.AdaptiveContent
+import com.example.myapplication.frontEnd.theme.AppLayout
+import com.example.myapplication.data.firebase.FeedbackRepository
 import java.time.LocalDateTime
-import com.example.myapplication.backEnd.featureModels.CampsitePhotoCodec
 
 /**
  * Displays the details of a campsite.
@@ -49,13 +51,19 @@ import com.example.myapplication.backEnd.featureModels.CampsitePhotoCodec
  * Entrants can join a campsite's lottery waitlist
  * while registration is open.
  *
- * Campsite owners can edit their campsite.
+ * Campsite owners can edit their campsite and change its photo.
  *
  * @param navController Navigation controller.
  * @param campsiteName Name of the campsite.
  * @param userProfile Currently signed-in user.
  * @param findCampsite Finds the campsite by name.
- * @param lotteryRepository Handles lottery operations.
+ * @param waitingForLotteries True before the shared lottery projection has loaded.
+ * @param lotteryLoadFailed True when the shared lottery projection could not refresh.
+ * @param onJoinWaitlist Join action pinned to the displayed lottery ID.
+ * @param onLeaveWaitlist Leave action pinned to the selected lottery ID by the controller.
+ * @param findUser Finds the author of a review by device ID.
+ * @param feedbackRepository Loads and saves campsite ratings and reviews.
+ * @param onUpdatePhoto Saves a new photo for the campsite (name, encoded photo); true if accepted.
  */
 @Composable
 fun CampsiteDetailsScreen(
@@ -63,9 +71,14 @@ fun CampsiteDetailsScreen(
     campsiteName: String,
     userProfile: User?,
     findCampsite: (String) -> Campsite?,
-    lotteryRepository: LotteryRepository? = null,
+    waitingForLotteries: Boolean = false,
+    lotteryLoadFailed: Boolean = false,
+    onJoinWaitlist: ((String, User, String, (JoinWaitlistResult) -> Unit) -> Unit)? = null,
+    onLeaveWaitlist: ((String, User, String, (Boolean) -> Unit) -> Unit)? = null,
+    findUser: (String) -> User? = { null },
+    feedbackRepository: FeedbackRepository? = null,
     onUpdatePhoto: (String, String) -> Boolean = { _, _ -> false }
-) {
+) = AdaptiveContent {
 
     val campsite = findCampsite(campsiteName)
     val associatedLotteries = campsite?.lotteryCollection.orEmpty()
@@ -96,55 +109,29 @@ fun CampsiteDetailsScreen(
     var joinedThisSession by remember(
         campsiteName,
         userProfile?.deviceID,
-        lottery?.id
+        associatedLottery?.id
     ) {
         mutableStateOf(false)
     }
 
-    var joinMessage by remember(campsiteName) {
+    var leftThisSession by remember(campsiteName, userProfile?.deviceID, associatedLottery?.id) { mutableStateOf(false) }
+    var leaveMessage by remember(campsiteName, userProfile?.deviceID, associatedLottery?.id) { mutableStateOf<String?>(null) }
+    var joinMessage by remember(campsiteName, userProfile?.deviceID) {
         mutableStateOf<String?>(null)
     }
 
-    /**
-     * Start with the campsite's matching lottery and refresh its saved status.
-     * The campsite flag does not determine whether a waitlist can be joined.
-     */
-    LaunchedEffect(
-        campsiteName,
-        campsite,
-        associatedLottery,
-        isEntrantOrAdmin,
-        userProfile?.deviceID,
-        lotteryRepository
-    ) {
-        lottery = associatedLottery
-        joinMessage = null
-
-
-        if (
-            isEntrantOrAdmin &&
-            campsite != null &&
-            lotteryRepository != null
-        ) {
-            loadingLottery = true
-
-            val currentLottery = suspendCancellableCoroutine<Lottery?> { continuation ->
-                lotteryRepository.getLottery(campsiteName) { savedLottery ->
-                    if (continuation.isActive) continuation.resume(savedLottery)
-                }
-            }
-            lottery = currentLottery?.takeIf { campsiteName in it.campsiteIds }
-            loadingLottery = false
-        } else {
-            loadingLottery = false
-        }
+    LaunchedEffect(associatedLottery, userProfile?.deviceID) {
+        // Clear temporary membership flags once the canonical listener reflects the write.
+        val canonicalJoined = associatedLottery?.waitlist?.containsKey(userProfile?.deviceID) == true
+        if (!canonicalJoined) leftThisSession = false
+        if (canonicalJoined) joinedThisSession = false
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(rememberScrollState()),
+            .verticalScroll(rememberScrollState())
+            .padding(AppLayout.Medium),
         verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -158,7 +145,14 @@ fun CampsiteDetailsScreen(
 
             // Display existing campsite information.
             CampsiteDetails(campsite)
-
+            feedbackRepository?.let { repository ->
+                CampsiteFeedbackSection(
+                    campsiteId = campsite.name,
+                    user = userProfile,
+                    findUser = findUser,
+                    feedbackRepository = repository
+                )
+            }
             /**
              * Only entrants or admins can see the Join Waitlist button.
              */
@@ -168,23 +162,27 @@ fun CampsiteDetailsScreen(
             // fact follow MVC though it does not follow modularity of the code.
 
             if (isEntrantOrAdmin) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(AppLayout.Medium))
 
-                val currentLottery = lottery
+                val currentLottery = associatedLottery
 
                 val now = LocalDateTime.now(
                     AlbertaTime.zone
                 )
 
-                val alreadyJoined = joinedThisSession ||
+                val alreadyJoined = !leftThisSession && (joinedThisSession ||
                         (
                                 currentLottery?.waitlist
                                     ?.contains(userProfile.deviceID) == true
-                                )
+                                ))
 
                 when {
 
-                    loadingLottery -> {
+                    lotteryLoadFailed && currentLottery == null -> {
+                        Text("Could not load lottery details.", modifier = Modifier.testTag("waitlistStatus"))
+                    }
+
+                    waitingForLotteries -> {
                         CircularProgressIndicator(
                             modifier = Modifier.testTag(
                                 "lotteryLoadingIndicator"
@@ -211,6 +209,23 @@ fun CampsiteDetailsScreen(
                             text = "You are on the waitlist.",
                             modifier = Modifier.testTag("alreadyOnWaitlist")
                         )
+                        if (onLeaveWaitlist != null) {
+                            LeaveWaitlistButton(userProfile, currentLottery,
+                                testTag = "leaveWaitlistButton",
+                                onLeave = { complete ->
+                                    leaveMessage = null
+                                    joinMessage = null
+                                    onLeaveWaitlist(campsite.name, userProfile, currentLottery.id, complete)
+                                },
+                                onResult = { success ->
+                                    if (success) {
+                                        joinedThisSession = false
+                                        leftThisSession = true
+                                    }
+                                    leaveMessage = if (success) "You have left this lottery's waitlist."
+                                    else "Could not leave the waitlist. It may have been drawn or changed. Please try again."
+                                })
+                        }
                     }
 
                     !currentLottery.period.registrationIsOpen(now) -> {
@@ -240,7 +255,14 @@ fun CampsiteDetailsScreen(
                         )
                     }
 
-                    //
+                    !canJoinWaitlist(currentLottery, userProfile.deviceID,
+                        currentLottery.campsiteIds.mapNotNull { findCampsite(it)?.ownerID }) -> {
+                        Text(
+                            "You are not eligible to join this lottery's waitlist.",
+                            modifier = Modifier.testTag("waitlistStatus")
+                        )
+                    }
+
                     else -> {
                         Button(
                             onClick = {
@@ -248,38 +270,25 @@ fun CampsiteDetailsScreen(
                                     isJoining = true
                                     joinMessage = null
 
-                                    lotteryRepository?.let { repository ->
-
-                                        // Join the waitlist in Firestore.
-                                        repository.joinLotteryWaitlist(
-                                            campsiteName = campsite.name,
-                                            user = userProfile
-                                        ) { success ->
-
-                                            isJoining = false
-
-                                            if (success) {
-                                                joinedThisSession = true
-
-                                                joinMessage =
-                                                    "Successfully joined the waitlist."
-                                            } else {
-                                                joinMessage =
-                                                    "Could not join the waitlist. It may be full, closed, or already joined."
-                                            }
-
-                                            // Refresh the actual lottery.
-                                            // This does not attempt another join.
-                                            repository.getLottery(
-                                                campsite.name
-                                            ) { updated ->
-                                                lottery = updated
-                                            }
+                                    onJoinWaitlist?.invoke(campsite.name, userProfile, currentLottery.id) { result ->
+                                        isJoining = false
+                                        if (result == JoinWaitlistResult.JOINED) {
+                                            joinedThisSession = true
+                                            leftThisSession = false
+                                            leaveMessage = null
+                                        }
+                                        joinMessage = when (result) {
+                                            JoinWaitlistResult.JOINED -> "Successfully joined the waitlist."
+                                            JoinWaitlistResult.LISTING_CHANGED ->
+                                                "This listing changed. Review the current lottery before joining."
+                                            JoinWaitlistResult.INELIGIBLE ->
+                                                "Could not join. The waitlist may be full, closed, or already joined."
+                                            JoinWaitlistResult.FAILED -> "Could not save your entry. Try again."
                                         }
                                     }
                                 }
                             },
-                            enabled = !isJoining && lotteryRepository != null,
+                            enabled = !isJoining && onJoinWaitlist != null,
                             modifier = Modifier.testTag(
                                 "joinWaitlistButton"
                             )
@@ -295,9 +304,17 @@ fun CampsiteDetailsScreen(
                     }
                 }
 
+                if (lotteryLoadFailed && currentLottery != null) {
+                    Text("Lottery details could not refresh. Showing the last loaded details.")
+                }
+
+                leaveMessage?.let { message ->
+                    Spacer(modifier = Modifier.height(AppLayout.Small))
+                    Text(message, modifier = Modifier.testTag("waitlistLeaveMessage"))
+                }
                 // Display the result of joining.
                 joinMessage?.let { message ->
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(AppLayout.Small))
 
                     Text(
                         text = message,
@@ -308,13 +325,11 @@ fun CampsiteDetailsScreen(
                 }
             }
 
-
-
             /**
-             * Keep the Edit Campsite button for the owner.
+             * Owners can change the campsite photo and edit the campsite.
              */
             if (userProfile?.deviceID == campsite.ownerID) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(AppLayout.Medium))
 
                 CampsitePhotoPicker(
                     photo = campsite.photo,
@@ -322,12 +337,12 @@ fun CampsiteDetailsScreen(
                     showPreview = false
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(AppLayout.Small))
 
-                Button(onClick = {
-
+                Button(
+                    onClick = {
                         navController.navigate(
-                            "EditCampsite/${campsite.name}"
+                            "EditCampsite/${Uri.encode(campsite.name)}"
                         )
                     },
                     modifier = Modifier.testTag(
@@ -339,7 +354,7 @@ fun CampsiteDetailsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(AppLayout.Medium))
 
         Button(
             onClick = {
@@ -370,7 +385,20 @@ private fun CampsiteDetails(campsite: Campsite) {
         modifier = Modifier.testTag("campsiteDetailsName")
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(AppLayout.Medium))
+
+    if (photoBitmap != null) {
+        CampsitePhoto(photoBitmap, campsite.name)
+    } else {
+        Text(
+            text = "No photo",
+            modifier = Modifier.testTag(
+                "campsiteDetailsNoPhoto"
+            )
+        )
+    }
+
+    Spacer(modifier = Modifier.height(AppLayout.Medium))
 
     DetailRow(
         label = "Location",
@@ -429,35 +457,21 @@ private fun CampsiteDetails(campsite: Campsite) {
         },
         tag = "campsiteDetailsLottery"
     )
+}
 
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)
-    ) {
-        Text(
-            text = "Photo",
-            fontWeight = FontWeight.Bold
+@Composable
+private fun CampsitePhoto(bitmap: Bitmap, campsiteName: String) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    val aspectRatio = image.width.toFloat() / image.height
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // Portrait images use a narrower column so that even a tall photo has a bounded height.
+        val photoWidth = maxWidth * minOf(aspectRatio, 1f)
+        Image(
+            bitmap = image,
+            contentDescription = "Photo of $campsiteName",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.width(photoWidth).aspectRatio(aspectRatio).testTag("campsiteDetailsPhoto")
         )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        if (photoBitmap != null) {
-            Image(
-                bitmap = photoBitmap.asImageBitmap(),
-                contentDescription = "Photo of ${campsite.name}",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 400.dp)
-                    .testTag("campsiteDetailsPhoto")
-            )
-        } else {
-            Text(
-                text = "No photo",
-                modifier = Modifier.testTag(
-                    "campsiteDetailsNoPhoto"
-                )
-            )
-        }
     }
 }
 
@@ -473,7 +487,7 @@ private fun DetailRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = AppLayout.Small)
     ) {
         Text(
             text = label,
@@ -486,6 +500,3 @@ private fun DetailRow(
         )
     }
 }
-
-
-

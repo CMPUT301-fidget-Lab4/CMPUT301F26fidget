@@ -52,6 +52,8 @@ dependencies {
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
+    // Play services also brings Fragment. Align it with Activity Result support.
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.remote.creation.core)
     implementation(libs.androidx.compose.ui)
@@ -66,6 +68,7 @@ dependencies {
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:35.0.2"))
     implementation("com.google.firebase:firebase-firestore")
+    implementation(libs.kotlinx.coroutines.play.services)
     // Local Unit Tests
     testImplementation(libs.junit)
     testImplementation(
@@ -96,7 +99,7 @@ dependencies {
 
     // MockK for Kotlin Android Tests
     androidTestImplementation(
-        "io.mockk:mockk-android:1.13.17"
+        "io.mockk:mockk-android:1.14.3"
     )
 
     // Debug Dependencies
@@ -106,4 +109,11 @@ dependencies {
     debugImplementation(
         libs.androidx.compose.ui.tooling
     )
+}
+
+// Mockito 5.11 uses Byte Buddy instrumentation compatible with Java 21.
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    })
 }
