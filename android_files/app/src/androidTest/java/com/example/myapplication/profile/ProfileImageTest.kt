@@ -52,12 +52,21 @@ class ProfileImageTest {
     val compose = createComposeRule()
 
     @Test
-    fun entrantCanAddReplaceAndRemoveProfileImage() {
+    fun entrantCanAddReplaceAndRemoveProfileImage() = verifyProfileImageLifecycle("entrant")
+
+    @Test
+    fun campsiteOwnerCanAddReplaceAndRemoveProfileImage() =
+        verifyProfileImageLifecycle("campsite owner")
+
+    @Test
+    fun adminCanAddReplaceAndRemoveProfileImage() = verifyProfileImageLifecycle("admin")
+
+    private fun verifyProfileImageLifecycle(role: String) {
         var savedProfile by mutableStateOf(
             User(
-                userType = "entrant",
-                name = "Test Entrant",
-                email = "entrant@example.test",
+                userType = role,
+                name = "Test User",
+                email = "user@example.test",
                 phoneNumber = "1234567890",
                 deviceID = "profile-image-test"
             )
