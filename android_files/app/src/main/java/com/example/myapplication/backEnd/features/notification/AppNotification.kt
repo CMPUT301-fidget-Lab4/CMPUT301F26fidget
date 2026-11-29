@@ -1,18 +1,23 @@
 package com.example.myapplication.features.notification
 
-/**
- * One entrant's lottery result. The document at `notifications/{lotteryId}_{userId}`
- * belongs to [userId]. [type] holds `WIN` or `LOSE`, and [message] is shown in the inbox.
- */
+internal const val PROFILE_CLEANUP_NOTIFICATION_TYPE = "PROFILE_CLEANUP"
+
+/** An inbox item for [userId], with a [type] for its title and a [message] for its details. */
 data class AppNotification(
     var id: String = "",
-    var userId: String = "",      // the entrant's deviceID
+    var userId: String = "",
     var lotteryId: String = "",
-    var type: String = "",        // "WIN" or "LOSE"
+    var type: String = "",
     var message: String = "",
     var read: Boolean = false,
     var createdAt: Long = System.currentTimeMillis()
-)
+) {
+    internal fun displayTitle(): String = when (type) {
+        "WIN" -> "You won!"
+        PROFILE_CLEANUP_NOTIFICATION_TYPE -> "Campsite and lottery update"
+        else -> "Lottery result"
+    }
+}
 
 /** Builds one WIN notification per winner and one LOSE per remaining entrant. */
 fun buildResultNotifications(

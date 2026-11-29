@@ -13,7 +13,7 @@ import com.example.myapplication.R
 
 private const val LOTTERY_RESULTS_CHANNEL_ID = "lottery_results"
 
-/** Posts lottery results to Android's notification tray when posting is allowed on the lottery results channel. */
+/** Posts inbox alerts to Android's notification tray when the lottery results channel allows them. */
 internal class AndroidLotteryNotificationPresenter(
     private val manager: NotificationManager,
     private val canPost: () -> Boolean,
@@ -46,7 +46,7 @@ internal class AndroidLotteryNotificationPresenter(
                 buildNotification = { notification ->
                     NotificationCompat.Builder(context, LOTTERY_RESULTS_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_launcher_foreground)
-                        .setContentTitle(if (notification.type == "WIN") "You won!" else "Lottery result")
+                        .setContentTitle(notification.displayTitle())
                         .setContentText(notification.message)
                         .setOnlyAlertOnce(true)
                         .setAutoCancel(true)

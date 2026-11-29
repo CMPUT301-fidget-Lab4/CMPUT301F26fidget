@@ -105,7 +105,8 @@ class UserRepositoryDeletionAuditTest {
         val messages = collection("messages")
         val queries = listOf(users, collection("campsites"), collection("bookingSchedules"),
             collection("reservations"), lottery, userQuery(collection("notifications"), "userId"),
-            userQuery(messages, "senderId"), userQuery(messages, "recipientId"), pending)
+            userQuery(messages, "senderId"), userQuery(messages, "recipientId"), pending,
+            userQuery(collection("ratings"), "entrantId"), userQuery(collection("reviews"), "entrantId"))
         val snapshots = mutableListOf<QuerySnapshot>()
         val reads = queries.map { query ->
             @Suppress("UNCHECKED_CAST")

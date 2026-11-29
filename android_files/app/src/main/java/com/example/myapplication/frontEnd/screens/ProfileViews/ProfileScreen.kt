@@ -260,7 +260,7 @@ fun ProfileScreen(
                     title = { Text("Delete Profile?") },
                     text = {
                         Text(
-                            deletionError ?: "This action cannot be undone.",
+                            deletionError ?: "Your profile, related bookings, and other linked records will be permanently deleted. Affected users will receive a notice.",
                             modifier = Modifier.verticalScroll(rememberScrollState())
                         )
                     },

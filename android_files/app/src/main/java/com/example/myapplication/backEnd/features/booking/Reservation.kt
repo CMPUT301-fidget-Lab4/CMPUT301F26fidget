@@ -39,6 +39,7 @@ enum class ReservationStatus { INVITED, RESERVED, DECLINED, CANCELLED, REJECTED 
  * @param createdAt When the invitation was made, in milliseconds.
  * @param updatedAt When the status last changed, in milliseconds.
  * @param cancellationReason Stored reason for cancellation; PROFILE_DELETED permanently blocks booking.
+ * @param lastMessageId Latest message document ID used to detect changes during profile cleanup.
  */
 data class Reservation(
     var id: String = "",
@@ -51,7 +52,8 @@ data class Reservation(
     var status: ReservationStatus = ReservationStatus.INVITED,
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = createdAt,
-    var cancellationReason: String = ""
+    var cancellationReason: String = "",
+    var lastMessageId: String = ""
 ) {
 
     /** Start of the stay as a date, or null if not reserved yet. */

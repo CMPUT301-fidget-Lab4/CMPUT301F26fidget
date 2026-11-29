@@ -36,8 +36,8 @@ class MessageRepository(
     /**
      * Sends a message about a reservation (US 02.12.01, US 01.14.01).
      *
-     * Reads the latest copy of the reservation first, so a message can't
-     * be sent about a reservation that was just cancelled or rejected.
+     * Checks the latest reservation before sending and records the new
+     * message ID on it so profile cleanup can detect a changed conversation.
      *
      * @param reservationId The reservation the message is about.
      * @param sender The user sending it, the reservation's owner or entrant.
@@ -70,6 +70,7 @@ class MessageRepository(
 
             message.id = messageDocument.id
             transaction.set(messageDocument, message)
+            transaction.update(reservationDocument, "lastMessageId", messageDocument.id)
             true
         }
             .addOnSuccessListener { sent -> onResult(sent) }
