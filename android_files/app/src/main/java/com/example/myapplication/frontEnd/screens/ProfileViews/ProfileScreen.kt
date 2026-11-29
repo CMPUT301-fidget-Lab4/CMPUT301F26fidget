@@ -31,8 +31,7 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import com.google.android.gms.tasks.Task
 
 /**
- * Shows the current user's role, contact details and lottery alert preference.
- * Entrants can also view and edit their profile image.
+ * Shows the current user's profile image, role, contact details and lottery alert preference.
  * Saving sends the edited and original profiles to [onUpdateUser]. Confirming deletion calls
  * [onDeleteUser] and clears the back stack after the task succeeds. A missing [userProfile]
  * shows a link back to the dashboard.
@@ -91,17 +90,15 @@ fun ProfileScreen(
         ) {
             Text("User Profile", style = MaterialTheme.typography.headlineSmall)
 
-            if (userProfile.userType.trim().equals("entrant", ignoreCase = true)) {
-                key(userProfile.deviceID) {
-                    ProfileImageSection(
-                        image = if (editing) draftProfileImage else userProfile.profileImage,
-                        editing = editing,
-                        saving = saving,
-                        processing = processingImage,
-                        onImageChanged = { draftProfileImage = it },
-                        onProcessingChanged = { processingImage = it }
-                    )
-                }
+            key(userProfile.deviceID) {
+                ProfileImageSection(
+                    image = if (editing) draftProfileImage else userProfile.profileImage,
+                    editing = editing,
+                    saving = saving,
+                    processing = processingImage,
+                    onImageChanged = { draftProfileImage = it },
+                    onProcessingChanged = { processingImage = it }
+                )
             }
 
             OutlinedTextField(
