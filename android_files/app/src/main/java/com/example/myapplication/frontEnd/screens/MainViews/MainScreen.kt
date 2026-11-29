@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,8 +32,14 @@ import android.net.Uri
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
 
+/** Associates a dashboard button's label with its navigation destination and Compose test tag. */
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
+/**
+ * Builds the dashboard for [userProfile] and shows its latest supplied notification.
+ * Search for campsites opens the full catalog. Owners and admins also see View my campsites,
+ * which opens the listings they own. Selecting a row in either list leads to the same details screen.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen(
@@ -41,7 +51,6 @@ fun MainScreen(
     if (userProfile == null) return
 
     val destinations = buildList {
-        add(MainDestination("Notifications", NOTIFICATIONS_ROUTE, "viewNotifications"))
         add(MainDestination("Search for campsites", "CampsiteList", "campsiteSearch"))
 
         if (userProfile.userType == "admin" || userProfile.userType == "campsite owner") {
@@ -67,54 +76,68 @@ fun MainScreen(
         add(MainDestination("Profile", "ProfileScreen", "ProfileScreen"))
     }
 
-    AdaptiveContent {
-        Column(
+    Column(Modifier.fillMaxSize()) {
+        IconButton(
+            onClick = {
+                navController.navigate(NOTIFICATIONS_ROUTE) { launchSingleTop = true }
+            },
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(AppLayout.Medium),
-            verticalArrangement = Arrangement.spacedBy(AppLayout.Medium, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .align(Alignment.End)
+                .padding(end = AppLayout.Small)
+                .testTag("viewNotifications")
         ) {
-            Text(
-                text = "Welcome ${userProfile.name}!",
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center
-            )
+            Icon(Icons.Outlined.Notifications, contentDescription = "Notifications")
+        }
 
-            notifications.firstOrNull()?.let { result ->
+        AdaptiveContent(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(AppLayout.Medium),
+                verticalArrangement = Arrangement.spacedBy(AppLayout.Medium, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Text(
-                    text = result.message,
-                    modifier = Modifier.testTag("latestLotteryResult"),
+                    text = "Welcome ${userProfile.name}!",
+                    style = MaterialTheme.typography.titleLarge,
                     textAlign = TextAlign.Center
                 )
-            }
 
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    maxItemsInEachRow = if (maxWidth >= AppLayout.TwoColumnWidth) 2 else 1,
-                    horizontalArrangement = Arrangement.spacedBy(AppLayout.Small),
-                    verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
-                ) {
-                    destinations.forEach { destination ->
-                        Button(
-                            onClick = {
-                                navController.navigate(destination.route) { launchSingleTop = true }
-                            },
-                            modifier = Modifier.weight(1f).testTag(destination.testTag)
-                        ) {
-                            Text(destination.label, textAlign = TextAlign.Center)
-                        }
-                    }
-
-                    ScanCampsiteButton(
-                        onCampsiteFound = { name ->
-                            navController.navigate("CampsiteDetails/${Uri.encode(name)}") { launchSingleTop = true }
-                        },
-                        campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
-                        modifier = Modifier.weight(1f)
+                notifications.firstOrNull()?.let { result ->
+                    Text(
+                        text = result.message,
+                        modifier = Modifier.testTag("latestLotteryResult"),
+                        textAlign = TextAlign.Center
                     )
+                }
+
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        maxItemsInEachRow = if (maxWidth >= AppLayout.TwoColumnWidth) 2 else 1,
+                        horizontalArrangement = Arrangement.spacedBy(AppLayout.Small),
+                        verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+                    ) {
+                        destinations.forEach { destination ->
+                            Button(
+                                onClick = {
+                                    navController.navigate(destination.route) { launchSingleTop = true }
+                                },
+                                modifier = Modifier.weight(1f).testTag(destination.testTag)
+                            ) {
+                                Text(destination.label, textAlign = TextAlign.Center)
+                            }
+                        }
+
+                        ScanCampsiteButton(
+                            onCampsiteFound = { name ->
+                                navController.navigate("CampsiteDetails/${Uri.encode(name)}") { launchSingleTop = true }
+                            },
+                            campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }

@@ -19,7 +19,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
@@ -31,11 +30,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.data.firebase.BookingScheduleRepository
+import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.features.notification.LotteryNotificationInbox
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.example.myapplication.data.firebase.ReservationRepository
+import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
@@ -148,11 +149,11 @@ class NotificationsNavigationTest {
         compose.onNodeWithTag("notificationsList").performScrollToIndex(results.lastIndex)
         compose.onNodeWithText(results.last().message).assertIsDisplayed()
         compose.onNodeWithTag("notificationsBack").performClick()
-        compose.onNodeWithTag("viewNotifications").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("viewNotifications").assertIsDisplayed()
     }
 
     private fun openInbox() {
-        compose.onNodeWithTag("viewNotifications").performScrollTo().performClick()
+        compose.onNodeWithTag("viewNotifications").assertIsDisplayed().performClick()
         compose.onNodeWithTag("notificationsBack").assertIsDisplayed()
     }
 
@@ -178,12 +179,14 @@ class NotificationsNavigationTest {
                 onDeleteUser = { error("No profile writes in this fixture") },
                 onUpdateUser = { _, _ -> error("No profile writes in this fixture") },
                 findUser = { id -> user?.takeIf { it.deviceID == id } },
-                getJoinedLotteries = { emptyList() },
-                getAllActiveLotteryWaitlists = { emptyList() },
-                getLotteryWaitlist = { _, _ -> null },
+                userRepository = remember { mockk<UserRepository>(relaxed = true) },
                 getAndroidId = { profile.deviceID },
                 authState = auth,
-                campsites = emptyMap(),
+                campsiteRepository = remember {
+                    mockk<CampsiteRepository>().also { repository ->
+                        every { repository.campsitesMap } returns emptyMap()
+                    }
+                },
                 reservationRepository = remember { mockk<ReservationRepository>(relaxed = true) },
                 scheduleRepository = remember { mockk<BookingScheduleRepository>(relaxed = true) },
                 lotteryRepository = remember { mockk<LotteryRepository>(relaxed = true) },

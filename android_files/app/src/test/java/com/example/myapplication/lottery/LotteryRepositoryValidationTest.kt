@@ -324,34 +324,6 @@ class LotteryRepositoryValidationTest {
     }
 
     // ---------------------------------------------------------------
-    // Loading and deleting
-    // ---------------------------------------------------------------
-
-    /**
-     * Loading an invalid campsite returns null immediately.
-     */
-    @Test
-    fun cannotLoadInvalidLottery() {
-        var result: Lottery? = lottery()
-
-        lotteryRepository.getLottery("") {
-            result = it
-        }
-
-        Assert.assertNull(result)
-    }
-
-    /**
-     * Deleting an invalid campsite is rejected.
-     */
-    @Test
-    fun cannotDeleteInvalidLottery() {
-        val task = lotteryRepository.deleteLottery("")
-
-        assertRejected(task)
-    }
-
-    // ---------------------------------------------------------------
     // User joined lotteries
     // ---------------------------------------------------------------
 

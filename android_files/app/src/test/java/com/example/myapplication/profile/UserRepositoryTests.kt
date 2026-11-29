@@ -72,6 +72,35 @@ class UserRepositoryTests {
         assertNull(repo.findUser("other"))
     }
 
+    @Test fun lookupReplacesProfileFieldsOnServerUpdatesAndDropsDeletedUsers() {
+        val repo = repository()
+        val first = User(deviceID = "current", name = "Alex", campsiteIds = listOf("Pine"))
+        val other = User(deviceID = "other")
+        emit(false, first, other)
+        val updated = first.copy(name = "Alex Smith", campsiteIds = listOf("Birch"))
+        emit(false, updated)
+        emit(true, first, other)
+
+        assertSame(updated, repo.findUser("current"))
+        assertSame(updated, repo.currentUser)
+        assertEquals(listOf(updated), repo.users)
+        assertNull(repo.findUser("other"))
+    }
+
+    @Test fun olderProfilesGetMissingCampsiteIdsAsOwnershipSnapshotsChange() {
+        val repo = repository()
+        repo.updateCampsiteOwnership(mapOf("current" to listOf("Pine", "Birch")))
+        val owner = User(deviceID = "current", campsiteIds = listOf("Pine"))
+        emit(false, owner)
+        assertEquals(listOf("Pine", "Birch"), repo.findUser("current")!!.campsiteIds)
+        assertSame(repo.currentUser, repo.users.single())
+
+        repo.updateCampsiteOwnership(mapOf("other" to listOf("Birch")))
+        assertEquals(listOf("Pine"), repo.currentUser!!.campsiteIds)
+        emit(false)
+        assertNull(repo.findUser("current"))
+    }
+
     private fun lottery(id: String, day: Int = 1) = Lottery(
         id = id, ownerId = "owner", campsiteIds = listOf("camp"),
         period = Registration(LocalDateTime.of(2035, 1, day, 0, 0), LocalDateTime.of(2035, 2, 1, 0, 0))

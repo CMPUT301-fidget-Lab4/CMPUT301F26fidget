@@ -18,6 +18,10 @@ class CreateLotteryController(
     private val lotteryRepository: LotteryRepository,
     private val clock: Clock = Clock.system(AlbertaTime.zone)
 ) {
+    /**
+     * State of the creation request for [lotteryId]. [isCreating] disables repeated submission.
+     * Once the request finishes, the form consumes [result] to return or show the error.
+     */
     data class CreationState(
         val isCreating: Boolean = false,
         val result: Result<Unit>? = null,
@@ -27,20 +31,20 @@ class CreateLotteryController(
 
     /*The following models getters and setters in classes though in regards in composble functions */
     private val mutableCreationState = MutableStateFlow(CreationState())
+    /** Observed by [CreateLotteryFlow] to disable controls during a write and handle completion. */
     val creationState: StateFlow<CreationState> = mutableCreationState.asStateFlow()
 
+    /** Returns the campsite choices the repository makes available to [user] for a new lottery. */
     fun availableCampsiteNames(user: User, campsites: Map<String, Campsite>): List<String> =
         lotteryRepository.availableCampsiteNames(user, campsites)
 
+    /** Checks the first form step against the repository's listing rules. A null result allows the booking step to open. */
     fun validateLotteryOptions(
         user: User, campsites: Map<String, Campsite>, campsiteName: String, additionalCampsiteIds: List<String>,
         numWinnersInput: String, waitlistCapacityInput: String, registrationStartInput: String,
         registrationEndInput: String, lotteryId: String
     ): String? = lotteryRepository.validateLotteryOptions(user, campsites, campsiteName, additionalCampsiteIds,
         numWinnersInput, waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId, LocalDateTime.now(clock))
-
-    fun validateBookingPeriod(registrationEndInput: String, bookingStartInput: String, bookingEndInput: String): String? =
-        lotteryRepository.validateBookingPeriod(registrationEndInput, bookingStartInput, bookingEndInput)
 
     /**
      * Validates both steps through the repository, converts the valid form values,
@@ -59,19 +63,15 @@ class CreateLotteryController(
         bookingStartInput: String,
         bookingEndInput: String,
         lotteryId: String,
-        campsiteBookingStarts: Map<String, String> = emptyMap(),
-        campsiteBookingEnds: Map<String, String> = emptyMap(),
-        onResult: (Result<Unit>) -> Unit = {}
+        campsiteBookingStarts: Map<String, String>,
+        campsiteBookingEnds: Map<String, String>
     ) {
-        if (mutableCreationState.value.isCreating) {
-            onResult(Result.failure(IllegalStateException("A lottery is already being created.")))
-            return
-        }
+        if (mutableCreationState.value.isCreating) return
         val validationError = lotteryRepository.validateCreationInputs(user, campsites, campsiteName, additionalCampsiteIds, numWinnersInput,
             waitlistCapacityInput, registrationStartInput, registrationEndInput, bookingStartInput, bookingEndInput,
             lotteryId, campsiteBookingStarts, campsiteBookingEnds, LocalDateTime.now(clock))
         if (validationError != null) {
-            finishCreation(lotteryId, Result.failure(IllegalArgumentException(validationError)), onResult)
+            finishCreation(lotteryId, Result.failure(IllegalArgumentException(validationError)))
             return
         }
         mutableCreationState.value = CreationState(isCreating = true, lotteryId = lotteryId)
@@ -91,29 +91,26 @@ class CreateLotteryController(
             bookingEnd = LocalDateTime.parse(bookingEndInput),
             campsitePeriods = campsitePeriods
         ).addOnSuccessListener {
-            finishCreation(lotteryId, Result.success(Unit), onResult)
+            finishCreation(lotteryId, Result.success(Unit))
         }.addOnFailureListener { exception ->
-            finishCreation(lotteryId, Result.failure(exception), onResult)
+            finishCreation(lotteryId, Result.failure(exception))
         }
     }
 
-    /** Delivers completion once and only to its requested lottery. */
-    fun consumeCreationResult(
-        lotteryId: String? = null
-    ): Result<Unit>? {
+    /** Clears the pending result and returns it when [lotteryId] matches the completed request. */
+    fun consumeCreationResult(lotteryId: String): Result<Unit>? {
         val state = mutableCreationState.value
         val result = state.result ?: return null
         mutableCreationState.value = state.copy(result = null)
-        return if (lotteryId == null || lotteryId == state.lotteryId) result else null
+        return if (lotteryId == state.lotteryId) result else null
     }
 
+    /** Records success or failure under the submitted lottery ID for the creation flow to consume. */
     private fun finishCreation(
         lotteryId: String,
-        result: Result<Unit>,
-        onResult: (Result<Unit>) -> Unit
+        result: Result<Unit>
     ) {
         mutableCreationState.value = CreationState(result = result, lotteryId = lotteryId)
-        onResult(result)
     }
 
 }

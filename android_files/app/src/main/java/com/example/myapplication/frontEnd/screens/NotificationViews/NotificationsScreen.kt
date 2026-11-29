@@ -20,9 +20,13 @@ import com.example.myapplication.features.notification.LotteryNotificationInbox
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
+/** Navigation destination shared by the dashboard notification button and the inbox. */
 internal const val NOTIFICATIONS_ROUTE = "NotificationsScreen"
 
-/** Shows persisted lottery outcomes independently of the device alert preference. */
+/**
+ * Shows saved notifications from [inbox], including when device alerts are disabled. The status
+ * line reports loading, cached results, a refresh failure, or an empty inbox. Back invokes [onBack].
+ */
 @Composable
 fun NotificationsScreen(
     inbox: LotteryNotificationInbox?,
@@ -63,7 +67,7 @@ fun NotificationsScreen(
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(AppLayout.Medium)) {
                             Text(
-                                if (notification.type == "WIN") "You won!" else "Lottery result",
+                                notification.displayTitle(),
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(notification.message)

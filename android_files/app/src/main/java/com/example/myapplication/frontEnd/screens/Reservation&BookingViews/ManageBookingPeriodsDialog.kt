@@ -22,7 +22,10 @@ import com.example.myapplication.frontEnd.screens.LotteryViews.BookingPeriodFiel
 import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
 
-/** Uses the campsite collections kept current by CampsiteRepository. */
+/**
+ * Lets an admin or an owner of every participating campsite edit a lottery's default and per-campsite
+ * booking periods. It requires a loaded schedule and displays validation or save errors in the dialog.
+ */
 @Composable
 internal fun ManageBookingPeriodsDialog(
     user: User,

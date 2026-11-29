@@ -16,8 +16,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,75 +26,54 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.myapplication.core.datetime.AlbertaTime
 import com.example.myapplication.features.feedback.Rating
 import com.example.myapplication.features.feedback.Review
-import com.example.myapplication.data.firebase.FeedbackRepository
-import com.example.myapplication.core.datetime.AlbertaTime
-import com.example.myapplication.features.profile.User
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
 private val reviewDateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 /**
- * Ratings and reviews for one campsite, shown at the bottom of the campsite details screen.
+ * Ratings, reviews, and the latest feedback result supplied by the campsite controller.
  *
- * - Everyone sees the average rating and every review (US 01.13.02).
- * - An entrant whose stay has started can rate 1–5 stars (US 01.13.01) and
- *   post a review (US 01.13.02), and can change either later.
- * - An admin can remove any review (US 03.10.01) or rating (US 03.09.01),
- *   separately.
- *
- * Uses a plain Column, not a LazyColumn, because the details screen already scrolls.
- *
- * @param campsiteId The campsite's name, which is also its document ID.
- * @param user The logged-in user.
- * @param findUser Looks up a user by device ID, for showing names.
- * @param feedbackRepository Loads and saves ratings and reviews.
+ * @property authorNames Display names keyed by the reviewer's or rater's device ID.
+ * @property ownRating The signed-in user's saved rating, used to initialize the star picker.
+ * @property ownReview The signed-in user's saved review, used to initialize the text field.
+ * @property showStayRequired Whether to explain that the user's stay must have started before they can give feedback.
+ * @property message Result of the last submission or removal shown to this viewer.
+ */
+internal data class CampsiteFeedbackState(
+    val reviews: List<Review>,
+    val ratings: List<Rating>,
+    val authorNames: Map<String, String>,
+    val ownRating: Rating?,
+    val ownReview: Review?,
+    val showStayRequired: Boolean,
+    val message: Message?
+) {
+    /** Text from the latest feedback action. [isError] selects the error or confirmation color. */
+    data class Message(val text: String, val isError: Boolean)
+}
+
+/**
+ * Shows saved ratings and reviews from [state] and holds the user's in-progress stars and text.
+ * Submission buttons call the controller with the selected stars or draft review. Admin removal
+ * buttons pass the selected rating or review document ID. A missing callback hides its action.
  */
 @Composable
-fun CampsiteFeedbackSection(
-    campsiteId: String,
-    user: User?,
-    findUser: (String) -> User?,
-    feedbackRepository: FeedbackRepository
+internal fun CampsiteFeedbackSection(
+    state: CampsiteFeedbackState,
+    onSubmitRating: ((Int) -> Unit)?,
+    onSubmitReview: ((String) -> Unit)?,
+    onRemoveRating: ((String) -> Unit)?,
+    onRemoveReview: ((String) -> Unit)?
 ) {
-    var reviews by remember(campsiteId) { mutableStateOf<List<Review>>(emptyList()) }
-    var ratings by remember(campsiteId) { mutableStateOf<List<Rating>>(emptyList()) }
-    var eligible by remember(campsiteId, user?.deviceID) { mutableStateOf(false) }
-    var message by remember(campsiteId) { mutableStateOf<String?>(null) }
-    var messageIsError by remember(campsiteId) { mutableStateOf(false) }
+    val (reviews, ratings, authorNames, ownRating, ownReview, showStayRequired, message) = state
+    val starsByEntrant = remember(ratings) { ratings.associate { it.entrantId to it.stars } }
 
-    // Listen while the section is shown
-    DisposableEffect(campsiteId) {
-        val reviewListener = feedbackRepository.listenToReviews(campsiteId) { reviews = it }
-        val ratingListener = feedbackRepository.listenToRatings(campsiteId) { ratings = it }
-        onDispose {
-            reviewListener.remove()
-            ratingListener.remove()
-        }
-    }
-
-    // Can this user rate and review here?
-    LaunchedEffect(campsiteId, user?.deviceID) {
-        if (user != null) {
-            feedbackRepository.canGiveFeedback(user, campsiteId) { eligible = it }
-        }
-    }
-
-    val isAdmin = user?.userType?.trim()?.equals("admin", ignoreCase = true) == true
-    val myRating = ratings.firstOrNull { it.entrantId == user?.deviceID }
-    val myReview = reviews.firstOrNull { it.entrantId == user?.deviceID }
-    val starsByEntrant = ratings.associate { it.entrantId to it.stars }
-
-    // Start the picker and text box from what the user already saved
-    var selectedStars by remember(myRating?.stars) { mutableStateOf(myRating?.stars ?: 0) }
-    var draft by remember(myReview?.id, myReview?.updatedAt) { mutableStateOf(myReview?.text.orEmpty()) }
-
-    val show: (String?, String) -> Unit = { error, success ->
-        message = error ?: success
-        messageIsError = error != null
-    }
+    var selectedStars by remember(ownRating?.stars) { mutableStateOf(ownRating?.stars ?: 0) }
+    var draft by remember(ownReview?.id, ownReview?.updatedAt) { mutableStateOf(ownReview?.text.orEmpty()) }
 
     Column(
         modifier = Modifier
@@ -117,33 +94,28 @@ fun CampsiteFeedbackSection(
         message?.let {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = it,
-                color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                text = it.text,
+                color = if (it.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.testTag("feedbackMessage")
             )
         }
 
-        // ---- Give a rating and review ----
-        if (user != null && eligible) {
+        if (onSubmitRating != null && onSubmitReview != null) {
             Spacer(Modifier.height(12.dp))
-            Text(if (myRating == null) "Rate your stay" else "Your rating", fontWeight = FontWeight.Bold)
+            Text(if (ownRating == null) "Rate your stay" else "Your rating", fontWeight = FontWeight.Bold)
 
             StarPicker(selected = selectedStars, onSelect = { selectedStars = it })
 
             Button(
-                enabled = selectedStars > 0 && selectedStars != myRating?.stars,
-                onClick = {
-                    feedbackRepository.submitRating(user, campsiteId, selectedStars) { error ->
-                        show(error, "Thanks! Your rating was saved.")
-                    }
-                },
+                enabled = selectedStars > 0 && selectedStars != ownRating?.stars,
+                onClick = { onSubmitRating(selectedStars) },
                 modifier = Modifier.testTag("submitRatingButton")
             ) {
-                Text(if (myRating == null) "Submit rating" else "Update rating")
+                Text(if (ownRating == null) "Submit rating" else "Update rating")
             }
 
             Spacer(Modifier.height(12.dp))
-            Text(if (myReview == null) "Write a review" else "Your review", fontWeight = FontWeight.Bold)
+            Text(if (ownReview == null) "Write a review" else "Your review", fontWeight = FontWeight.Bold)
 
             OutlinedTextField(
                 value = draft,
@@ -156,17 +128,13 @@ fun CampsiteFeedbackSection(
             )
 
             Button(
-                enabled = draft.isNotBlank() && draft.trim() != myReview?.text,
-                onClick = {
-                    feedbackRepository.submitReview(user, campsiteId, draft) { error ->
-                        show(error, "Thanks! Your review was posted.")
-                    }
-                },
+                enabled = draft.isNotBlank() && draft.trim() != ownReview?.text,
+                onClick = { onSubmitReview(draft) },
                 modifier = Modifier.testTag("submitReviewButton")
             ) {
-                Text(if (myReview == null) "Post review" else "Update review")
+                Text(if (ownReview == null) "Post review" else "Update review")
             }
-        } else if (user != null && !isAdmin) {
+        } else if (showStayRequired) {
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "You can rate and review this campsite once your stay here has started.",
@@ -176,7 +144,6 @@ fun CampsiteFeedbackSection(
             )
         }
 
-        // ---- Everyone's reviews ----
         Spacer(Modifier.height(16.dp))
         Text("Reviews", fontWeight = FontWeight.Bold)
 
@@ -187,22 +154,15 @@ fun CampsiteFeedbackSection(
                 reviews.forEach { review ->
                     ReviewCard(
                         review = review,
-                        name = nameOf(review.entrantId, findUser),
+                        name = authorNames[review.entrantId] ?: "Former user",
                         stars = starsByEntrant[review.entrantId],
-                        onRemove = if (isAdmin && user != null) {
-                            {
-                                feedbackRepository.removeReview(user, review.id) { error ->
-                                    show(error, "Review removed.")
-                                }
-                            }
-                        } else null
+                        onRemove = onRemoveReview?.let { remove -> { remove(review.id) } }
                     )
                 }
             }
         }
 
-        // ---- Admin: every rating, with remove buttons ----
-        if (isAdmin && user != null && ratings.isNotEmpty()) {
+        if (onRemoveRating != null && ratings.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
             Text("All ratings", fontWeight = FontWeight.Bold)
 
@@ -214,15 +174,11 @@ fun CampsiteFeedbackSection(
                         .testTag("adminRatingRow")
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(nameOf(rating.entrantId, findUser))
+                        Text(authorNames[rating.entrantId] ?: "Former user")
                         Text(starText(rating.stars), color = MaterialTheme.colorScheme.primary)
                     }
                     TextButton(
-                        onClick = {
-                            feedbackRepository.removeRating(user, rating.id) { error ->
-                                show(error, "Rating removed.")
-                            }
-                        },
+                        onClick = { onRemoveRating(rating.id) },
                         modifier = Modifier.testTag("removeRatingButton")
                     ) {
                         Text("Remove rating")
@@ -298,8 +254,6 @@ private fun ReviewCard(
     }
 }
 
+/** Renders a rating as filled and empty stars within the supported rating range. */
 private fun starText(stars: Int): String =
     "★".repeat(stars.coerceIn(0, Rating.MAX_STARS)) + "☆".repeat(Rating.MAX_STARS - stars.coerceIn(0, Rating.MAX_STARS))
-
-private fun nameOf(userId: String, findUser: (String) -> User?): String =
-    findUser(userId)?.name?.trim()?.ifBlank { null } ?: "Former user"

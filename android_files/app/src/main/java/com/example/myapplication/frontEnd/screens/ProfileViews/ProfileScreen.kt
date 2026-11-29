@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavController
 import com.example.myapplication.features.profile.User
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
@@ -30,18 +31,10 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import com.google.android.gms.tasks.Task
 
 /**
- * ProfileScreen allows the user to view and update their profile.
- *
- * Profile screen displays the user's user type, name, email, and phone number. A user can
- * edit or delete their profile which updates Firestore. Deleting your profile redirects
- * you to the home screen where you have to sign up for a new profile.
- * If the passed [User] object is null, the screen displays an error message and prompts the user
- * to return to the Main Screen
- *
- * @param navController
- * @param userProfile The current user's [User] object
- * @param onUpdateUser writes the profile's editable fields
- * @param onDeleteUser deletes the profile and its related records
+ * Shows the current user's profile image, role, contact details and lottery alert preference.
+ * Saving sends the edited and original profiles to [onUpdateUser]. Confirming deletion calls
+ * [onDeleteUser] and clears the back stack after the task succeeds. A missing [userProfile]
+ * shows a link back to the dashboard.
  */
 @Composable
 fun ProfileScreen(
@@ -78,6 +71,8 @@ fun ProfileScreen(
         var displayUserEmail by remember(userProfile.deviceID) { mutableStateOf(userProfile.email) }
         var displayUserPhone by remember(userProfile.deviceID) { mutableStateOf(userProfile.phoneNumber) }
         var alertsEnabled by remember(userProfile.deviceID) { mutableStateOf(userProfile.lotteryAlertsEnabled) }
+        var draftProfileImage by remember(userProfile.deviceID) { mutableStateOf(userProfile.profileImage) }
+        var processingImage by remember(userProfile.deviceID) { mutableStateOf(false) }
         var saving by remember(userProfile.deviceID) { mutableStateOf(false) }
         var saveError by remember(userProfile.deviceID) { mutableStateOf<String?>(null) }
         var showDeleteDialog by remember(userProfile.deviceID) { mutableStateOf(false) }
@@ -94,6 +89,17 @@ fun ProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text("User Profile", style = MaterialTheme.typography.headlineSmall)
+
+            key(userProfile.deviceID) {
+                ProfileImageSection(
+                    image = if (editing) draftProfileImage else userProfile.profileImage,
+                    editing = editing,
+                    saving = saving,
+                    processing = processingImage,
+                    onImageChanged = { draftProfileImage = it },
+                    onProcessingChanged = { processingImage = it }
+                )
+            }
 
             OutlinedTextField(
                 value = userProfile.userType,
@@ -155,6 +161,7 @@ fun ProfileScreen(
                         displayUserEmail = userProfile.email
                         displayUserPhone = userProfile.phoneNumber
                         alertsEnabled = userProfile.lotteryAlertsEnabled
+                        draftProfileImage = userProfile.profileImage
                         editing = true
                     },
                     modifier = Modifier.testTag("editProfile")
@@ -180,13 +187,18 @@ fun ProfileScreen(
 
                 Button(
                     onClick = {
-                        if (displayUserName.isNotEmpty() && displayUserEmail.isNotEmpty() && displayUserPhone.isNotEmpty()) {
-
+                        val imageOnlyEdit = draftProfileImage != editBase.profileImage &&
+                            displayUserName == editBase.name && displayUserEmail == editBase.email &&
+                            displayUserPhone == editBase.phoneNumber && alertsEnabled == editBase.lotteryAlertsEnabled
+                        val contactDetailsComplete = displayUserName.isNotEmpty() &&
+                            displayUserEmail.isNotEmpty() && displayUserPhone.isNotEmpty()
+                        if (contactDetailsComplete || imageOnlyEdit) {
                             val updatedUser = editBase.copy(
                                 name = displayUserName,
                                 email = displayUserEmail,
                                 phoneNumber = displayUserPhone,
-                                lotteryAlertsEnabled = alertsEnabled
+                                lotteryAlertsEnabled = alertsEnabled,
+                                profileImage = draftProfileImage
                             )
 
                             saving = true
@@ -205,7 +217,7 @@ fun ProfileScreen(
                             saveError = "Fill all fields to save changes"
                         }
                     },
-                    enabled = !saving,
+                    enabled = !saving && !processingImage,
                     modifier = Modifier.testTag("saveProfileEdits")
                 ) {
                     Text(if (saving) "Saving…" else "Save Changes")
@@ -216,7 +228,7 @@ fun ProfileScreen(
                         editing = false
                         saveError = null
                     },
-                    enabled = !saving,
+                    enabled = !saving && !processingImage,
                     modifier = Modifier.testTag("cancelProfileChanges")
                 ) {
                     Text("Cancel Changes")
@@ -248,7 +260,7 @@ fun ProfileScreen(
                     title = { Text("Delete Profile?") },
                     text = {
                         Text(
-                            deletionError ?: "This action cannot be undone.",
+                            deletionError ?: "Your profile, related bookings, and other linked records will be permanently deleted. Affected users will receive a notice.",
                             modifier = Modifier.verticalScroll(rememberScrollState())
                         )
                     },

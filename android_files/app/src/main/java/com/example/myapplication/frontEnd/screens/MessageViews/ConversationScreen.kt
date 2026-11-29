@@ -41,7 +41,11 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 private val ShortConversationHeight = 320.dp
 private val InlineConversationActionsWidth = 360.dp
 
-/** Shows and sends messages between the owner and entrant for a reservation. */
+/**
+ * Opens the thread identified by [reservationId] and displays its messages while the listener is active.
+ * Incoming unread messages for [user] are marked as read. Sending uses the reservation to identify
+ * the participants. Send failures appear alongside the draft, and leaving the screen releases the listener.
+ */
 @Composable
 fun ConversationScreen(
     navController: NavController,
@@ -173,6 +177,7 @@ fun ConversationScreen(
     }
 }
 
+/** Returns to the preceding destination from the conversation header or the compact message composer. */
 @Composable
 private fun ConversationBackButton(onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, modifier = Modifier.testTag("returnFromConversation")) {

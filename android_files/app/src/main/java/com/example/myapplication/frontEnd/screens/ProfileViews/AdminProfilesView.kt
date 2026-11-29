@@ -34,6 +34,10 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
 
+/**
+ * Displays [users] for the admin dashboard. Choosing a row's delete action opens a confirmation.
+ * Confirm calls [onDeleteUser] with that profile and displays an error if its task fails.
+ */
 @Composable
 fun AdminProfilesView(
     navController: NavController,
@@ -84,7 +88,7 @@ fun AdminProfilesView(
             title = { Text("Delete Profile?") },
             text = {
                 Text(
-                    deletionError ?: "This action cannot be undone.",
+                    deletionError ?: "This profile and its linked records will be permanently deleted. Affected users will receive a notice.",
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
@@ -117,6 +121,7 @@ fun AdminProfilesView(
     }
 }
 
+/** Displays one profile's role and contact details. The delete button calls [onDeleteClick] to request confirmation. */
 @Composable
 fun ProfileRow(
     user: User,

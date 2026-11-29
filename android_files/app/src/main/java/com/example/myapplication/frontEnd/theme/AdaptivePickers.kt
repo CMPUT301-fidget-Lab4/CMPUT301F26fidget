@@ -70,6 +70,7 @@ internal fun AdaptiveDatePickerDialog(
     }
 }
 
+/** Edits the hour and minute of [selectedTime]. Confirming passes a [LocalTime] to the form and dismisses the dialog. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AdaptiveTimePickerDialog(
@@ -98,6 +99,7 @@ internal fun AdaptiveTimePickerDialog(
     }
 }
 
+/** Chooses numeric input when the calendar or clock would be cramped by window size or text scaling. */
 @Composable
 private fun pickerNeedsInputMode(): Boolean {
     val configuration = LocalConfiguration.current
@@ -106,6 +108,7 @@ private fun pickerNeedsInputMode(): Boolean {
         LocalDensity.current.fontScale >= 1.3f
 }
 
+/** Hosts both pickers in a scrollable dialog and keeps confirmation disabled until the caller has a usable selection. */
 @Composable
 private fun AdaptivePickerDialog(
     onDismiss: () -> Unit,

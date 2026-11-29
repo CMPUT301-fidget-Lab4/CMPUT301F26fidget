@@ -16,11 +16,12 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
 /**
- * Displays the current listing and collects draft text only.
- * @param canEdit Permission computed by LotteryRepository in the view controller.
- * @param onSave Sends raw values to the controller; the repository parses, validates,
- * and persists them. This screen displays the result without changing domain models.
- * @param scheduleAvailable Whether the controller has loaded the required schedule.
+ * Displays the current lottery and starts a draft for its registration window, winner count and waitlist capacity.
+ *
+ * @param canEdit Whether the route permits this profile to edit the selected listing.
+ * @param scheduleLoading Whether the route is still fetching the booking schedule.
+ * @param scheduleAvailable Whether the schedule needed to validate the edits is ready.
+ * @param onSave Receives the draft strings and a result callback. Success goes back, and failure displays the error.
  */
 @Composable
 fun EditLotteryScreen(

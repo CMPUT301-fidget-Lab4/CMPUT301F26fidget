@@ -1,17 +1,28 @@
 package com.example.myapplication.campsite
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.navigation.compose.rememberNavController
+import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.myapplication.data.firebase.CampsiteRepository
+import com.example.myapplication.features.campsite.AddressGeocoder
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.Coordinates
 import com.example.myapplication.features.profile.User
-import com.example.myapplication.frontEnd.screens.campsiteViews.RegisterCampsiteScreen
+import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
+import com.example.myapplication.frontEnd.viewcontroller.RegisterCampsiteStep
+import com.google.android.gms.tasks.Tasks
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Rule
@@ -19,7 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Tests the RegisterCampsiteScreen.
+ * Exercises registration from the form through the campsite controller with an in-memory catalog stub.
  *
  * Verifies:
  * - Entrants cannot register campsites.
@@ -29,6 +40,7 @@ import org.junit.runner.RunWith
  * - Invalid campsite names are rejected.
  * - Duplicate campsite names are rejected.
  * - Missing street information is rejected.
+ * - Registration saves the tags that remain after adding and removing chips.
  *
  * These tests do not require Firebase or geocoding.
  */
@@ -73,30 +85,19 @@ class RegisterCampsiteTests {
     }
 
     /**
-     * Displays the registration screen with the selected user.
-     *
-     * Uses test callbacks instead of Firebase.
+     * Opens the registration step with the selected user and records attempts to save to the repository.
      */
-    private fun showScreen(user: User?) {
+    private fun showScreen(user: User?, geocoder: AddressGeocoder = mockk()) {
 
+        val repository = mockk<CampsiteRepository>()
+        every { repository.campsiteExists(any()) } answers { firstArg<String>() == existingCampsite.name }
+        every { repository.addCampsite(any()) } answers {
+            addedCampsite = firstArg()
+            Tasks.forResult(null)
+        }
+        val controller = CampsiteController(campsiteRepository = repository, geocoder = geocoder)
         composeTestRule.setContent {
-
-            RegisterCampsiteScreen(
-                navController = rememberNavController(),
-                userProfile = user,
-
-                onAddCampsite = { campsite ->
-                    addedCampsite = campsite
-                },
-
-                findCampsite = { name ->
-                    if (name == existingCampsite.name) {
-                        existingCampsite
-                    } else {
-                        null
-                    }
-                }
-            )
+            RegisterCampsiteStep(user, controller, onBack = {})
         }
 
         composeTestRule.waitForIdle()
@@ -234,6 +235,45 @@ class RegisterCampsiteTests {
         composeTestRule
             .onNodeWithTag("registerCampsiteOccupancy")
             .assertExists()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun ownerCanAddAndRemoveTagsBeforeRegistering() {
+        showScreen(owner, geocoder = object : AddressGeocoder {
+            override suspend fun findCoordinates(address: String): Coordinates = Coordinates(51.18, -115.57)
+        })
+        fillForm(
+            name = "New Camp",
+            addressNumber = "100",
+            streetName = "Banff Avenue",
+            city = "Banff",
+            province = "AB",
+            description = "Fire pit",
+            occupancy = "6"
+        )
+
+        val tagField = composeTestRule.onNodeWithTag("registerCampsiteTags").performScrollTo()
+        val lake = composeTestRule.onNodeWithTag("registerCampsiteTags_remove_Lake")
+        val quiet = composeTestRule.onNodeWithTag("registerCampsiteTags_remove_Quiet")
+        val hiking = composeTestRule.onNodeWithTag("registerCampsiteTags_remove_Hiking")
+
+        tagField.performTextInput("Lake")
+        lake.assertDoesNotExist()
+        tagField.performKeyInput { pressKey(Key.Enter) }
+        lake.assertExists()
+
+        tagField.performTextInput("Quiet")
+        tagField.performImeAction()
+        tagField.performTextInput("Hiking")
+        tagField.performImeAction()
+        quiet.assertExists()
+        hiking.assertExists()
+        quiet.performScrollTo().performClick()
+        quiet.assertDoesNotExist()
+
+        pressRegister()
+        Assert.assertEquals(listOf("Lake", "Hiking"), addedCampsite?.tags)
     }
 
     /**

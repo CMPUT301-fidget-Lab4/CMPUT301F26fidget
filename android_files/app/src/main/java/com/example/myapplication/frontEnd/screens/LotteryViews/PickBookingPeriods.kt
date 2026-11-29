@@ -45,12 +45,12 @@ fun PickBookingPeriodsScreen(
     onBookingEndChange: (String) -> Unit,
     onCreate: () -> Unit,
     onBack: () -> Unit,
-    customPeriods: Boolean = false,
-    campsiteStarts: Map<String, String> = emptyMap(),
-    campsiteEnds: Map<String, String> = emptyMap(),
-    onCustomPeriodsChange: (Boolean) -> Unit = {},
-    onCampsiteStartChange: (String, String) -> Unit = { _, _ -> },
-    onCampsiteEndChange: (String, String) -> Unit = { _, _ -> }
+    customPeriods: Boolean,
+    campsiteStarts: Map<String, String>,
+    campsiteEnds: Map<String, String>,
+    onCustomPeriodsChange: (Boolean) -> Unit,
+    onCampsiteStartChange: (String, String) -> Unit,
+    onCampsiteEndChange: (String, String) -> Unit
 ) {
     // A pending save must finish before leaving; pressing back never submits a second request.
     BackHandler { if (!isCreating) onBack() }
@@ -127,6 +127,7 @@ fun PickBookingPeriodsScreen(
     }
 }
 
+/** Formats the registration date for the booking-period summary, or directs the user back to choose valid registration dates. */
 private fun formatDateTime(value: String): String = runCatching {
     LocalDateTime.parse(value).format(DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", Locale.CANADA))
 }.getOrDefault("Choose registration dates on the previous page")
