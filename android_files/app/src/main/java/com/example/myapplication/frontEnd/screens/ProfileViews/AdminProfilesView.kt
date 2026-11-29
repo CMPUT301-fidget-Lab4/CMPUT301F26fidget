@@ -88,7 +88,7 @@ fun AdminProfilesView(
             title = { Text("Delete Profile?") },
             text = {
                 Text(
-                    deletionError ?: "This action cannot be undone.",
+                    deletionError ?: "This profile and its linked records will be permanently deleted. Affected users will receive a notice.",
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },

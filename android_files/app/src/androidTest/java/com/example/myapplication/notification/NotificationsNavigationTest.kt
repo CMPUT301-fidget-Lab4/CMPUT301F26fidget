@@ -19,7 +19,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
@@ -150,11 +149,11 @@ class NotificationsNavigationTest {
         compose.onNodeWithTag("notificationsList").performScrollToIndex(results.lastIndex)
         compose.onNodeWithText(results.last().message).assertIsDisplayed()
         compose.onNodeWithTag("notificationsBack").performClick()
-        compose.onNodeWithTag("viewNotifications").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("viewNotifications").assertIsDisplayed()
     }
 
     private fun openInbox() {
-        compose.onNodeWithTag("viewNotifications").performScrollTo().performClick()
+        compose.onNodeWithTag("viewNotifications").assertIsDisplayed().performClick()
         compose.onNodeWithTag("notificationsBack").assertIsDisplayed()
     }
 

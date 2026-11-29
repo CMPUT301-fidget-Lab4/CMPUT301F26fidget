@@ -11,11 +11,13 @@ import com.example.myapplication.features.profile.User
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.firestore
 
 /**
@@ -60,15 +62,15 @@ class FeedbackRepository(
         campsiteId: String,
         onResult: (Boolean) -> Unit
     ) {
-        checkEligible(user, campsiteId)
-            .addOnSuccessListener { eligible -> onResult(eligible == true) }
+        findEligibleStays(user, campsiteId)
+            .addOnSuccessListener { stays -> onResult(stays.isNotEmpty()) }
             .addOnFailureListener { onResult(false) }
     }
 
-    /** Looks up the user's reserved stays at the campsite and checks whether one has started. */
-    private fun checkEligible(user: User, campsiteId: String): Task<Boolean> {
+    /** Finds reserved stays that already qualify the user to give feedback. */
+    private fun findEligibleStays(user: User, campsiteId: String): Task<List<DocumentReference>> {
         if (!isValidDocumentId(user.deviceID) || !isValidDocumentId(campsiteId)) {
-            return Tasks.forResult(false)
+            return Tasks.forResult(emptyList())
         }
 
         return reservationsCollection
@@ -77,16 +79,41 @@ class FeedbackRepository(
             .whereEqualTo("status", ReservationStatus.RESERVED.name)
             .get()
             .continueWith { task ->
-                val reservations = task.result.documents.mapNotNull { document ->
-                    try {
-                        document.toObject(Reservation::class.java)
-                    } catch (e: RuntimeException) {
-                        Log.w(TAG, "Skipping unreadable reservation ${document.id}", e)
-                        null
-                    }
+                task.result.documents.mapNotNull { document ->
+                    document.reference.takeIf { document.hasEligibleStay(user.deviceID, campsiteId) }
                 }
-                FeedbackEligibility.hasStayStarted(reservations, user.deviceID, campsiteId)
             }
+    }
+
+    private fun DocumentSnapshot.hasEligibleStay(entrantId: String, campsiteId: String): Boolean {
+        val reservation = try {
+            toObject(Reservation::class.java)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Skipping unreadable reservation $id", e)
+            null
+        }
+        return reservation != null && FeedbackEligibility.hasStayStarted(listOf(reservation), entrantId, campsiteId)
+    }
+
+    /** Rechecks the stay and campsite in the same transaction that saves the feedback. */
+    private fun saveWithEligibleStay(
+        user: User,
+        campsiteId: String,
+        save: (Transaction, DocumentSnapshot) -> Unit
+    ): Task<Void> = findEligibleStays(user, campsiteId).onSuccessTask { stays ->
+        if (stays.isEmpty()) {
+            Tasks.forException<Void>(NotEligibleException())
+        } else {
+            db.runTransaction<Void> { transaction ->
+                if (stays.none { transaction.get(it).hasEligibleStay(user.deviceID, campsiteId) }) {
+                    throw NotEligibleException()
+                }
+                val campsite = transaction.get(campsitesCollection.document(campsiteId))
+                check(campsite.exists()) { "Campsite $campsiteId no longer exists." }
+                save(transaction, campsite)
+                null
+            }
+        }
     }
 
 
@@ -113,34 +140,20 @@ class FeedbackRepository(
             return
         }
 
-        checkEligible(user, campsiteId)
-            .onSuccessTask { eligible ->
-                if (eligible != true) {
-                    Tasks.forException<Void>(NotEligibleException())
-                } else {
-                    db.runTransaction<Void> { transaction ->
-                        val ratingDocument = ratingsCollection.document(rating.id)
-                        val campsiteDocument = campsitesCollection.document(campsiteId)
-
-                        // All reads before any writes
-                        val saved = transaction.get(ratingDocument)
-                        val campsite = transaction.get(campsiteDocument)
-                        check(campsite.exists()) { "Campsite $campsiteId no longer exists." }
-
-                        val oldStars = if (saved.exists()) saved.getLong("stars")?.toInt() else null
-                        val totals = readTotals(campsite).replace(oldStars, rating.stars)
-                        val toSave = if (saved.exists()) {
-                            rating.copy(createdAt = saved.getLong("createdAt") ?: rating.createdAt)
-                        } else {
-                            rating
-                        }
-
-                        transaction.set(ratingDocument, toSave)
-                        transaction.update(campsiteDocument, totalsFields(totals))
-                        null
-                    }
-                }
+        saveWithEligibleStay(user, campsiteId) { transaction, campsite ->
+            val ratingDocument = ratingsCollection.document(rating.id)
+            val saved = transaction.get(ratingDocument)
+            val oldStars = if (saved.exists()) saved.getLong("stars")?.toInt() else null
+            val totals = readTotals(campsite).replace(oldStars, rating.stars)
+            val toSave = if (saved.exists()) {
+                rating.copy(createdAt = saved.getLong("createdAt") ?: rating.createdAt)
+            } else {
+                rating
             }
+
+            transaction.set(ratingDocument, toSave)
+            transaction.update(campsite.reference, totalsFields(totals))
+        }
             .addOnSuccessListener { onResult(null) }
             .addOnFailureListener { error ->
                 onResult(messageFor(error, "rating", "You can rate this campsite once your stay there has started."))
@@ -163,27 +176,18 @@ class FeedbackRepository(
             return
         }
 
-        checkEligible(user, campsiteId)
-            .onSuccessTask { eligible ->
-                if (eligible != true) {
-                    Tasks.forException<Void>(NotEligibleException())
-                } else {
-                    db.runTransaction<Void> { transaction ->
-                        val reviewDocument = reviewsCollection.document(Review.idFor(campsiteId, user.deviceID))
-                        val saved = transaction.get(reviewDocument)
+        saveWithEligibleStay(user, campsiteId) { transaction, _ ->
+            val reviewDocument = reviewsCollection.document(Review.idFor(campsiteId, user.deviceID))
+            val saved = transaction.get(reviewDocument)
 
-                        // Keep the original posting time when editing
-                        val review = checkNotNull(
-                            Review.create(
-                                campsiteId, user, text,
-                                createdAt = if (saved.exists()) saved.getLong("createdAt") else null
-                            )
-                        )
-                        transaction.set(reviewDocument, review)
-                        null
-                    }
-                }
-            }
+            val review = checkNotNull(
+                Review.create(
+                    campsiteId, user, text,
+                    createdAt = if (saved.exists()) saved.getLong("createdAt") else null
+                )
+            )
+            transaction.set(reviewDocument, review)
+        }
             .addOnSuccessListener { onResult(null) }
             .addOnFailureListener { error ->
                 onResult(messageFor(error, "review", "You can review this campsite once your stay there has started."))

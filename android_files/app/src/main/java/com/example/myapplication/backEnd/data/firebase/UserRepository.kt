@@ -10,6 +10,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FieldValue
@@ -20,11 +21,20 @@ import android.content.Context
 import android.provider.Settings.Secure
 import androidx.compose.runtime.mutableStateOf
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.feedback.Rating
+import com.example.myapplication.features.feedback.Review
 import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.PROFILE_CLEANUP_NOTIFICATION_TYPE
 import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.features.profile.ProfileDeletionPlan
 import com.example.myapplication.features.profile.User
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.UUID
+
+private const val PROFILE_CLEANUP_LIMIT = 450
+private const val PROFILE_CLEANUP_LIMIT_MESSAGE =
+    "Profile cleanup exceeds the client transaction limit. Server cleanup is required."
 
 /**
  * Keeps user profiles indexed by Firestore document ID, which is the user's Android device ID.
@@ -122,33 +132,12 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         userDataBase.document(newUser.deviceID).set(newUser)
     }
 
-    /**
-     * Deletes a profile and applies related cleanup through [ProfileDeletionPlan].
-     *
-     * Discovers records on the server and re-reads them in a transaction. Reads the
-     * pending result, notification, and invitation paths for the user's lotteries
-     * even if those records do not exist yet, so a concurrent draw or delivery can cause a retry.
-     * Commits cleanup and profile deletion together.
-     *
-     * The transaction limit is applied to affected records, including derived paths.
-     * Legacy relationship arrays still require discovery reads. Records newly linked
-     * after discovery may require a fresh attempt or server-side cleanup.
-     *
-     * On success, removes the deleted user from the local list. Clears the current
-     * profile and authentication state only when deleting this device's profile;
-     * deleting another user does not log out the current administrator. Failure
-     * does not explicitly clear local profile state.
-     *
-     * @param user Profile to delete, identified by [User.deviceID].
-     * @return Task that succeeds after cleanup commits, or fails for an invalid ID,
-     * failed server access, the document limit, or transaction errors.
-     */
+    /** Deletes a profile and commits its cleanup and surviving users' inbox notices together. */
     fun deleteUser(user: User): Task<Void> {
         val userId = user.deviceID
         if (userId.isBlank() || '/' in userId) {
             return Tasks.forException(IllegalArgumentException("Invalid profile ID"))
         }
-        val limitError = "Profile cleanup exceeds the client transaction limit. Server cleanup is required."
         val messages = db.collection("messages")
         val reads = listOf(
             userDataBase,
@@ -159,47 +148,22 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             db.collection("notifications").whereEqualTo("userId", userId),
             messages.whereEqualTo("senderId", userId),
             messages.whereEqualTo("recipientId", userId),
-            db.collection("lotteryDrawResults").whereArrayContains("remainingEntrantIds", userId)
+            db.collection("lotteryDrawResults").whereArrayContains("remainingEntrantIds", userId),
+            db.collection("ratings").whereEqualTo("entrantId", userId),
+            db.collection("reviews").whereEqualTo("entrantId", userId)
         ).map { it.get(Source.SERVER) }
         return Tasks.whenAllSuccess<QuerySnapshot>(reads)
             .onSuccessTask { snapshots ->
                 val discovered = snapshots.flatMap { it.documents }.associateBy { it.reference.path }
-                val fields = discovered.mapValues { (_, snapshot) -> snapshot.data.orEmpty() }
-                val target = userDataBase.document(userId)
-                val scope = ProfileDeletionPlan.discover(userId, fields)
-                val refs = (scope.paths - target.path).associateWith { discovered[it]?.reference ?: db.document(it) } +
-                    (target.path to target)
-                check(refs.size <= 450) { limitError }
-                db.runTransaction<Void> { transaction ->
-                    val docs = refs.values.map { transaction.get(it) }
-                        .filter { it.exists() }.associateTo(mutableMapOf()) { it.reference.path to it.data.orEmpty() }
-
-                    // A join or leave writes the profile and lottery copies together. Restart
-                    // discovery if those links or the affected lottery's identity have moved.
-                    val profileFields = listOf("joinedLotteries", "campsiteIds")
-                    check(profileFields.all { docs[target.path]?.get(it) == fields[target.path]?.get(it) } &&
-                        ProfileDeletionPlan.structuralRelationshipsMatch(scope.structuralLotteryPaths, fields, docs)) {
-                        "Profile relationships changed during cleanup. Retry profile deletion."
+                val preview = ProfileDeletionPlan.build(userId, discovered.mapValues { it.value.data.orEmpty() })
+                val linkedReads = readProfileDeletionLinks(preview)
+                if (linkedReads.isEmpty()) {
+                    commitProfileDeletion(userId, discovered)
+                } else {
+                    Tasks.whenAllSuccess<QuerySnapshot>(linkedReads).onSuccessTask { linkedSnapshots ->
+                        val linked = linkedSnapshots.flatMap { it.documents }.associateBy { it.reference.path }
+                        commitProfileDeletion(userId, discovered + linked)
                     }
-
-                    val queriedDrawIds = refs.keys.filter { it.startsWith("lotteryDrawResults/") }
-                        .map { it.substringAfter('/') }
-                    val affectedDrawIds = ProfileDeletionPlan.participatingLotteryIds(userId, fields) +
-                        ProfileDeletionPlan.participatingLotteryIds(userId, docs) + queriedDrawIds
-                    val additionalPaths = affectedDrawIds.flatMap { id ->
-                        val recipientDocumentId = "${id}_$userId"
-                        listOf("lotteryDrawResults/$id", "notifications/$recipientDocumentId", "reservations/$recipientDocumentId")
-                    }.filterNot { it in refs }
-                    check(refs.size + additionalPaths.size <= 450) { limitError }
-                    for (path in additionalPaths) {
-                        val document = transaction.get(db.document(path))
-                        if (document.exists()) docs[path] = document.data.orEmpty()
-                    }
-                    ProfileDeletionPlan.build(userId, docs, System.currentTimeMillis()).forEach { (path, fields) ->
-                        if (fields == null) transaction.delete(db.document(path))
-                        else transaction.update(db.document(path), fields)
-                    }
-                    null
                 }
             }.addOnSuccessListener {
                 serverProfiles = serverProfiles.filterNot { it.deviceID == userId }
@@ -209,6 +173,136 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
                 }
             }
     }
+
+    /** Finds other parties' messages, feedback, and draw alerts tied to the affected records. */
+    private fun readProfileDeletionLinks(plan: ProfileDeletionPlan.Cleanup): List<Task<QuerySnapshot>> = buildList {
+        for (id in plan.removedCampsiteIds) {
+            add(db.collection("ratings").whereEqualTo("campsiteId", id).get(Source.SERVER))
+            add(db.collection("reviews").whereEqualTo("campsiteId", id).get(Source.SERVER))
+            add(db.collection("messages").whereEqualTo("campsiteId", id).get(Source.SERVER))
+        }
+        for (id in plan.removedLotteryIds) {
+            add(db.collection("messages").whereEqualTo("lotteryId", id).get(Source.SERVER))
+            add(db.collection("notifications").whereEqualTo("lotteryId", id).get(Source.SERVER))
+        }
+        for (path in plan.changes.keys.filter { it.startsWith("reservations/") }) {
+            add(db.collection("messages").whereEqualTo("reservationId", path.substringAfter('/')).get(Source.SERVER))
+        }
+    }
+
+    private fun commitProfileDeletion(userId: String, discovered: Map<String, DocumentSnapshot>): Task<Void> {
+        val fields = discovered.mapValues { it.value.data.orEmpty() }
+        val target = userDataBase.document(userId)
+        val preview = ProfileDeletionPlan.build(userId, fields)
+        val scope = ProfileDeletionPlan.discover(userId, fields)
+        val paths = scope.paths + target.path
+        check(paths.size <= PROFILE_CLEANUP_LIMIT) { PROFILE_CLEANUP_LIMIT_MESSAGE }
+        val noticePrefix = "profile_cleanup_${UUID.randomUUID()}"
+        return db.runTransaction<Void> { transaction ->
+            val docs = mutableMapOf<String, Map<String, Any?>>()
+            val readPaths = mutableSetOf<String>()
+
+            fun readMissing(requiredPaths: Iterable<String>) {
+                val missing = requiredPaths.toSet() - readPaths
+                check(readPaths.size + missing.size <= PROFILE_CLEANUP_LIMIT) { PROFILE_CLEANUP_LIMIT_MESSAGE }
+                for (path in missing) {
+                    val ref = if (path == target.path) target else discovered[path]?.reference ?: db.document(path)
+                    val document = transaction.get(ref)
+                    if (document.exists()) docs[path] = document.data.orEmpty()
+                    readPaths.add(path)
+                }
+            }
+
+            readMissing(paths)
+            if (target.path !in docs) return@runTransaction null
+
+            val profileFields = listOf("joinedLotteries", "campsiteIds")
+            check(profileFields.all { docs[target.path]?.get(it) == fields[target.path]?.get(it) } &&
+                ProfileDeletionPlan.structuralRelationshipsMatch(scope.structuralLotteryPaths, fields, docs)) {
+                "Profile relationships changed during cleanup. Retry profile deletion."
+            }
+            check(preview.removedCampsiteIds.all { id ->
+                val path = "campsites/$id"
+                listOf("ownerID", "inLottery").all { docs[path]?.get(it) == fields[path]?.get(it) }
+            }) { "A related campsite changed during cleanup. Retry profile deletion." }
+
+            val queriedDrawIds = paths.filter { it.startsWith("lotteryDrawResults/") }.map { it.substringAfter('/') }
+            val structuralDrawIds = scope.structuralLotteryPaths.mapNotNull { fields[it]?.get("id").asDocumentId() }
+            val affectedDrawIds = ProfileDeletionPlan.participatingLotteryIds(userId, fields) +
+                ProfileDeletionPlan.participatingLotteryIds(userId, docs) + queriedDrawIds + structuralDrawIds
+            // A draw or delivery may have created these records since the discovery queries ran.
+            readMissing(affectedDrawIds.flatMap { id ->
+                listOf("lotteryDrawResults/$id", "notifications/${id}_$userId", "reservations/${id}_$userId")
+            })
+
+            val current = ProfileDeletionPlan.build(userId, docs)
+            check(current.removedCampsiteIds == preview.removedCampsiteIds &&
+                current.removedLotteryIds == preview.removedLotteryIds) {
+                "The records tied to this profile changed during cleanup. Retry profile deletion."
+            }
+            readMissing(removedLotteryResultPaths(current.removedLotteryIds, docs))
+            readMissing(current.removedReservationIds.flatMap { id ->
+                val reservation = docs["reservations/$id"]
+                val entrantId = reservation?.get("entrantId").asDocumentId()
+                val campsiteId = reservation?.get("campsiteId").asDocumentId()
+                if (entrantId == null || campsiteId == null) emptyList()
+                else listOf(
+                    "campsites/$campsiteId",
+                    "ratings/${Rating.idFor(campsiteId, entrantId)}",
+                    "reviews/${Review.idFor(campsiteId, entrantId)}"
+                )
+            })
+
+            val plan = ProfileDeletionPlan.build(userId, docs)
+            val changedReservations = plan.changes.keys.filter { it.startsWith("reservations/") }
+            check(changedReservations.all { path ->
+                fields[path]?.get("lastMessageId").asDocumentId() == docs[path]?.get("lastMessageId").asDocumentId()
+            }) { "A related conversation changed during cleanup. Retry profile deletion." }
+            readMissing(plan.notices.keys.map { "users/$it" })
+            val notices = plan.notices.filterKeys { "users/$it" in docs }
+            val now = System.currentTimeMillis()
+            check(readPaths.size + notices.size <= PROFILE_CLEANUP_LIMIT) { PROFILE_CLEANUP_LIMIT_MESSAGE }
+
+            for ((path, update) in plan.changes) {
+                if (update == null) transaction.delete(db.document(path))
+                else transaction.update(db.document(path), update)
+            }
+            notices.entries.forEachIndexed { index, (recipientId, message) ->
+                val id = "${noticePrefix}_$index"
+                transaction.set(
+                    db.document("notifications/$id"),
+                    AppNotification(
+                        id = id,
+                        userId = recipientId,
+                        type = PROFILE_CLEANUP_NOTIFICATION_TYPE,
+                        message = message,
+                        createdAt = now
+                    )
+                )
+            }
+            null
+        }
+    }
+
+    private fun removedLotteryResultPaths(
+        removedLotteryIds: Set<String>,
+        docs: Map<String, Map<String, Any?>>
+    ): Set<String> = buildSet {
+        for (lotteryId in removedLotteryIds) {
+            val recipients = docs.values.asSequence().filter { it["id"] == lotteryId }
+                .flatMap { it.listField("waitlist") + it.listField("winners") } +
+                docs["lotteryDrawResults/$lotteryId"].orEmpty().listField("remainingEntrantIds").asSequence()
+            recipients.mapNotNull { it.asDocumentId() }.forEach { id ->
+                add("notifications/${lotteryId}_$id")
+            }
+        }
+    }
+
+    private fun Map<String, Any?>.listField(field: String): List<*> =
+        (get(field) as? List<*>).orEmpty()
+
+    private fun Any?.asDocumentId(): String? =
+        (this as? String)?.takeIf { it.isNotBlank() && '/' !in it }
 
     /**
      * Stops listening for user changes in Firestore.
