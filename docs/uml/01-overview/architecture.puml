@@ -1,0 +1,44 @@
+@startuml
+!include ../styles/theme.puml
+title Campsite lottery · runtime components
+top to bottom direction
+skinparam componentStyle uml2
+skinparam linetype spline
+skinparam nodesep 45
+allowmixing
+hide circle
+hide empty members
+
+package "Android :app" as AndroidApp $APP {
+  component "MainActivity\nRepository setup and STARTED jobs" as App $APP
+  component "Compose presentation\nNavigation and feature screens" as UI $PRESENTATION
+  component "LotteryNotificationViewModel\nRetains NotificationRepository" as NotificationState $APP
+  component "Feature models and policies\nCampsites, lotteries, bookings, profiles,\nfeedback, messaging, notifications" as Domain $DOMAIN
+  component "Firestore repositories\nReads, listeners and transactions" as Repositories $DATA
+  component "AndroidLotteryNotificationPresenter\nOptional device alerts" as Presenter $PRESENTATION
+  component "AndroidAddressGeocoder\nAddress lookup adapter" as Geocoding $DATA
+  class "AddressGeocoder" as GeocodeContract <<interface>> #EDE9FA
+}
+
+component "Cloud Firestore" as Firestore $EXTERNAL
+package "Android platform" $EXTERNAL {
+  component "Geocoder" as PlatformGeocoder $EXTERNAL
+  component "NotificationManager" as PlatformAlerts $EXTERNAL
+}
+
+App .down.> UI : hosts and passes state and callbacks
+App .down.> NotificationState : obtains via ViewModelProvider
+App .down.> Repositories : coordinates due draws, result delivery,\ninbox and reference refresh
+App .down.> Presenter : creates when enabled\nsupplies optional post callback
+UI .down.> Repositories : reads state and requests changes
+UI .down.> Domain : reads and edits feature values
+UI .down.> GeocodeContract : campsite forms call findCoordinates()
+UI .down.> Geocoding : remembers the default adapter
+Geocoding .up.|> GeocodeContract
+NotificationState .down.> Repositories : retains the notification repository
+Repositories .down.> Domain : maps records and applies rules
+Repositories .down.> Firestore : queries, listens and writes
+Geocoding .down.> PlatformGeocoder : looks up coordinates
+Presenter .down.> PlatformAlerts : posts local alerts
+
+@enduml

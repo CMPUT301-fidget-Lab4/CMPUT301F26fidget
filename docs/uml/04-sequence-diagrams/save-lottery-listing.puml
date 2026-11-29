@@ -1,0 +1,73 @@
+@startuml
+!include ../styles/theme.puml
+title Create a lottery through the two setup screens
+hide footbox
+
+actor "Campsite owner\nor admin" as Owner $EXTERNAL
+participant "CreateLotteryRoute" as Route $PRESENTATION
+participant "CreateLotteryScreen\nCreate Lottery" as CreateScreen $PRESENTATION
+participant "PickBookingPeriodsScreen\nBooking dates" as Dates $PRESENTATION
+participant ":NavController" as Nav $APP
+participant "CreateLotteryFlow" as Flow $PRESENTATION
+participant ":CreateLotteryController" as Controller $APP
+participant ":LotteryRepository" as Repo $DATA
+participant ":FirebaseFirestore" as Db $EXTERNAL
+participant "Save result\nTask<Void>" as Tasks $EXTERNAL
+
+== Lottery setup ==
+
+Owner -> Nav : Select Create Lottery\nfrom the main menu
+Nav -> Route : Open the creation destination\nvia CampsiteApp
+create Controller
+Route -->> Controller : CreateLotteryController(lotteryRepository)\nRemember the instance for this route
+Route -> Flow : CreateLotteryFlow(navController, controller, user, campsites)
+Flow -> CreateScreen : Show Create Lottery and pass onNext
+Owner -> CreateScreen : Choose campsites and registration options\nTap Next: Pick Booking Periods
+CreateScreen -> Flow : onNext()
+Flow -> Controller : validateLotteryOptions(…)
+Controller -> Repo : validateLotteryOptions(…)
+Repo --> Controller : null (options valid)
+Controller --> Flow : null (options valid)
+note over CreateScreen, Flow
+  If validation fails, CreateLotteryScreen stays open and shows the error.
+end note
+Flow -> Dates : Show booking screen and supply onCreate
+Owner -> Dates : Set dates and tap Create Lottery
+Dates -> Flow : onCreate()
+Flow -> Controller : controllercreationLottery(…)
+Controller -> Repo : validateCreationInputs(…)
+Repo --> Controller : null (form valid)
+note over Controller, Repo
+  If validation fails, the controller publishes the error in creationState.
+  The booking screen stays open and no write starts.
+end note
+
+== Save the lottery ==
+
+Controller -> Controller : Set isCreating and parse form values
+Controller -> Repo : createLottery(…)
+Repo -> Db : runTransaction(…)
+Db --> Repo : Task<Void>
+Repo --> Controller : Task<Void>
+Controller -> Tasks : Attach callbacks for this save
+note over Repo, Db
+  On success, lottery copies, the booking schedule and campsite
+  flags commit together. Any replaced drawn listings are archived.
+end note
+note over Flow, Controller
+  A failed save leaves the booking form open and shows the error.
+end note
+Tasks ->> Controller : Report save success
+Controller ->> Flow : Success observed through creationState
+Flow -> Nav : popBackStack()\nReturn to the main menu
+destroy Dates
+destroy Flow
+destroy Route
+
+legend bottom
+  Teal = Compose UI. Blue = controller or navigation. Amber = repository. Gray = external.
+  The dashed arrow to the controller header starts its lifeline. Other dashed arrows show replies.
+  × marks where the creation route and its composables leave composition.
+  LotteryRepository's Firestore snapshot listener refreshes the lottery map separately.
+endlegend
+@enduml

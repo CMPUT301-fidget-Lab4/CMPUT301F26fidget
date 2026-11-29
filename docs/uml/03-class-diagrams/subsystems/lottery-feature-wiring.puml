@@ -1,0 +1,45 @@
+@startuml
+!include ../../styles/theme.puml
+title Lottery UI, controller and Firestore wiring
+top to bottom direction
+hide circle
+hide empty members
+allowmixing
+
+class "CreateLotteryController" as Controller #E8EFF8 {
+    +creationState : StateFlow<CreationState> {readOnly}
+}
+
+package "Compose UI" {
+    rectangle "CampsiteApp()" as Nav #E2F4F0
+    rectangle "CreateLotteryRoute()" as Route #E2F4F0
+    rectangle "CreateLotteryFlow()" as Flow #E2F4F0
+    rectangle "EditLotteryScreen()" as Edit #E2F4F0
+}
+
+class "LotteryRepository" as Repo #FFF1D8 {
+    +allLotteries : Map<String, Lottery> {readOnly}
+    +startListening() : Unit
+}
+
+class "CampsiteRepository" as Sites #FFF1D8
+class "FirebaseFirestore" as Db #E9EDF2
+
+Nav .down.> Route : opens creation route
+Route .down.> Flow : passes remembered controller
+Route .down.> Controller : creates and\nremembers
+Flow .down.> Controller : validates and submits creation\ncollects creationState
+Nav .down.> Edit : supplies lottery\nand onSave
+Nav .down.> Repo : reads allLotteries\nsubmits edit saves
+Controller -down-> "1" Repo : lotteryRepository
+Sites -left-> "1" Repo : lotteryRepository\nsubscribes with observeLotteries()
+Repo -down-> "1" Db : db\ntransactions and snapshot listener
+
+note bottom of Sites
+  **When a lottery snapshot arrives**
+  LotteryRepository prefers primary copies by ID, updates
+  its Compose state map (_allLotteries) and notifies observers.
+  CampsiteRepository then rebuilds each campsite's
+  lotteryCollection. Booking schedules use their own catalog.
+end note
+@enduml

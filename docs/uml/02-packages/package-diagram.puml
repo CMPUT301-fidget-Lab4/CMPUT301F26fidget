@@ -1,0 +1,101 @@
+@startuml
+!include ../styles/theme.puml
+title Campsite lottery · source packages
+top to bottom direction
+skinparam nodesep 26
+skinparam ranksep 38
+set separator none
+
+package "com.example.myapplication" as Main $APP {
+  package "<size:12>Startup and lifecycle wiring</size>" as app $APP
+
+  package frontEnd as Presentation $PRESENTATION {
+    package "<size:12>Navigation and lottery forms</size>" as viewcontroller $PRESENTATION
+    package screens as Screens $PRESENTATION {
+      package "<size:12>Campsite forms and views</size>" as campsiteViews $PRESENTATION
+      package "<size:12>Reservations and booking periods</size>" as ReservationBookingViews $PRESENTATION
+      package LotteryViews $PRESENTATION
+      package mainViews $PRESENTATION
+      package MessageViews $PRESENTATION
+      package NotificationViews $PRESENTATION
+      package profileViews $PRESENTATION
+    }
+    package "<size:12>Compose styles and layouts</size>" as theme $PRESENTATION
+  }
+
+  package data as Data $DATA {
+    package "<size:12>Repositories and persistence</size>" as firebase $DATA
+    package "<size:12>Android address lookup adapter</size>" as geocoding $DATA
+  }
+
+  package features as Features $DOMAIN {
+    package "<size:12>Schedules and reservations</size>" as booking $DOMAIN
+    package "<size:12>Location and lookup contract</size>" as campsite $DOMAIN
+    package "<size:12>Listings and registration</size>" as lottery $DOMAIN
+    package "<size:12>Ratings and reviews</size>" as feedback $DOMAIN
+    package "<size:12>Conversation records</size>" as messaging $DOMAIN
+    package "<size:12>Inbox and device alerts</size>" as notification $DOMAIN
+    package "<size:12>Users and account state</size>" as profile $DOMAIN
+  }
+
+  package core as Core $CORE {
+    package "<size:12>Alberta date and time</size>" as datetime $CORE
+    package "<size:12>Image model</size>" as media $CORE
+  }
+}
+
+package "Cloud Firestore SDK" as com.google.firebase <<external>> $EXTERNAL
+package "Android Geocoder" as android.location <<external>> $EXTERNAL
+
+' Edges on enclosing package boxes summarize dependencies of their children.
+app .down.> Presentation
+app .down.> firebase
+app ..> Features
+viewcontroller .down.> Screens
+Screens .down.> theme
+Presentation .down.> firebase
+Presentation ..> Features
+Presentation .down.> Core
+
+campsiteViews .down.> geocoding
+geocoding .down.> campsite
+geocoding ..> android.location
+firebase .down.> Features
+firebase .down.> Core
+Features .down.> Core
+
+firebase ..> com.google.firebase
+Features ..> com.google.firebase
+ReservationBookingViews ..> com.google.firebase
+
+' Keep the two screen packages with outbound edges above their siblings.
+campsiteViews -[hidden]right- ReservationBookingViews
+campsiteViews -[hidden]down- LotteryViews
+LotteryViews -[hidden]right- mainViews
+mainViews -[hidden]right- MessageViews
+MessageViews -[hidden]right- NotificationViews
+NotificationViews -[hidden]right- profileViews
+
+' Arrange the model packages in two rows.
+booking -[hidden]right- campsite
+campsite -[hidden]right- lottery
+lottery -[hidden]right- feedback
+booking -[hidden]down- messaging
+messaging -[hidden]right- notification
+notification -[hidden]right- profile
+
+' Align the shared packages and keep the external SDKs beside the app boundary.
+datetime -[hidden]right- media
+theme -[hidden]down- firebase
+media -[hidden]down- com.google.firebase
+android.location -[hidden]right- com.google.firebase
+
+legend bottom
+  Nested tabs show Kotlin namespaces. Dashed open arrows point from clients to suppliers.
+  An edge on a parent package summarizes use by its children. The view shows selected dependencies.
+  data.firebase performs Firestore queries, listens for snapshots, and writes.
+  Booking, campsite, lottery, and profile models use Firestore types or annotations.
+  The reservation screen handles a Firestore SDK exception.
+  <back:#E8EFF8> App </back>  <back:#E2F4F0> Presentation </back>  <back:#FFF1D8> Data access and adapters </back>  <back:#EDE9FA> Features </back>  <back:#F5E8EF> Shared code </back>  <back:#E9EDF2> External SDKs </back>
+endlegend
+@enduml

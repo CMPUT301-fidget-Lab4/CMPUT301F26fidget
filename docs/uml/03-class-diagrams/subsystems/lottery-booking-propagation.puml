@@ -1,0 +1,66 @@
+@startuml
+!include ../../styles/theme.puml
+title How lottery and booking changes propagate
+caption Backend architecture
+top to bottom direction
+skinparam nodesep 22
+skinparam ranksep 40
+skinparam RectangleBorderColor #50637E
+
+rectangle Transactions #FFF1D8 [
+<b>Repository operations</b>
+The first row shows what happens when a lottery is created. Each row has its own transaction.
+Waitlist membership and its user profile updates follow a separate workflow.
+|= Entry point |= Data read for validation |= Firestore changes on success |
+| **Create a lottery**\nLotteryRepository\ncreateLottery() | Selected campsite records, current lottery\ncopies, and target and conflicting schedules | **campsites/{campsiteId}/lottery/current** gets the new lottery\nwith drawn = false and waitlist = [].\nA replaced drawn lottery is copied to **lottery/history_{oldLotteryId}**.\n**campsites/{campsiteId}** sets inLottery = true.\n**bookingSchedules/{lotteryId}** starts with windows and bookings = [].\n |
+| **LotteryRepository**\nupdateLottery() | Current lottery copies, campsite owners\nand occupancy, and the saved schedule | **campsites/{campsiteId}/lottery/current** updates registrationStart,\nregistrationEnd, registrationEndAt, numWinners and waitlistCapacity.\n |
+| **LotteryRepository**\nupdateBookingPeriods() | Matching lottery copies, campsite owners,\nsaved bookings and conflicting schedules | **bookingSchedules/{lotteryId}** gets new bookingStart, bookingEnd and\ncampsitePeriods. It keeps the saved bookings.\n**campsites/{campsiteId}.bookingScheduleUpdatedAt** gets a server timestamp.\n |
+| **ReservationRepository**\nreserve() / cancel() / reject() | Current reservation, plus its schedule\nwhen booking or releasing a stay.\nreserve() checks live campsite occupancy. | **reservations/{reservationId}** updates status and updatedAt.\nBooking moves INVITED or CANCELLED to RESERVED and sets\ncampsiteId, bookingStart and bookingEnd.\nReleasing moves RESERVED to CANCELLED or REJECTED.\n**bookingSchedules/{lotteryId}.bookings** gains or loses the stay.\nRejecting an invitation writes the reservation alone.\n |
+]
+
+rectangle "<b>Cloud Firestore</b>\nMatching listeners receive snapshots independently." as Firestore #E9EDF2
+
+rectangle Lotteries #E8EFF8 [
+<b>LotteryRepository</b>
+collectionGroup("lottery")
+
+Refreshes allLotteries by ID
+and prefers the primary copy.
+observeLotteries callbacks refresh
+Campsite.lotteryCollection.
+]
+rectangle Sites #E8EFF8 [
+<b>CampsiteRepository</b>
+Snapshot listener for campsites
+
+Rebuilds campsitesMap.
+Calls refreshReferences().
+Updates each campsite's lottery
+and schedule lists.
+]
+rectangle Schedules #E8EFF8 [
+<b>BookingScheduleRepository</b>
+observeSchedules()
+
+Decodes schedules and bookings.
+CampsiteRepository stores the
+catalog and refreshes each
+campsite's bookingSchedules list.
+]
+rectangle Reservations #E8EFF8 [
+<b>ReservationRepository</b>
+Reservation query listener
+
+Queries by entrant or owner.
+Admin queries cover all records.
+Rebuilds a newest-first list
+and sends it to the subscriber.
+]
+
+Transactions -down-> Firestore : Transaction writes
+Firestore -down-> Lotteries : lottery snapshots
+Firestore -down-> Sites : campsites snapshots
+Firestore -down-> Schedules : bookingSchedules snapshots
+Firestore -down-> Reservations : reservations snapshots
+
+@enduml
