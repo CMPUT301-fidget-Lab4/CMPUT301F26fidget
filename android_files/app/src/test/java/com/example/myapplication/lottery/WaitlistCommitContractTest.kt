@@ -117,7 +117,7 @@ class WaitlistCommitContractTest {
 
     @Test fun joinRejectsWhenSavedProfileIsNoLongerEligible() {
         val fixture = Fixture()
-        fixture.records.getValue("users/entrant")["userType"] = "campsite owner"
+        fixture.records.getValue("users/entrant")["userType"] = "unsupported role"
         fixture.join()
         fixture.attempt()
         fixture.commit()

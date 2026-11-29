@@ -99,12 +99,12 @@ class UserRepositoryDeletionAuditTest {
         }
         val lottery = mock(Query::class.java)
         `when`(db.collectionGroup("lottery")).thenReturn(lottery)
-        val pendingCollection = collection("lotteryDrawResults")
+        val pendingCollection = collection("notifications/system/pendingDraws")
         val pending = mock(Query::class.java)
         `when`(pendingCollection.whereArrayContains("remainingEntrantIds", targetId)).thenReturn(pending)
         val messages = collection("messages")
         val queries = listOf(users, collection("campsites"), collection("bookingSchedules"),
-            collection("reservations"), lottery, userQuery(collection("notifications"), "userId"),
+            collection("reservations"), lottery, userQuery(collection("notifications/system/items"), "userId"),
             userQuery(messages, "senderId"), userQuery(messages, "recipientId"), pending,
             userQuery(collection("ratings"), "entrantId"), userQuery(collection("reviews"), "entrantId"))
         val snapshots = mutableListOf<QuerySnapshot>()

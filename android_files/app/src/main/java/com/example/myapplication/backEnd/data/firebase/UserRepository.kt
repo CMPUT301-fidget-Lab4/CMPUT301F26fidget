@@ -25,7 +25,9 @@ import com.example.myapplication.features.feedback.Rating
 import com.example.myapplication.features.feedback.Review
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
 import com.example.myapplication.features.notification.PROFILE_CLEANUP_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.features.profile.ProfileDeletionPlan
 import com.example.myapplication.features.profile.User
@@ -145,10 +147,10 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             db.collection("bookingSchedules"),
             db.collection("reservations"),
             db.collectionGroup("lottery"),
-            db.collection("notifications").whereEqualTo("userId", userId),
+            db.collection(SYSTEM_NOTIFICATIONS).whereEqualTo("userId", userId),
             messages.whereEqualTo("senderId", userId),
             messages.whereEqualTo("recipientId", userId),
-            db.collection("lotteryDrawResults").whereArrayContains("remainingEntrantIds", userId),
+            db.collection(PENDING_NOTIFICATION_DRAWS).whereArrayContains("remainingEntrantIds", userId),
             db.collection("ratings").whereEqualTo("entrantId", userId),
             db.collection("reviews").whereEqualTo("entrantId", userId)
         ).map { it.get(Source.SERVER) }
@@ -183,7 +185,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
         for (id in plan.removedLotteryIds) {
             add(db.collection("messages").whereEqualTo("lotteryId", id).get(Source.SERVER))
-            add(db.collection("notifications").whereEqualTo("lotteryId", id).get(Source.SERVER))
+            add(db.collection(SYSTEM_NOTIFICATIONS).whereEqualTo("lotteryId", id).get(Source.SERVER))
         }
         for (path in plan.changes.keys.filter { it.startsWith("reservations/") }) {
             add(db.collection("messages").whereEqualTo("reservationId", path.substringAfter('/')).get(Source.SERVER))
@@ -226,13 +228,14 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
                 listOf("ownerID", "inLottery").all { docs[path]?.get(it) == fields[path]?.get(it) }
             }) { "A related campsite changed during cleanup. Retry profile deletion." }
 
-            val queriedDrawIds = paths.filter { it.startsWith("lotteryDrawResults/") }.map { it.substringAfter('/') }
+            val queriedDrawIds = paths.filter { it.substringBeforeLast('/') == PENDING_NOTIFICATION_DRAWS }
+                .map { it.substringAfterLast('/') }
             val structuralDrawIds = scope.structuralLotteryPaths.mapNotNull { fields[it]?.get("id").asDocumentId() }
             val affectedDrawIds = ProfileDeletionPlan.participatingLotteryIds(userId, fields) +
                 ProfileDeletionPlan.participatingLotteryIds(userId, docs) + queriedDrawIds + structuralDrawIds
             // A draw or delivery may have created these records since the discovery queries ran.
             readMissing(affectedDrawIds.flatMap { id ->
-                listOf("lotteryDrawResults/$id", "notifications/${id}_$userId", "reservations/${id}_$userId")
+                listOf("$PENDING_NOTIFICATION_DRAWS/$id", "$SYSTEM_NOTIFICATIONS/${id}_$userId", "reservations/${id}_$userId")
             })
 
             val current = ProfileDeletionPlan.build(userId, docs)
@@ -270,7 +273,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             notices.entries.forEachIndexed { index, (recipientId, message) ->
                 val id = "${noticePrefix}_$index"
                 transaction.set(
-                    db.document("notifications/$id"),
+                    db.document("$SYSTEM_NOTIFICATIONS/$id"),
                     AppNotification(
                         id = id,
                         userId = recipientId,
@@ -291,9 +294,9 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         for (lotteryId in removedLotteryIds) {
             val recipients = docs.values.asSequence().filter { it["id"] == lotteryId }
                 .flatMap { it.listField("waitlist") + it.listField("winners") } +
-                docs["lotteryDrawResults/$lotteryId"].orEmpty().listField("remainingEntrantIds").asSequence()
+                docs["$PENDING_NOTIFICATION_DRAWS/$lotteryId"].orEmpty().listField("remainingEntrantIds").asSequence()
             recipients.mapNotNull { it.asDocumentId() }.forEach { id ->
-                add("notifications/${lotteryId}_$id")
+                add("$SYSTEM_NOTIFICATIONS/${lotteryId}_$id")
             }
         }
     }

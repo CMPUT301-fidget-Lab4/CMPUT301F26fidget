@@ -3,7 +3,9 @@ package com.example.myapplication.data.firebase
 import com.example.myapplication.features.booking.Reservation
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.features.messaging.Message
+import com.example.myapplication.features.notification.MESSAGE_NOTIFICATIONS
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
@@ -27,6 +29,7 @@ class MessageRepository(
 ) {
     private val messagesCollection = db.collection("messages")
     private val reservationsCollection = db.collection("reservations")
+    private val notificationsCollection = db.collection(MESSAGE_NOTIFICATIONS)
 
 
     // ---------------------------------------------------------------
@@ -36,8 +39,8 @@ class MessageRepository(
     /**
      * Sends a message about a reservation (US 02.12.01, US 01.14.01).
      *
-     * Checks the latest reservation before sending and records the new
-     * message ID on it so profile cleanup can detect a changed conversation.
+     * Checks the latest reservation and saves the message and recipient's notification together.
+     * Records the new message ID on the reservation so profile cleanup can detect a changed conversation.
      *
      * @param reservationId The reservation the message is about.
      * @param sender The user sending it, the reservation's owner or entrant.
@@ -71,6 +74,15 @@ class MessageRepository(
             message.id = messageDocument.id
             transaction.set(messageDocument, message)
             transaction.update(reservationDocument, "lastMessageId", messageDocument.id)
+            if (message.recipientId != message.senderId) {
+                transaction.set(notificationsCollection.document(messageDocument.id), mapOf(
+                    "userId" to message.recipientId,
+                    "senderId" to message.senderId,
+                    "reservationId" to message.reservationId,
+                    "sentAt" to FieldValue.serverTimestamp(),
+                    "read" to false
+                ))
+            }
             true
         }
             .addOnSuccessListener { sent -> onResult(sent) }

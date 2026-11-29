@@ -4,42 +4,77 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.notification.MAX_WAITLIST_NOTIFICATION_LENGTH
 import com.example.myapplication.features.profile.User
-import com.example.myapplication.data.firebase.LotteryRepository.Companion.canViewLotteryWaitlist
 import com.example.myapplication.data.firebase.LotteryRepository.Companion.canLeaveLotteryWaitlist
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
- * Reusable read-only list of a lottery's current waitlist membership.
- * This component does not fetch data or grant access; its caller controls visibility.
+ * Shows a lottery's waitlist. Supplying [onSendNotification] lets the viewer select an entrant
+ * and submit a draft. The caller resolves access and handles persistence.
  *
  * @param lottery Live lottery record; null shows an unavailable message.
  * @param onBack Returns to the previous screen.
  * @param showContactDetails Includes email and phone only when the caller has verified access.
  * Defaults to names only, for possible reuse in an entrant-facing view later.
  * @param loadError Optional listener error so retained data is not mistaken for a fresh server result.
+ * @param senderId Excludes the sender from recipient selection.
+ * @param winnerReservations Active winner reservations the viewer can message, by entrant ID.
+ * @param onOpenConversation Opens the conversation for an active winner reservation.
+ * @param onSendNotification Submits the recipient ID, message, and the draft's submission ID.
+ * A normal return confirms the send and an exception leaves the draft open for retry.
  */
 @Composable
 fun WaitlistScreen(
     lottery: Lottery?,
     onBack: () -> Unit,
     showContactDetails: Boolean = false,
-    loadError: String? = null
+    loadError: String? = null,
+    senderId: String? = null,
+    winnerReservations: Map<String, String> = emptyMap(),
+    onOpenConversation: ((String) -> Unit)? = null,
+    onSendNotification: (suspend (recipientId: String, message: String, submissionId: String) -> Unit)? = null
 ) {
     val entries = lottery?.waitlist.orEmpty().entries.sortedWith(
         compareBy({ it.value?.name?.lowercase().orEmpty() }, { it.key })
     )
+    val winnerIds = lottery?.takeIf { it.drawn }?.winners.orEmpty().toSet()
+    var selectedId by rememberSaveable(lottery?.id) { mutableStateOf<String?>(null) }
+    var composing by rememberSaveable(lottery?.id) { mutableStateOf(false) }
+    var sentTo by rememberSaveable(lottery?.id) { mutableStateOf<String?>(null) }
+    val selected = entries.firstOrNull { it.key == selectedId && it.key != senderId }
+    val selectable = onSendNotification != null
+    LaunchedEffect(selectable, selected?.key) {
+        if (!selectable || selected == null) {
+            selectedId = null
+            composing = false
+        }
+    }
     AdaptiveContent {
         Column(Modifier.fillMaxSize().padding(AppLayout.Medium), verticalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
+            val listModifier = Modifier.fillMaxWidth().weight(1f)
+            LazyColumn(
+                modifier = if (selectable) listModifier.selectableGroup() else listModifier,
+                verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+            ) {
                 item(key = "heading") {
                     Text("Lottery waitlist", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.testTag("waitlistTitle"))
                 }
@@ -58,25 +93,174 @@ fun WaitlistScreen(
                 }
                 items(entries, key = { "entrant-${it.key}" }) { entry ->
                     val profile = entry.value
-                    Card(Modifier.fillMaxWidth().testTag("waitlistEntrant_${entry.key}")) {
+                    val row = Modifier.fillMaxWidth().testTag("waitlistEntrant_${entry.key}")
+                    val canSelect = selectable && entry.key != senderId
+                    val isSelected = canSelect && entry.key == selectedId
+                    Card(
+                        modifier = if (canSelect) {
+                            row.selectable(selected = isSelected, role = Role.RadioButton) {
+                                selectedId = entry.key
+                                sentTo = null
+                            }
+                        } else row,
+                        colors = if (isSelected) {
+                            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        } else CardDefaults.cardColors()
+                    ) {
                         Column(Modifier.padding(AppLayout.Medium), verticalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
-                            Text(profile?.name?.takeIf { it.isNotBlank() } ?: "Entrant profile unavailable", modifier = Modifier.testTag("waitlistEntrantName_${entry.key}"))
+                            Text(entrantName(profile), modifier = Modifier.testTag("waitlistEntrantName_${entry.key}"))
                             if (showContactDetails && profile != null) {
                                 Text("Email: ${profile.email.ifBlank { "Not provided" }}", modifier = Modifier.testTag("waitlistEntrantEmail_${entry.key}"))
                                 Text("Phone: ${profile.phoneNumber.ifBlank { "Not provided" }}", modifier = Modifier.testTag("waitlistEntrantPhone_${entry.key}"))
+                            }
+                            if (entry.key in winnerIds) {
+                                Text("Winner", style = MaterialTheme.typography.labelLarge)
+                                val reservationId = winnerReservations[entry.key]
+                                if (reservationId != null && onOpenConversation != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenConversation(reservationId) },
+                                        modifier = Modifier.testTag("messageWinner_${entry.key}")
+                                    ) { Text("Message winner") }
+                                }
                             }
                         }
                     }
                 }
             }
-            Button(onClick = onBack, modifier = Modifier.testTag("waitlistBack")) { Text("Back") }
+            sentTo?.let { recipient ->
+                Text(
+                    "Notification sent to $recipient.",
+                    modifier = Modifier.testTag("waitlistNotificationSuccess")
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
+                Button(onClick = onBack, modifier = Modifier.testTag("waitlistBack")) { Text("Back") }
+                if (selectable && selected != null) {
+                    Button(
+                        onClick = {
+                            sentTo = null
+                            composing = true
+                        },
+                        modifier = Modifier.testTag("waitlistSendNotification")
+                    ) { Text("Send Notification") }
+                }
+            }
+        }
+    }
+    if (composing && selected != null && onSendNotification != null) {
+        val recipient = entrantName(selected.value)
+        key(selected.key) {
+            WaitlistNotificationDialog(
+                recipient = recipient,
+                onSend = { message, submissionId -> onSendNotification(selected.key, message, submissionId) },
+                onSent = {
+                    sentTo = recipient
+                    composing = false
+                },
+                onCancel = { composing = false }
+            )
         }
     }
 }
 
+private fun entrantName(user: User?): String =
+    user?.name?.takeIf { it.isNotBlank() } ?: "Entrant profile unavailable"
+
+/** Keeps a draft and submission ID across recreation. Editing the message starts a new submission. */
+@Composable
+private fun WaitlistNotificationDialog(
+    recipient: String,
+    onSend: suspend (message: String, submissionId: String) -> Unit,
+    onSent: () -> Unit,
+    onCancel: () -> Unit
+) {
+    var message by rememberSaveable { mutableStateOf("") }
+    var submittedMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var submissionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    var failed by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val text = message.trim()
+    val tooLong = text.length > MAX_WAITLIST_NOTIFICATION_LENGTH
+
+    AlertDialog(
+        modifier = Modifier.testTag("waitlistNotificationDialog"),
+        onDismissRequest = { if (!sending) onCancel() },
+        title = { Text("Send Notification") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+            ) {
+                Text("To $recipient")
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { value ->
+                        message = value
+                        failed = false
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("waitlistNotificationMessage"),
+                    enabled = !sending,
+                    isError = tooLong,
+                    label = { Text("Message") },
+                    supportingText = if (tooLong) {
+                        { Text("Use $MAX_WAITLIST_NOTIFICATION_LENGTH characters or fewer.") }
+                    } else null,
+                    minLines = 2,
+                    maxLines = 5
+                )
+                if (failed) {
+                    Text(
+                        "Could not send the notification. Try again.",
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("waitlistNotificationError")
+                            .semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !sending && text.isNotEmpty() && !tooLong,
+                modifier = Modifier.testTag("waitlistNotificationSend"),
+                onClick = {
+                    if (sending || text.isEmpty() || tooLong) return@TextButton
+                    val id = submissionId?.takeIf { submittedMessage == text }
+                        ?: UUID.randomUUID().toString()
+                    submittedMessage = text
+                    submissionId = id
+                    sending = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            onSend(text, id)
+                            onSent()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            sending = false
+                        }
+                    }
+                }
+            ) { Text(if (sending) "Sending…" else "Send") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { if (!sending) onCancel() },
+                enabled = !sending,
+                modifier = Modifier.testTag("waitlistNotificationCancel")
+            ) { Text("Cancel") }
+        }
+    )
+}
+
 /**
- * Checks [user]'s access to [lottery] before showing its member roster and contact details.
- * An unavailable lottery or a user without roster access sees a status message and Back button.
+ * Shows the roster to a participating campsite's owner or to an administrator. Owners can send
+ * through a campsite they own until the draw and can message their active winning reservations
+ * afterward. Administrators can send through another participating campsite.
  */
 @Composable
 fun LotteryWaitlistScreen(
@@ -84,10 +268,37 @@ fun LotteryWaitlistScreen(
     lottery: Lottery?,
     campsites: Map<String, Campsite>,
     onBack: () -> Unit,
-    loadError: String? = null
+    loadError: String? = null,
+    winnerReservations: Map<String, String> = emptyMap(),
+    onOpenConversation: ((String) -> Unit)? = null,
+    onSendNotification: (suspend (campsiteId: String, recipientId: String, message: String, submissionId: String) -> Unit)? = null
 ) {
-    if (lottery != null && canViewLotteryWaitlist(user, lottery, campsites)) {
-        WaitlistScreen(lottery, onBack, showContactDetails = true, loadError = loadError)
+    val role = user?.userType?.trim()?.lowercase()
+    val senderId = user?.deviceID?.takeIf { it.isNotBlank() }
+    val administrator = role == "admin"
+    val ownedCampsiteId = if (senderId != null && (role == "campsite owner" || administrator)) {
+        lottery?.campsiteIds?.firstOrNull { campsites[it]?.ownerID == senderId }
+    } else null
+    val sendingCampsiteId = ownedCampsiteId ?: if (administrator && senderId != null) {
+        lottery?.campsiteIds?.firstOrNull(campsites::containsKey)
+    } else null
+    if (lottery != null && (administrator || ownedCampsiteId != null)) {
+        key(senderId, sendingCampsiteId) {
+            WaitlistScreen(
+                lottery = lottery,
+                onBack = onBack,
+                showContactDetails = true,
+                loadError = loadError,
+                senderId = senderId,
+                winnerReservations = winnerReservations,
+                onOpenConversation = onOpenConversation,
+                onSendNotification = if (sendingCampsiteId != null && (administrator || !lottery.drawn) && onSendNotification != null) {
+                    { recipientId, message, submissionId ->
+                        onSendNotification(sendingCampsiteId, recipientId, message, submissionId)
+                    }
+                } else null
+            )
+        }
     } else {
         AdaptiveContent {
             Column(

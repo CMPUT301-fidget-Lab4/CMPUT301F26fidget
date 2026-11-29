@@ -1,6 +1,7 @@
 package com.example.myapplication.frontEnd.viewcontroller
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,8 +9,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.data.firebase.NotificationRepository
+import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.booking.BookingSchedule
+import com.example.myapplication.features.booking.Reservation
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.profile.User
@@ -113,7 +117,8 @@ internal fun EditLotteryRoute(
 
 /**
  * Resolves the roster for [lotteryId] through [UserRepository.getLotteryWaitlist], which
- * checks the current profile's access and looks up each entrant by device ID.
+ * checks the current profile's access and looks up each entrant by profile ID. Owners can
+ * notify entrants before the draw and open conversations for their active winners afterward.
  */
 @Composable
 internal fun LotteryWaitlistRoute(
@@ -122,13 +127,47 @@ internal fun LotteryWaitlistRoute(
     campsites: Map<String, Campsite>,
     lotteryRepository: LotteryRepository,
     userRepository: UserRepository,
-    onBack: () -> Unit
+    notificationRepository: NotificationRepository,
+    reservationRepository: ReservationRepository,
+    onBack: () -> Unit,
+    onOpenConversation: (String) -> Unit
 ) {
+    val lottery = userRepository.getLotteryWaitlist(lotteryRepository.allLotteries[lotteryId], campsites)
+    val ownerId = user?.takeIf { it.userType.trim().equals("campsite owner", ignoreCase = true) }
+        ?.deviceID?.takeIf { it.isNotBlank() }
+    val drawnLotteryId = lottery?.takeIf { it.drawn && it.winners.isNotEmpty() }?.id
+    var reservations by remember(reservationRepository, ownerId, drawnLotteryId) {
+        mutableStateOf<List<Reservation>>(emptyList())
+    }
+    DisposableEffect(reservationRepository, ownerId, drawnLotteryId) {
+        val listener = if (ownerId != null && drawnLotteryId != null) {
+            reservationRepository.listenForOwner(ownerId, onError = { reservations = emptyList() }) { reservations = it }
+        } else null
+        onDispose { listener?.remove() }
+    }
+    val winnerReservations = reservations.asSequence()
+        .filter { it.lotteryId == drawnLotteryId && it.ownerId == ownerId && it.isActive() }
+        .associate { it.entrantId to it.id }
+
     LotteryWaitlistScreen(
         user = user,
-        lottery = userRepository.getLotteryWaitlist(lotteryRepository.allLotteries[lotteryId], campsites),
+        lottery = lottery,
         campsites = campsites,
         onBack = onBack,
-        loadError = lotteryRepository.listenerError?.let { "Could not refresh the waitlist. Check your connection." }
+        loadError = lotteryRepository.listenerError?.let { "Could not refresh the waitlist. Check your connection." },
+        winnerReservations = winnerReservations,
+        onOpenConversation = onOpenConversation,
+        onSendNotification = if (user != null && lottery != null) {
+            { campsiteId, recipientId, message, submissionId ->
+                notificationRepository.sendWaitlistNotification(
+                    senderId = user.deviceID,
+                    recipientId = recipientId,
+                    campsiteId = campsiteId,
+                    lotteryId = lottery.id,
+                    message = message,
+                    submissionId = submissionId
+                )
+            }
+        } else null
     )
 }

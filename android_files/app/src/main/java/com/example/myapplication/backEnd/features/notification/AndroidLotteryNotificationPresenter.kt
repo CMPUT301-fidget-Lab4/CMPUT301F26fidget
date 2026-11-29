@@ -12,8 +12,9 @@ import androidx.core.content.ContextCompat
 import com.example.myapplication.R
 
 private const val LOTTERY_RESULTS_CHANNEL_ID = "lottery_results"
+private const val MESSAGES_CHANNEL_ID = "reservation_messages"
 
-/** Posts inbox alerts to Android's notification tray when the lottery results channel allows them. */
+/** Posts inbox alerts to Android's notification tray when the selected channel allows them. */
 internal class AndroidLotteryNotificationPresenter(
     private val manager: NotificationManager,
     private val canPost: () -> Boolean,
@@ -27,11 +28,20 @@ internal class AndroidLotteryNotificationPresenter(
     }
 
     companion object {
-        /** Creates the lottery results channel and a presenter, or returns null if the notification service is unavailable. */
-        fun create(context: Context): AndroidLotteryNotificationPresenter? {
+        fun create(context: Context): AndroidLotteryNotificationPresenter? =
+            createForChannel(context, LOTTERY_RESULTS_CHANNEL_ID, "Lottery results")
+
+        fun createForMessages(context: Context): AndroidLotteryNotificationPresenter? =
+            createForChannel(context, MESSAGES_CHANNEL_ID, "Messages")
+
+        private fun createForChannel(
+            context: Context,
+            channelId: String,
+            channelName: String
+        ): AndroidLotteryNotificationPresenter? {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return null
             manager.createNotificationChannel(
-                NotificationChannel(LOTTERY_RESULTS_CHANNEL_ID, "Lottery results", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_HIGH)
             )
             return AndroidLotteryNotificationPresenter(
                 manager,
@@ -39,12 +49,12 @@ internal class AndroidLotteryNotificationPresenter(
                     val permissionGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                         PackageManager.PERMISSION_GRANTED
-                    val channel = manager.getNotificationChannel(LOTTERY_RESULTS_CHANNEL_ID)
+                    val channel = manager.getNotificationChannel(channelId)
                     permissionGranted && manager.areNotificationsEnabled() &&
                         channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE
                 },
                 buildNotification = { notification ->
-                    NotificationCompat.Builder(context, LOTTERY_RESULTS_CHANNEL_ID)
+                    NotificationCompat.Builder(context, channelId)
                         .setSmallIcon(R.drawable.ic_launcher_foreground)
                         .setContentTitle(notification.displayTitle())
                         .setContentText(notification.message)
