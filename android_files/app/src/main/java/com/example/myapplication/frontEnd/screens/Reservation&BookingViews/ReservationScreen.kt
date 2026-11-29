@@ -110,6 +110,7 @@ fun ReservationScreen(
     var fromCache by remember(user.deviceID, user.userType) { mutableStateOf(true) }
     var retryCount by remember(user.deviceID, user.userType) { mutableStateOf(0) }
     var reserving by remember(user.deviceID, user.userType) { mutableStateOf<Reservation?>(null) }
+    var notice by remember(user.deviceID, user.userType) { mutableStateOf<Pair<String, String>?>(null) }
 
     // Listen while the screen is open
     DisposableEffect(user.deviceID, user.userType, reservationRepository, retryCount) {
@@ -262,7 +263,16 @@ fun ReservationScreen(
                             now = now,
                             onReserve = { reserving = reservation },
                             onDecline = { reservationRepository.decline(reservation, onResult) },
-                            onCancel = { reservationRepository.cancel(reservation, onResult) },
+                            onCancel = {
+                                reservationRepository.cancel(reservation) { saved ->
+                                    onResult(saved)
+                                    if (saved) {
+                                        val place = reservation.campsiteId.takeIf { it.isNotBlank() }?.let { " at $it" }.orEmpty()
+                                        notice = "Reservation cancelled" to
+                                                "Your reservation$place was cancelled. We've also sent you a notification."
+                                    }
+                                }
+                            },
                             onReject = { reservationRepository.reject(reservation, onResult) },
                             onUnreject = { reservationRepository.unreject(reservation, onResult) },
                             onMessage = if (user.deviceID == reservation.ownerId ||
@@ -307,6 +317,14 @@ fun ReservationScreen(
                     saving = false
                     if (saved) {
                         if (reserving?.id == invitation.id) reserving = null
+                        val address = campsites[campsiteId]?.location?.address.orEmpty()
+                        notice = "Reservation booked!" to buildString {
+                            append("Campsite: $campsiteId\n")
+                            append("Check-in: ${start.format(dateFormat)}\n")
+                            append("Check-out: ${end.format(dateFormat)}")
+                            if (address.isNotBlank()) append("\nAddress: $address")
+                            append("\n\nWe've also sent you a notification.")
+                        }
                     } else {
                         bookingError = "Couldn't save this stay. Check availability and try again."
                         scheduleRefresh++
@@ -314,6 +332,21 @@ fun ReservationScreen(
                 }
             },
             onDismiss = { reserving = null }
+        )
+    }
+
+    notice?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { notice = null },
+            title = { Text(title) },
+            text = { Text(body) },
+            confirmButton = {
+                TextButton(
+                    onClick = { notice = null },
+                    modifier = Modifier.testTag("dismissReservationNotice")
+                ) { Text("OK") }
+            },
+            modifier = Modifier.testTag("reservationNotice")
         )
     }
 }

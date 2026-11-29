@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.ListenerRegistration
 
 private const val TAG = "LotteryNotifications"
 private const val RETRY_DELAY_MS = 5_000L
@@ -103,6 +104,34 @@ class NotificationRepository(
             }
             remainingAfterCommit.isNotEmpty()
         }
+
+    /** Saves one notification under a new id. */
+    fun send(notification: AppNotification, onResult: (Boolean) -> Unit = {}) {
+        val doc = notifications.document()
+        doc.set(notification.copy(id = doc.id))
+            .addOnSuccessListener { onResult(true) }
+            .addOnFailureListener { onResult(false) }
+    }
+
+    /** The 200 most recent notifications in the app, newest first, for the admin log. Firestore rules must permit admin reads. */
+    fun listenForLogs(
+        onError: (Exception) -> Unit,
+        onChange: (List<AppNotification>) -> Unit
+    ): ListenerRegistration =
+        notifications.orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error)
+                    return@addSnapshotListener
+                }
+                onChange(snapshot?.documents.orEmpty().mapNotNull { document ->
+                    try {
+                        document.toObject(AppNotification::class.java)?.copy(id = document.id)
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                })
+            }
 
     /**
      * One lifecycle-bound subscription feeds Home, the inbox, and optional device alert delivery.
