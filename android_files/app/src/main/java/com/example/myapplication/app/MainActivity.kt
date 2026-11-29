@@ -46,10 +46,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val LOTTERY_RETRY_DELAY_MS = 30_000L
 private const val NOTIFICATION_PERMISSION_REQUESTED = "notificationPermissionRequested"
 
+/** Keeps the notification repository and its inbox state across activity recreation. */
 internal class LotteryNotificationViewModel(
     val repository: NotificationRepository = NotificationRepository()
 ) : ViewModel()
 
+/**
+ * Connects the device's profile, campsite catalogue and other Firestore repositories to
+ * [CampsiteApp]. Shared lookups let a lottery resolve its sites and entrants from the live
+ * catalogues. While the activity is started, it watches for draws and delivers results.
+ */
 class MainActivity : ComponentActivity() {
     private var notificationPermissionRequested = false
     private val notificationPermissionGrants = MutableStateFlow(0)
@@ -58,6 +64,7 @@ class MainActivity : ComponentActivity() {
             if (granted) notificationPermissionGrants.value++
         }
 
+    /** Wires the listeners and navigation host. Destroying this activity closes the campsite and user repositories. */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -74,9 +81,13 @@ class MainActivity : ComponentActivity() {
         val feedbackRepository = FeedbackRepository()
         lateinit var campsiteRepository: CampsiteRepository
         val lotteryRepository = LotteryRepository(campsiteLookup = { campsiteRepository.campsitesMap[it] }, userLookup = userRepository::findUser)
-        campsiteRepository = CampsiteRepository(sharedLotteryRepository = lotteryRepository)
+        campsiteRepository = CampsiteRepository(
+            sharedLotteryRepository = lotteryRepository,
+            onOwnershipSnapshot = userRepository::updateCampsiteOwnership
+        )
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
+            /** Releases the repository listeners owned by this activity when Android destroys it. */
             override fun onDestroy(owner: LifecycleOwner) {
                 campsiteRepository.close()
                 userRepository.close()
@@ -118,36 +129,30 @@ class MainActivity : ComponentActivity() {
                     users = userRepository.users,
                     onAddUser = userRepository::addUser,
                     onDeleteUser = userRepository::deleteUser,
-                    onUpdateCampsite = campsiteRepository::updateCampsiteDetails,
                     onUpdateUser = userRepository::updateUser,
                     findUser = userRepository::findUser,
-                    getJoinedLotteries = userRepository::getJoinedLotteries,
-                    getAllActiveLotteryWaitlists = userRepository::getAllActiveLotteryWaitlists,
-                    getLotteryWaitlist = userRepository::getLotteryWaitlist,
+                    userRepository = userRepository,
                     getAndroidId = userRepository::getDeviceID,
                     authState = userRepository.authState,
-                    campsites = campsiteRepository.campsitesMap,
-                    findCampsite = campsiteRepository::findCampsite,
-                    onAddCampsite = campsiteRepository::addCampsite,
+                    campsiteRepository = campsiteRepository,
                     reservationRepository = reservationRepository,
                     scheduleRepository = scheduleRepository,
                     lotteryRepository = lotteryRepository,
                     notificationRepository = notificationRepository,
                     messageRepository = messageRepository,
-                    feedbackRepository = feedbackRepository,
-                    bookingSchedules = campsiteRepository.bookingSchedules,
-                    retryBookingSchedules = campsiteRepository::retryBookingSchedules,
-                    onUpdatePhoto = campsiteRepository::updateCampsitePhoto
+                    feedbackRepository = feedbackRepository
                 )
             }
         }
     }
 
+    /** Remembers a previous notification permission request across activity recreation. */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(NOTIFICATION_PERMISSION_REQUESTED, notificationPermissionRequested)
         super.onSaveInstanceState(outState)
     }
 
+    /** Requests the Android 13+ notification permission once if the system still requires it. */
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33 && !notificationPermissionRequested &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -158,6 +163,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Waits for a change in active campsites or lotteries, or for the next draw to become due.
+ * When a draw is due, the repository rechecks eligibility in Firestore. Failed attempts
+ * back off before retrying. Cancelling the foreground scope releases the observers.
+ */
 private suspend fun runForegroundLotteryChecks(
     repository: LotteryRepository,
     activeCampsiteIds: () -> Set<String>

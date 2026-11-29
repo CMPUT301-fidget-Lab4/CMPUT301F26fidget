@@ -17,11 +17,13 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
 
+/** Named reservation groups shared by the menu, its navigation arguments, and the reservation list. */
 enum class ReservationCategory(val route: String, val title: String) {
     CURRENT("current", "Current reservations"),
     PAST("past", "Past reservations"),
     CANCELLED("cancelled", "Cancelled reservations");
 
+    /** Tests whether a reservation belongs in this group at [now]. The cancelled group includes rejected and declined reservations. */
     fun includes(reservation: Reservation, now: LocalDateTime): Boolean = when (this) {
         CURRENT -> reservation.isActive(now)
         PAST -> reservation.isPast(now)
@@ -29,6 +31,7 @@ enum class ReservationCategory(val route: String, val title: String) {
     }
 }
 
+/** Opens the reservation list for the current, past, or cancelled category selected on the menu. */
 @Composable
 fun ReservationMenuScreen(navController: NavController) {
     AdaptiveContent(maxWidth = AppLayout.FormWidth) {

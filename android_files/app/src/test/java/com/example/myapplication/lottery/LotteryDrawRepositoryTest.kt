@@ -382,7 +382,7 @@ class LotteryDrawRepositoryTest {
                 eq(MetadataChanges.INCLUDE), any<EventListener<QuerySnapshot>>()
             )).thenReturn(listener)
             return CampsiteRepository(db, sharedLotteryRepository = repo)
-                .updateCampsiteDetails("first", CampsiteLocation(), "Updated", occupancy, "")
+                .updateCampsiteDetails("first", CampsiteLocation(), "Updated", occupancy, emptyList())
         }
 
         fun archiveDrawAndCreateNewListing() {

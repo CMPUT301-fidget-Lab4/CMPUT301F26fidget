@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.Firebase
@@ -28,9 +29,16 @@ import com.google.firebase.firestore.firestore
  * - This repository still uses Compose state to notify screens; ideally a
  *   controller/ViewModel would own that state.
  * - Campsite names are used as document IDs, so a campsite can't be renamed safely.
+ *
+ * @param sharedLotteryRepository Supplies the same lottery records used by other features.
+ * @param onOwnershipSnapshot Receives campsite document IDs grouped by their stored owner
+ * after each successful campsite snapshot. [UserRepository] uses these IDs for older profiles.
  */
-class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
-                         sharedLotteryRepository: LotteryRepository? = null) {
+class CampsiteRepository(
+    private val db: FirebaseFirestore = Firebase.firestore,
+    sharedLotteryRepository: LotteryRepository? = null,
+    onOwnershipSnapshot: (Map<String, List<String>>) -> Unit = {}
+) {
     private val campsiteRef = db.collection("campsites")
 
     private val _campsites = mutableStateListOf<Campsite>()
@@ -49,6 +57,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private var exposedCampsites: List<Campsite> = emptyList()
     private var exposedCampsitesMap: Map<String, Campsite> = emptyMap()
 
+    /** Rebuilds the list and document-ID lookup once per revision, including changes to attached lotteries and schedules. */
     private fun refreshExposedCopies() {
         val revision = readRelationsRevision()
         if (revision != exposedRevision) {
@@ -58,24 +67,28 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         }
     }
 
+    /** Latest list of loaded campsites with their attached lotteries and booking schedules. */
     val campsites: List<Campsite>
         get() {
             refreshExposedCopies()
             return exposedCampsites
         }
 
+    /** Latest campsite records keyed by Firestore document ID for details and ownership lookups. */
     val campsitesMap: Map<String, Campsite>
         get() {
             refreshExposedCopies()
             return exposedCampsitesMap
         }
 
+    /** Most recent availability catalog, including the loading or error state shown by the campsite list. */
     var bookingSchedules by mutableStateOf(BookingScheduleRepository.Catalog())
         private set
     private val scheduleRepository = BookingScheduleRepository(db)
     private val lotteryRepository = sharedLotteryRepository ?: LotteryRepository(db, campsiteLookup = { _campsitesMap[it] })
     private val lotteryCollectionListener = lotteryRepository.observeLotteries { populateCollections() }
 
+    /** Attaches the matching lotteries and booking schedules to each loaded campsite and advances the revision. */
     private fun populateCollections() {
         _campsitesMap.forEach { (id, campsite) ->
             campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
@@ -89,6 +102,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
     private var closed = false
     private val campsiteListener: ListenerRegistration
 
+    /** Releases the campsite, lottery and schedule listeners when the owning activity is destroyed. */
     fun close() {
         closed = true
         scheduleGeneration++
@@ -98,6 +112,10 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         lotteryRepository.close()
     }
 
+    /**
+     * Restarts the schedule listener while keeping previously loaded availability visible.
+     * Callbacks from a replaced listener are ignored.
+     */
     fun retryBookingSchedules() {
         if (closed) return
         val generation = ++scheduleGeneration
@@ -122,33 +140,50 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         lotteryRepository.startListening()
         retryBookingSchedules()
         campsiteListener = campsiteRef.addSnapshotListener { snapshot, error ->
-            if (error != null) {
+            if (error != null || snapshot == null) {
                 return@addSnapshotListener
             }
 
             _campsites.clear()
             _campsitesMap.clear()
 
-            snapshot?.documents?.forEach { document ->
+            val campsiteIdsByOwner = mutableMapOf<String, MutableList<String>>()
+            snapshot.documents.forEach { document ->
                 val campsite = document.toObject(Campsite::class.java)
                 if (campsite != null) {
                     _campsites.add(campsite)
                     _campsitesMap[document.id] = campsite
+                    if (campsite.ownerID.isNotBlank()) {
+                        campsiteIdsByOwner.getOrPut(campsite.ownerID) { mutableListOf() }.add(document.id)
+                    }
                 }
             }
 
             campsitesRevision++   // campsites changed: make the exposed copies refresh
+            onOwnershipSnapshot(campsiteIdsByOwner)
             lotteryRepository.refreshReferences()
             populateCollections()
         }
     }
 
-    fun addCampsite(campsite: Campsite): Boolean {
-        if (campsite.name.isBlank()) {
-            return false   // the name is the document id, so it can't be empty
+    /**
+     * Registers a campsite and adds its name to the owner's stored campsite IDs in one transaction.
+     * The registration form awaits the returned task before navigating back. An existing listing
+     * with the same name or a missing owner profile causes the transaction to fail.
+     * Firestore saves [Campsite.tags] as an array.
+     */
+    fun addCampsite(campsite: Campsite): Task<Void> {
+        if (campsite.name.isBlank() || '/' in campsite.name || campsite.ownerID.isBlank() || '/' in campsite.ownerID) {
+            return Tasks.forException(IllegalArgumentException("A valid campsite name and owner are required."))
         }
-        campsiteRef.document(campsite.name).set(campsite)
-        return true
+        val site = campsiteRef.document(campsite.name)
+        val owner = db.collection("users").document(campsite.ownerID)
+        return db.runTransaction { transaction ->
+            check(!transaction.get(site).exists()) { "A campsite with that name already exists" }
+            transaction.set(site, campsite)
+            transaction.update(owner, "campsiteIds", FieldValue.arrayUnion(campsite.name))
+            null
+        }
     }
 
     /**
@@ -168,7 +203,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
      * Updates a campsite's editable details in one transaction.
      * Reducing occupancy is checked against the campsite's lotteries first.
      *
-     * @param photo A new encoded photo, or null to keep the current one.
+     * @param tags Individual keywords to store in the campsite's tags array.
      * @return Task that fails if the details are invalid or the campsite no longer exists.
      */
     fun updateCampsiteDetails(
@@ -176,9 +211,8 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         location: CampsiteLocation,
         description: String,
         occupancy: Int,
-        tags: String,
-        termsAndConditions: String? = null,
-        photo: String? = null
+        tags: List<String>,
+        termsAndConditions: String? = null
     ): Task<Void> {
         if (campsiteName.isBlank() || '/' in campsiteName || occupancy < 1) {
             return Tasks.forException(IllegalArgumentException("Set a valid campsite and a positive occupancy."))
@@ -188,9 +222,8 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
             "location" to location,
             "description" to description,
             "occupancy" to occupancy,
-            "tags" to tags
-        ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap()) +
-                (photo?.let { mapOf("photo" to it) } ?: emptyMap())
+            "tags" to tags.toList()
+        ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap())
         return db.runTransaction { transaction ->
             val current = transaction.get(document)
             check(current.exists()) { "The campsite no longer exists." }
@@ -215,13 +248,29 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         return true
     }
 
-    fun deleteCampsite(campsite: Campsite){
-        campsiteRef.document(campsite.name).delete()
-    }
-
-    fun deleteCampsitesByOwner(ownerID: String) {
-        campsitesMap.values.filter { it.ownerID == ownerID }
-            .forEach(::deleteCampsite)
+    /**
+     * Deletes the campsite and removes its ID from the stored owner's profile in one transaction.
+     * An already missing campsite succeeds. An ownership change fails the task before either write.
+     */
+    fun deleteCampsite(campsite: Campsite): Task<Void> {
+        if (campsite.name.isBlank() || '/' in campsite.name) {
+            return Tasks.forException(IllegalArgumentException("Invalid campsite name."))
+        }
+        val site = campsiteRef.document(campsite.name)
+        return db.runTransaction { transaction ->
+            val saved = transaction.get(site)
+            if (!saved.exists()) return@runTransaction null
+            val ownerId = saved.getString("ownerID").orEmpty()
+            check(ownerId == campsite.ownerID) { "The campsite owner has changed." }
+            if (ownerId.isNotBlank() && '/' !in ownerId) {
+                val owner = db.collection("users").document(ownerId)
+                if (transaction.get(owner).exists()) {
+                    transaction.update(owner, "campsiteIds", FieldValue.arrayRemove(campsite.name))
+                }
+            }
+            transaction.delete(site)
+            null
+        }
     }
 
     /**
@@ -231,39 +280,4 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
      * @return The campsite, or null if none has that name.
      */
     fun findCampsite(campsiteName : String) : Campsite? = campsitesMap[campsiteName]
-
-    /**
-     * Checks if any campsite in the list is already in a lottery.
-     *
-     * @param names the campsite names to check
-     * @return true if at least one of them is in a lottery, false if none are
-     */
-    fun anyInLottery(names: List<String>): Boolean {
-        for (name in names) {
-            if (!campsiteExists(name)) {
-                return true   // doesn't exist
-            }
-            if (isInLottery(name)) {
-                return true   // already in a lottery
-            }
-        }
-        return false
-    }
-    /**
-     * Checks if a campsite is already in a lottery.
-     *
-     * This looks at the inLottery flag of the campsites already loaded from
-     * Firestore, it does not make a new request to the database.
-     *
-     * @param campsiteName the name of the campsite, which is also its document id
-     * @return true if the campsite exists and is in a lottery, false if it is not
-     * in a lottery or does not exist
-     */
-    fun isInLottery(campsiteName: String): Boolean {
-        val campsite = findCampsite(campsiteName)
-        if (campsite == null) {
-            return false
-        }
-        return campsite.inLottery
-    }
 }

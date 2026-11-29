@@ -30,18 +30,10 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import com.google.android.gms.tasks.Task
 
 /**
- * ProfileScreen allows the user to view and update their profile.
- *
- * Profile screen displays the user's user type, name, email, and phone number. A user can
- * edit or delete their profile which updates Firestore. Deleting your profile redirects
- * you to the home screen where you have to sign up for a new profile.
- * If the passed [User] object is null, the screen displays an error message and prompts the user
- * to return to the Main Screen
- *
- * @param navController
- * @param userProfile The current user's [User] object
- * @param onUpdateUser writes the profile's editable fields
- * @param onDeleteUser deletes the profile and its related records
+ * Shows the current user's role, contact details and lottery alert preference.
+ * Saving sends the edited and original profiles to [onUpdateUser]. Confirming deletion calls
+ * [onDeleteUser] and clears the back stack after the task succeeds. A missing [userProfile]
+ * shows a link back to the dashboard.
  */
 @Composable
 fun ProfileScreen(

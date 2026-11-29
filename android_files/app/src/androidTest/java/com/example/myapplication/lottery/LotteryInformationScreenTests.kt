@@ -1,6 +1,7 @@
 package com.example.myapplication.lottery
 
 import com.example.myapplication.data.firebase.BookingScheduleRepository
+import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.navigation.compose.*
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.features.profile.JoinedLottery
@@ -109,7 +111,14 @@ class LotteryInformationScreenTests {
         // Like CampsiteRepository, hand the screen a new map object after a change,
         // so Compose doesn't skip it for receiving the same object.
         val liveCampsites = mutableStateOf(campsites, referentialEqualityPolicy())
-        compose.setContent { CampsiteListScreen(rememberNavController(), entrant, liveCampsites.value, false) }
+        compose.setContent {
+            CampsiteListScreen(
+                campsites = liveCampsites.value,
+                onOpenCampsite = {},
+                onBack = {},
+                currentLottery = { LotteryRepository.currentCampsiteLottery(it) }
+            )
+        }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 5 joined")
         node("campsiteCapacity_Pine").assertExists()
         compose.runOnIdle {
@@ -117,6 +126,45 @@ class LotteryInformationScreenTests {
             liveCampsites.value = campsites.toMap()
         }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 1 joined (full)")
+    }
+
+    @Test fun ownerCanOpenDetailsAndEditThenReturnToTheCampsiteList() {
+        val site = Campsite(name = "Pine Ridge #1", ownerID = owner.deviceID)
+        val otherSite = Campsite(name = "Birch", ownerID = "another-owner")
+        val profile = owner.copy(campsiteIds = listOf(site.name, otherSite.name, "Deleted campsite"))
+        val sites = listOf(site, otherSite).associateBy { it.name }
+        compose.setContent { app(profile, emptyList(), sites = sites) }
+
+        node("viewMyCampsites").performScrollTo().performClick()
+        compose.onNodeWithText("Displaying 1 campsites").assertExists()
+        val rowTag = "campsiteRow_${site.name}"
+        node("campsiteListScroll").performScrollToNode(hasTestTag(rowTag))
+        node(rowTag).performClick()
+
+        node("campsiteDetailsName").assertTextEquals(site.name)
+        node("editCampsiteButton").performScrollTo().performClick()
+        compose.onNodeWithText("Edit ${site.name}").assertExists()
+        node("cancelCampsiteEdits").performScrollTo().performClick()
+
+        node("returnFromCampsiteDetails").assertExists()
+        pressBack()
+        node(rowTag).assertExists()
+        node("campsiteRow_Birch").assertDoesNotExist()
+
+        node("registerNewCampsite").performClick()
+        node("registerCampsiteName").assertExists()
+        pressBack()
+        node(rowTag).assertExists()
+        pressBack()
+
+        node("campsiteSearch").performScrollTo().performClick()
+        compose.onNodeWithText("Displaying 2 campsites").assertExists()
+        node("campsiteListScroll").performScrollToNode(hasTestTag("campsiteRow_Birch"))
+        node("campsiteRow_Birch").performClick()
+        node("campsiteDetailsName").assertTextEquals("Birch")
+        node("editCampsiteButton").assertDoesNotExist()
+        node("returnFromCampsiteDetails").performScrollTo().performClick()
+        compose.onNodeWithText("Displaying 2 campsites").assertExists()
     }
 
     @Test fun mainScreenLotteryButtonNavigatesToInformation() {
@@ -287,14 +335,19 @@ class LotteryInformationScreenTests {
 
     /** Uses the production navigation controller, with repository fixtures instead of Firebase. */
     @Composable
-    private fun app(profile: User, records: List<Lottery>, results: List<AppNotification> = emptyList()) {
+    private fun app(
+        profile: User,
+        records: List<Lottery>,
+        results: List<AppNotification> = emptyList(),
+        sites: Map<String, Campsite> = campsites
+    ) {
         val repository = remember { mockk<LotteryRepository>(relaxed = true) }
         every { repository.allLotteries } returns records.associateBy { it.id }
         every { repository.listenerError } returns null
         every { repository.getOwnedLotteries(any(), any()) } answers {
             val current = firstArg<User?>()
             if (current?.userType?.trim()?.equals("campsite owner", true) == true)
-                records.filter { LotteryRepository.canViewLotteryWaitlist(current, it, campsites) }
+                records.filter { LotteryRepository.canViewLotteryWaitlist(current, it, sites) }
             else emptyList()
         }
         val userRepository = remember(profile) {
@@ -327,10 +380,14 @@ class LotteryInformationScreenTests {
             onUpdateUser = { _, _ -> error("Updating profiles is not part of this fixture") },
             findUser = { id -> profile.takeIf { it.deviceID == id } },
             getAndroidId = { profile.deviceID }, authState = auth,
-            getJoinedLotteries = userRepository::getJoinedLotteries,
-            getAllActiveLotteryWaitlists = userRepository::getAllActiveLotteryWaitlists,
-            getLotteryWaitlist = userRepository::getLotteryWaitlist,
-            campsites = campsites, findCampsite = { campsites[it] },
+            userRepository = userRepository,
+            campsiteRepository = remember(sites) {
+                mockk<CampsiteRepository>().also { repository ->
+                    every { repository.campsitesMap } returns sites
+                    every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
+                    every { repository.bookingSchedules } returns BookingScheduleRepository.Catalog()
+                }
+            },
             reservationRepository = remember { mockk<ReservationRepository>(relaxed = true) },
             scheduleRepository = remember { mockk<BookingScheduleRepository>(relaxed = true) },
             lotteryRepository = repository,

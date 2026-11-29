@@ -1,6 +1,8 @@
 package com.example.myapplication.frontEnd.screens.campsiteViews
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -10,95 +12,58 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.navigation.NavController
-import com.example.myapplication.features.campsite.Campsite
-import com.example.myapplication.features.campsite.CampsiteLocation
-import com.example.myapplication.features.profile.User
-import kotlinx.coroutines.launch
-import androidx.compose.ui.platform.LocalContext
-import com.example.myapplication.data.geocoding.AndroidAddressGeocoder
-import com.example.myapplication.features.campsite.AddressGeocoder
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.ui.unit.dp
+import com.example.myapplication.features.campsite.normalizeCampsiteTags
+import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
 
 /**
- * RegisterCampsiteScreen allows a campsite owner to register a new campsite in the app.
+ * Displays the registration fields and sends their raw values to [onSave] when Register is tapped.
+ * [CampsiteController.registerCampsite] validates the draft and records ownership.
  *
- * The owner enters a name, address, description, maximum occupancy, and optional tags.
- * The address is checked with the geocoder & its coordinates are stored with the campsite.
- * The new campsite is saved to Firestore with the current user's device ID as its owner.
- * Only campsite owners and admins can use this screen. Entrants will not be allowed
- * access to this screen, and will get an error message.
- *
- * Location picker is a separate case, and will not be implemented here.
- *
- * @param navController
- * @param userProfile The current user's [User] object.
- * @param onAddCampsite [CampsiteRepository] method to add a campsite to Firestore.
- * @param findCampsite [CampsiteRepository] method to find a campsite by name. Avoid overwriting
- * of existing campsites with the same name.
- *
+ * @param registrationUserId Identifies the profile whose draft is open. A null ID shows the access message.
+ * @param isSaving Disables Register while the flow waits for the controller.
+ * @param errorMessage The validation or save error to display alongside the draft.
+ * @param onBack Returns to the screen that opened registration.
  */
 @Composable
-fun RegisterCampsiteScreen(
-    navController: NavController,
-    userProfile: User?,
-    onAddCampsite: (Campsite) -> Unit,
-    findCampsite: (String) -> Campsite?,
-    geocoder: AddressGeocoder = LocalContext.current.let { context ->
-        remember(context) { AndroidAddressGeocoder(context) }
-    }
+internal fun RegisterCampsiteScreen(
+    registrationUserId: String?,
+    isSaving: Boolean,
+    errorMessage: String,
+    onSave: (CampsiteController.RegistrationDraft) -> Unit,
+    onBack: () -> Unit
 ) {
-    val canRegister = userProfile != null &&
-            (userProfile.userType == "campsite owner" || userProfile.userType == "admin")
-
-    if (userProfile == null || !canRegister) {
+    if (registrationUserId == null) {
         CampsiteFormLayout {
             Text("Only campsite owners can register a campsite")
 
             Button(
-                onClick = { navController.popBackStack() },
+                onClick = onBack,
                 modifier = Modifier.testTag("registerCampsiteErrorReturn")
             ) {
                 Text("Go Back")
             }
         }
-    } else {
-        RegisterCampsiteForm(navController, userProfile, onAddCampsite, findCampsite, geocoder)
+        return
     }
-}
-
-@Composable
-private fun RegisterCampsiteForm(
-    navController: NavController,
-    userProfile: User,
-    onAddCampsite: (Campsite) -> Unit,
-    findCampsite: (String) -> Campsite?,
-    geocoder: AddressGeocoder = LocalContext.current.let { context ->
-        remember(context) { AndroidAddressGeocoder(context) }
+    var name by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var addressNumber by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var streetName by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var city by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var province by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var description by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var occupancy by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var tags by rememberSaveable(registrationUserId, stateSaver = CampsiteTagSaver) {
+        mutableStateOf(emptyList<String>())
     }
-) {
-    var name by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var addressNumber by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var streetName by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var city by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var province by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var description by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var occupancy by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var tags by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var policies by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var errorMessage by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
-    var isSaving by remember { mutableStateOf(false) }
-    var photo by remember { mutableStateOf("") }
-
-    val scope = rememberCoroutineScope()
+    var tagDraft by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var policies by rememberSaveable(registrationUserId) { mutableStateOf("") }
+    var photo by remember(registrationUserId) { mutableStateOf("") }
 
     CampsiteFormLayout {
         Text("Register Campsite", style = MaterialTheme.typography.headlineSmall)
@@ -167,11 +132,12 @@ private fun RegisterCampsiteForm(
             modifier = Modifier.fillMaxWidth().testTag("registerCampsiteOccupancy")
         )
 
-        OutlinedTextField(
-            value = tags,
-            onValueChange = { tags = it },
-            label = { Text("Tags (optional)") },
-            modifier = Modifier.fillMaxWidth().testTag("registerCampsiteTags")
+        CampsiteTagInput(
+            tags = tags,
+            draft = tagDraft,
+            onTagsChange = { tags = it },
+            onDraftChange = { tagDraft = it },
+            fieldTag = "registerCampsiteTags"
         )
 
         OutlinedTextField(
@@ -195,53 +161,20 @@ private fun RegisterCampsiteForm(
         Button(
             enabled = !isSaving,
             onClick = {
-                val newName = name.trim()
-                val newAddressNumber = addressNumber.trim()
-                val newStreetName = streetName.trim()
-                val newCity = city.trim()
-                val newProvince = province.trim()
-                val newAddress = "$newAddressNumber $newStreetName, $newCity, $newProvince"
-                val newDescription = description.trim()
-                val newOccupancy = occupancy.trim().toIntOrNull()
-
-                if (newName.isEmpty() || newAddressNumber.isEmpty() || newStreetName.isEmpty() ||
-                    newCity.isEmpty() || newProvince.isEmpty() || newDescription.isEmpty()) {
-                    errorMessage = "Fill in the name, address, city, province and description"
-                } else if (newName.contains("/")) {
-                    // name is used as the Firestore document ID, cant contain "/"
-                    errorMessage = "The name cannot contain a /"
-                } else if (newOccupancy == null || newOccupancy <= 0) {
-                    errorMessage = "Maximum occupancy must be a positive number"
-                } else if (findCampsite(newName) != null) {
-                    errorMessage = "A campsite with that name already exists"
-                } else {
-                    errorMessage = ""
-                    isSaving = true
-
-                    scope.launch {
-                        val coordinates = geocoder.findCoordinates(newAddress)
-
-                        if (coordinates == null) {
-                            errorMessage = "Could not find that address. Enter a full street address," +
-                                    " e.g. 20922 62 Ave NW"
-                            isSaving = false
-                        } else {
-                            val newCampsite = Campsite(
-                                name = newName,
-                                location = CampsiteLocation(newAddress).withCoordinates(coordinates),
-                                description = newDescription,
-                                occupancy = newOccupancy,
-                                photo = photo,
-                                tags = tags.trim(),
-                                termsAndConditions = policies.trim(),
-                                ownerID = userProfile.deviceID
-                            )
-
-                            onAddCampsite(newCampsite)
-                            navController.popBackStack()
-                        }
-                    }
-                }
+                tags = normalizeCampsiteTags(tags + tagDraft)
+                tagDraft = ""
+                onSave(CampsiteController.RegistrationDraft(
+                    name = name,
+                    addressNumber = addressNumber,
+                    streetName = streetName,
+                    city = city,
+                    province = province,
+                    description = description,
+                    occupancy = occupancy,
+                    tags = tags,
+                    policies = policies,
+                    photo = photo
+                ))
             },
             modifier = Modifier.testTag("registerCampsiteButton")
         ) {
@@ -249,7 +182,7 @@ private fun RegisterCampsiteForm(
         }
 
         Button(
-            onClick = { navController.popBackStack() },
+            onClick = onBack,
             modifier = Modifier.testTag("cancelRegisterCampsite")
         ) {
             Text("Cancel")

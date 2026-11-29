@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -44,7 +46,7 @@ fun CampsitePhotoPicker(
     val scope = rememberCoroutineScope()
     var processing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val preview = remember(photo) { CampsitePhotoCodec.decode(photo) }
+    val preview = if (showPreview) rememberCampsitePhoto(photo) else CampsitePhotoState.Unavailable
 
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -62,13 +64,22 @@ fun CampsitePhotoPicker(
     }
 
     Column {
-        if (showPreview && preview != null) {
-            Image(
-                bitmap = preview.asImageBitmap(),
-                contentDescription = "Selected campsite photo",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(160.dp).testTag("photoPreview")
-            )
+        if (preview != CampsitePhotoState.Unavailable) {
+            Box(
+                modifier = Modifier.fillMaxWidth().height(160.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                if (preview is CampsitePhotoState.Ready) {
+                    Image(
+                        bitmap = preview.bitmap.asImageBitmap(),
+                        contentDescription = "Selected campsite photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().testTag("photoPreview")
+                    )
+                } else {
+                    Text("Loading photo...")
+                }
+            }
             Spacer(modifier = Modifier.height(8.dp))
         }
         Button(

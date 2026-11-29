@@ -12,8 +12,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.then
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.navigation.compose.rememberNavController
-import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.campsiteViews.RegisterCampsiteScreen
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,10 +58,11 @@ class CampsiteAdaptiveLayoutTest {
                 DeviceConfigurationOverride.ForcedSize(size) then DeviceConfigurationOverride.FontScale(fontScale)
             ) {
                 RegisterCampsiteScreen(
-                    navController = rememberNavController(),
-                    userProfile = User(userType = "campsite owner", deviceID = "owner"),
-                    onAddCampsite = {},
-                    findCampsite = { null }
+                    registrationUserId = "owner",
+                    isSaving = false,
+                    errorMessage = "",
+                    onSave = {},
+                    onBack = {}
                 )
             }
         }

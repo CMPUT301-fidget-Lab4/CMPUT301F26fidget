@@ -208,6 +208,7 @@ data class Reservation(
         return true
     }
 
+    /** Frees capacity only when the schedule, entrant, campsite and both dates match this reservation. */
     private fun releaseBooking(schedule: BookingSchedule<Lottery>): Boolean {
         if (schedule.registration.id != lotteryId) return false
         val booked = schedule.getBookings().singleOrNull { it.entrantId == entrantId } ?: return false
@@ -236,6 +237,7 @@ data class Reservation(
         return true
     }
 
+    /** Records a successful state transition and refreshes its modification time. */
     private fun moveTo(next: ReservationStatus) {
         status = next
         updatedAt = System.currentTimeMillis()

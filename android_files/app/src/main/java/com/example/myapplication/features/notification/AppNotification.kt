@@ -1,8 +1,8 @@
 package com.example.myapplication.features.notification
 
 /**
- * Result notifications for 1 entrant. Stored at notifications/{lotteryId_{userId}.
- * Every field has a default so Firestore can rebuild it with toObject().
+ * One entrant's lottery result. The document at `notifications/{lotteryId}_{userId}`
+ * belongs to [userId]. [type] holds `WIN` or `LOSE`, and [message] is shown in the inbox.
  */
 data class AppNotification(
     var id: String = "",
@@ -31,6 +31,11 @@ fun buildResultNotifications(
             losers.map { make(it, "LOSE", "You weren't selected in the lottery for $campsiteName.") }
 }
 
+/**
+ * The current state of one profile's notification inbox. [userId] identifies the intended
+ * recipient, allowing screens to drop results from a previous profile. [loading],
+ * [loadFailed], and [fromCache] let the UI explain the status of [notifications].
+ */
 data class LotteryNotificationInbox(
     val userId: String? = null,
     val notifications: List<AppNotification> = emptyList(),

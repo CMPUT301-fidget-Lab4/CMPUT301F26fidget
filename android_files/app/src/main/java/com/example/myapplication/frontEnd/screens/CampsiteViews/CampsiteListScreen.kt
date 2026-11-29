@@ -1,6 +1,5 @@
 package com.example.myapplication.frontEnd.screens.campsiteViews
 
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,14 +27,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.navigation.NavController
+import com.example.myapplication.core.datetime.AlbertaTime
+import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
-import com.example.myapplication.data.firebase.BookingScheduleRepository
-import com.example.myapplication.data.firebase.LotteryRepository.Companion.currentCampsiteLottery
-import com.example.myapplication.core.datetime.AlbertaTime
-import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryInfoDateFormat
 import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryRegistrationStatus
 import com.example.myapplication.frontEnd.screens.LotteryViews.waitlistSummary
@@ -46,25 +42,24 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * CampsiteListScreen displays a list of campsites.
+ * Displays the [campsites] supplied by either Search for campsites or View my campsites.
+ * The user can filter this list by location, minimum capacity and date. Tapping a row
+ * calls [onOpenCampsite] with its campsite name, the document ID used to open the details screen.
  *
- * Entrants use it to view all campsites, whereas Campsite owners use it to view their own
- * campsites. Campsite owners also have a Register new campsite button, which opens the
- * register screen.
- *
- * @param navController
- * @param userProfile: the current user's [User] object.
- * @param campsites: All campsites from [CampsiteRepository].
- * @param ownedOnly: If true, only campsites owned by the current user are shown.
+ * @param onRegisterCampsite Shows the registration button when the route supplies this action.
+ * @param currentLottery Supplies each row's lottery summary.
+ * @param bookingSchedules Loaded stay windows and the status of the latest availability check.
+ * @param onRetrySchedules Requests another availability check after a schedule load failure.
+ * @param onBack Returns to the dashboard.
  */
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CampsiteListScreen(
-    navController: NavController,
-    userProfile: User?,
     campsites: Map<String, Campsite>,
-    ownedOnly: Boolean,
+    onOpenCampsite: (String) -> Unit,
+    onBack: () -> Unit,
+    currentLottery: (Campsite) -> Lottery?,
+    onRegisterCampsite: (() -> Unit)? = null,
     bookingSchedules: BookingScheduleRepository.Catalog = BookingScheduleRepository.Catalog(),
     onRetrySchedules: () -> Unit = {}
 ) {
@@ -72,13 +67,11 @@ fun CampsiteListScreen(
     var draft by rememberSaveable(stateSaver = CampsiteFilterSaver) { mutableStateOf(CampsiteFilter()) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    val shownCampsites = campsites.entries.filter { !ownedOnly || it.value.ownerID == userProfile?.deviceID }
-        .filter { (id, campsite) ->
-            matchesLocation(campsite, filter.location) &&
-                    matchesCapacity(campsite, filter.capacity) &&
-                    matchesDate(id, campsite, filter.date, bookingSchedules.byCampsite)
-        }
-        .map { it.value }
+    val shownCampsites = campsites.entries.filter { (id, campsite) ->
+        matchesLocation(campsite, filter.location) &&
+            matchesCapacity(campsite, filter.capacity) &&
+            matchesDate(id, campsite, filter.date, bookingSchedules.byCampsite)
+    }.map { it.value }
     AdaptiveContent {
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("campsiteListScroll"),
@@ -121,38 +114,25 @@ fun CampsiteListScreen(
                     horizontalArrangement = Arrangement.spacedBy(AppLayout.Small, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
                 ) {
-                    if (userProfile?.userType == "campsite owner" || userProfile?.userType == "admin") {
+                    if (onRegisterCampsite != null) {
                         Button(
-                            onClick = { navController.navigate("RegisterCampsite") },
+                            onClick = onRegisterCampsite,
                             modifier = Modifier.testTag("registerNewCampsite")
                         ) { Text("Register a new campsite") }
                     }
                     Button(
-                        onClick = { navController.popBackStack() },
+                        onClick = onBack,
                         modifier = Modifier.testTag("returnFromCampsiteList")
                     ) { Text("Back To Main Screen") }
                 }
             }
             items(shownCampsites) { campsite ->
-                Column(modifier = Modifier.fillMaxWidth().clickable {
-                    navController.navigate("CampsiteDetails/${Uri.encode(campsite.name)}") }
-                    .testTag("campsiteRow_${campsite.name}") // for testing
-                ) {
-
-                    Text(campsite.name)
-                    Text("Campsite capacity: ${campsite.occupancy} people", modifier = Modifier.testTag("campsiteCapacity_${campsite.name}"))
-                    val lottery = currentCampsiteLottery(campsite)
-                    when {
-                        campsite.lotteryCollection == null -> Text("Loading waitlist information...")
-                        lottery == null -> Text("No active lottery")
-                        else -> {
-                            Text(waitlistSummary(lottery), modifier = Modifier.testTag("campsiteWaitlist_${campsite.name}"))
-                            if (lottery.campsiteIds.size > 1) Text("Shared across ${lottery.campsiteIds.size} campsites")
-                            Text(lotteryRegistrationStatus(lottery, LocalDateTime.now(AlbertaTime.zone)))
-                            Text("Registration ends: ${lottery.period.registrationEnd.format(lotteryInfoDateFormat)} (Alberta time)")
-                        }
-                    }
-                }
+                CampsiteListRow(
+                    name = campsite.name,
+                    occupancy = campsite.occupancy,
+                    lottery = currentLottery(campsite),
+                    onOpenCampsite = onOpenCampsite
+                )
             }
         }
     }
@@ -168,6 +148,36 @@ fun CampsiteListScreen(
     }
 }
 
+/**
+ * Shows one campsite's capacity and its current lottery summary. Tapping anywhere in
+ * the row sends [name], the campsite's document ID, to [onOpenCampsite] to open its full details.
+ */
+@Composable
+private fun CampsiteListRow(
+    name: String,
+    occupancy: Int,
+    lottery: Lottery?,
+    onOpenCampsite: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onOpenCampsite(name) }
+            .testTag("campsiteRow_$name")
+    ) {
+        Text(name)
+        Text("Campsite capacity: $occupancy people", modifier = Modifier.testTag("campsiteCapacity_$name"))
+        if (lottery == null) {
+            Text("No active lottery")
+        } else {
+            Text(waitlistSummary(lottery), modifier = Modifier.testTag("campsiteWaitlist_$name"))
+            if (lottery.campsiteIds.size > 1) Text("Shared across ${lottery.campsiteIds.size} campsites")
+            Text(lotteryRegistrationStatus(lottery, LocalDateTime.now(AlbertaTime.zone)))
+            Text("Registration ends: ${lottery.period.registrationEnd.format(lotteryInfoDateFormat)} (Alberta time)")
+        }
+    }
+}
+
+/** Explains how loading, cached schedules or a refresh failure affect the date filter. Returns null for a current catalog. */
 internal fun BookingScheduleRepository.Catalog.availabilityMessage(): String? = when {
     error != null && schedules == null -> "Couldn't verify date availability. Showing location and capacity matches."
     error != null -> "Couldn't refresh date availability. Showing previously loaded matches."
@@ -177,12 +187,14 @@ internal fun BookingScheduleRepository.Catalog.availabilityMessage(): String? = 
     else -> null
 }
 
+/** Search criteria shared by the draft and applied filters. A blank location or null date or capacity leaves that criterion open. */
 data class CampsiteFilter(
     val location: String = "",
     val date: LocalDate? = null,
     val capacity: Int? = null
 )
 
+/** Stores both draft and applied filter values across recreation using strings that Compose can save. */
 private val CampsiteFilterSaver = listSaver<CampsiteFilter, String>(
     save = { listOf(it.location, it.date?.toString().orEmpty(), it.capacity?.toString().orEmpty()) },
     restore = {
@@ -206,7 +218,7 @@ internal fun matchesLocation(campsite: Campsite, query: String): Boolean {
 internal fun matchesCapacity(campsite: Campsite, minimum: Int?): Boolean =
     minimum == null || campsite.occupancy >= minimum
 
-/** Some stay window for this campsite covers the day and still has room. */
+/** Checks whether a stay window has room on the requested date. Before schedules load, location and capacity matches remain visible. */
 internal fun matchesDate(
     id: String,
     campsite: Campsite,
@@ -217,6 +229,7 @@ internal fun matchesDate(
     return schedules[id].orEmpty().any { it.availableDates(id, campsite.occupancy).contains(date) }
 }
 
+/** Edits [draft] and emits separate Apply and Reset events so typing alone keeps the currently displayed results. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterBar(

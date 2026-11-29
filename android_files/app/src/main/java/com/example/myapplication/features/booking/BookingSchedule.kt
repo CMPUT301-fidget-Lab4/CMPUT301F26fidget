@@ -39,6 +39,7 @@ class BookingSchedule<RegistrationType : Any>(
     fun periodFor(campsiteId: String): Booking =
         campsitePeriods[campsiteId] ?: Booking(campsiteId = campsiteId, startDate = bookingStart, endDate = bookingEnd)
 
+    /** Returns a validation message if any selected campsite's stay window or the default window starts before registration closes. */
     internal fun registrationEndError(registrationEnd: LocalDateTime, campsiteIds: List<String>): String? =
         if (bookingStart.isBefore(registrationEnd) ||
             campsiteIds.any { campsitePeriods[it]?.startDate?.isBefore(registrationEnd) == true }
@@ -67,12 +68,15 @@ class BookingSchedule<RegistrationType : Any>(
             require(endDate.isAfter(startDate)) { "End date must be after start date." }
         }
 
+        /** Checks this stay window against the lottery deadline and the full-night requirement. */
         fun validationError(registrationEnd: LocalDateTime): String? =
             validationError(startDate, endDate, registrationEnd)
 
+        /** True when the whole positive-length stay fits within this window, including an exact checkout at its end. */
         fun contains(start: LocalDateTime, end: LocalDateTime): Boolean =
             end.isAfter(start) && !start.isBefore(startDate) && !end.isAfter(endDate)
 
+        /** True when the intervals share time. One stay may start at the exact time another ends. */
         fun overlaps(other: Booking): Boolean =
             startDate.isBefore(other.endDate) && endDate.isAfter(other.startDate)
 
@@ -220,6 +224,7 @@ class BookingSchedule<RegistrationType : Any>(
     fun bookedDates(campsiteId: String): List<LocalDate> =
         daysInPeriod(campsiteId).filter { bookingsOn(campsiteId, it).isNotEmpty() }
 
+    /** Enumerates arrival dates whose entire midnight-to-midnight night fits inside the campsite's effective stay window. */
     private fun daysInPeriod(campsiteId: String): List<LocalDate> {
         val period = periodFor(campsiteId)
         val days = mutableListOf<LocalDate>()

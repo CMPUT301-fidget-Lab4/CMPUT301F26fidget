@@ -214,8 +214,13 @@ class ReservationRepository(
         return true
     }
 
+    /** Checks that an ID can be used as one Firestore document path segment. */
     private fun isDocumentId(value: String): Boolean = value.isNotBlank() && '/' !in value
 
+    /**
+     * Sends a reservation query's results newest first and reports whether they came from cache.
+     * A failed query or unreadable record calls [onError] and leaves the caller's previous list intact.
+     */
     private fun listen(
         query: Query,
         onError: (Exception) -> Unit,

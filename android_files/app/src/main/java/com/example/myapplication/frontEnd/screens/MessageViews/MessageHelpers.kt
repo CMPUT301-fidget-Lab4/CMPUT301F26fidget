@@ -24,6 +24,7 @@ import java.time.format.DateTimeFormatter
 private val timeOnly = DateTimeFormatter.ofPattern("h:mm a")
 private val dateAndTime = DateTimeFormatter.ofPattern("MMM d, h:mm a")
 
+/** Displays [title], an optional [subtitle], and the caller's scrollable message rows with a Back button. */
 @Composable
 internal fun MessageListLayout(
     title: String,

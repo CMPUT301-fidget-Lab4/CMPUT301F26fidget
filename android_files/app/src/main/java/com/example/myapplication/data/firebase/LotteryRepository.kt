@@ -46,6 +46,7 @@ private class LotteryCopies(
     val campsiteIds: List<String>
 )
 
+/** Parsed registration dates, winner count and capacity used to save a validated listing edit. */
 private data class ListingDetails(
     val registrationStart: LocalDateTime,
     val registrationEnd: LocalDateTime,
@@ -74,9 +75,12 @@ class LotteryRepository(
     private val campsitesCollection = db.collection("campsites")
 
     private val _allLotteries = mutableStateMapOf<String, Lottery>()
+    /** Locally observed lotteries keyed by lottery ID. Shared campsites resolve to the same lottery entry. */
     val allLotteries: Map<String, Lottery> get() = java.util.Collections.unmodifiableMap(_allLotteries)
+    /** True once a lottery snapshot has been processed, including a snapshot containing zero listings. */
     var lotteriesLoaded by mutableStateOf(false)
         private set
+    /** Most recent failure while listening to or reading lottery records. Previously loaded records can still be displayed. */
     var listenerError: Exception? by mutableStateOf(null)
         private set
     private var lotteryListener: ListenerRegistration? = null
@@ -96,8 +100,12 @@ class LotteryRepository(
         return ListenerRegistration { collectionListeners.remove(onChange) }
     }
 
-    // Citation from ChatGpt
 
+    /**
+     * Observes current and archived lottery documents across campsites. Prefers the primary copy
+     * for each lottery ID and notifies observers when the local records change. Repeated calls
+     * reuse the active listener.
+     */
     fun startListening() {
         if (lotteryListener != null) return
         lotteryListener = db.collectionGroup("lottery").addSnapshotListener { snapshot, error ->
@@ -148,14 +156,17 @@ class LotteryRepository(
         if (changed) collectionListeners.forEach { it() }
     }
 
+    /** Removes the Firestore lottery listener and leaves the last loaded records available to readers. */
     fun close() { lotteryListener?.remove(); lotteryListener = null }
 
     /** The time zone used for registration dates and times. */
     private val registrationZone = AlbertaTime.zone
 
+    /** Returns the current lottery document reference under the named campsite. */
     private fun lotteryDocument(campsiteName: String) =
         campsitesCollection.document(campsiteName).collection("lottery").document("current")
 
+    /** Returns the archived copy for a specific lottery previously hosted at the named campsite. */
     private fun historicalLotteryDocument(campsiteName: String, lotteryId: String) =
         campsitesCollection.document(campsiteName).collection("lottery").document("history_$lotteryId")
 
@@ -193,6 +204,11 @@ class LotteryRepository(
         }
     }
 
+    /**
+     * Rechecks the lottery and participating campsites in a transaction before drawing. A committed
+     * draw records the winners, creates their reservation invitations, and queues results for delivery.
+     * A previously drawn lottery with stale campsite flags can be repaired without drawing again.
+     */
     internal fun drawLottery(lotteryId: String, campsiteId: String): Task<LotteryDrawOutcome> =
         db.runTransaction<LotteryDrawOutcome> { transaction ->
             val skipped = LotteryDrawOutcome.Skipped(lotteryId)
@@ -256,9 +272,11 @@ class LotteryRepository(
             LotteryDrawOutcome.Committed(lotteryId)
         }
 
+    /** Returns true once registration has ended for a lottery configured to select at least one winner. */
     private fun isDrawDue(lottery: Lottery, now: LocalDateTime): Boolean =
         lottery.numWinners > 0 && !now.isBefore(lottery.period.registrationEnd)
 
+    /** Returns the delay before a draw, zero for immediately due work, or null when the listing needs no work. */
     private fun drawCandidateDelayMillis(lottery: Lottery, hasStaleFlag: Boolean, now: LocalDateTime): Long? =
         when {
             lottery.drawn && hasStaleFlag -> 0L
@@ -267,6 +285,7 @@ class LotteryRepository(
             else -> Duration.between(now, lottery.period.registrationEnd).toMillis().coerceAtLeast(1)
         }
 
+    /** Shuffles the entrant IDs and selects up to the configured winner count and smallest campsite capacity. */
     private fun selectWinners(
         entrantIds: List<String>,
         configuredWinnerCount: Int,
@@ -316,10 +335,14 @@ class LotteryRepository(
     // Joining and leaving the waitlist
 
     /**
-     * Removes the user from every campsite's waitlist and their saved joined lotteries.
-     * Updates the local user only after the transaction commits.
-     * Calls [onResult] with false if the user cannot leave or the transaction fails.
-     * [expectedLotteryId] rejects a replacement lottery when the screen is stale.
+     * Removes the user from the lottery waitlist across every participating campsite
+     * and updates their saved joined lotteries in the same transaction.
+     * Updates the supplied user's local joined lotteries after the transaction commits.
+     *
+     * @param campsiteName Name of a campsite participating in the lottery.
+     * @param user Member requesting removal from the waitlist.
+     * @param expectedLotteryId Displayed lottery ID, or null to use the current lottery.
+     * @param onResult Receives true after removal commits, or false if it is rejected or fails.
      */
     fun leaveLotteryWaitlist(
         campsiteName: String,
@@ -398,14 +421,20 @@ class LotteryRepository(
 
 
     /**
-     * Adds an entrant or admin to the lottery waitlist in Firestore, then updates
-     * the supplied User object's joinedLotteries after the transaction succeeds.
+     * Handles the Join Waitlist tap from campsite details. The request identifies the campsite,
+     * the user asking to join and the lottery that was on screen when they tapped.
      *
-     * @param campsiteName the campsite associated with the lottery
-     * @param user the user joining the waitlist
-     * @param onResult gets true if the user joined, or false if the user is not an
-     * entrant or admin, they created/own the lottery or a participating campsite,
-     * the lottery can't be joined, or the operation failed
+     * Rechecks the lottery ID, registration window, capacity, ownership, winner and waitlist
+     * membership, and the stored user's role and joined lotteries against Firestore records.
+     * On success, one transaction adds the user's device ID to every participating lottery copy
+     * and the lottery ID to the user's profile. The callback lets the route update the screen.
+     *
+     * @param campsiteName Name of a campsite participating in the lottery.
+     * @param user Profile requesting a spot on the waitlist.
+     * @param expectedLotteryId Displayed lottery ID used to guard against a changed listing.
+     * @param onResult Receives [JoinWaitlistResult.JOINED] after commit, [JoinWaitlistResult.LISTING_CHANGED]
+     * if the displayed lottery can no longer be resolved, [JoinWaitlistResult.INELIGIBLE] if a join rule
+     * fails, or [JoinWaitlistResult.FAILED] if Firestore fails the transaction.
      */
     fun joinLotteryWaitlist(
         campsiteName: String,
@@ -494,8 +523,6 @@ class LotteryRepository(
         }
     }
 
-    private fun canEnterLottery(userType: String): Boolean = userType.trim().lowercase() in setOf("entrant", "admin")
-
     /** Owners see their available campsites; admins can choose any available campsite. */
     fun availableCampsiteNames(user: User, campsites: Map<String, Campsite>): List<String> {
         if (!canCreateLotteries(user) || !isValidDocumentId(user.deviceID)) return emptyList()
@@ -571,20 +598,27 @@ class LotteryRepository(
     private fun hasActiveLottery(campsite: Campsite): Boolean =
         campsite.lotteryCollection?.takeIf { it.isNotEmpty() }?.any { !it.drawn } ?: campsite.inLottery
 
+    /** Checks the profile role before offering lottery creation to an admin or campsite owner. */
     private fun canCreateLotteries(user: User): Boolean =
         user.userType.equals("admin", ignoreCase = true) ||
             user.userType.equals("campsite owner", ignoreCase = true)
 
+    /** Allows an administrator or the campsite's recorded owner to select it during lottery creation. */
     private fun canManageCampsite(user: User, campsite: Campsite): Boolean =
         user.userType.equals("admin", ignoreCase = true) || campsite.ownerID == user.deviceID
 
 
+    /** Parses a local date and time entered in the creation form, returning null for invalid input. */
     private fun parseDateTime(value: String): LocalDateTime? = try {
         LocalDateTime.parse(value)
     } catch (_: DateTimeParseException) {
         null
     }
 
+    /**
+     * Checks the creation form before submission, including default and campsite-specific stay windows.
+     * Returns the first validation message, or null when the supplied inputs pass these checks.
+     */
     fun validateCreationInputs(
         user: User, campsites: Map<String, Campsite>, campsiteName: String, additionalCampsiteIds: List<String>,
         numWinnersInput: String, waitlistCapacityInput: String, registrationStartInput: String, registrationEndInput: String,
@@ -847,34 +881,17 @@ class LotteryRepository(
         )
     }
 
-    /**
-     * Checks that occupancy supports the draw, before any transaction writes.
-     */
-    private fun checkCampsiteOccupancy(
-        transaction: Transaction,
-        campsiteId: String,
-        numWinners: Int
-    ) {
-        val occupancy = transaction.get(campsitesCollection.document(campsiteId)).getLong("occupancy")
-        check(occupancy != null) {
-            "Set the campsite occupancy before changing the lottery."
-        }
-        check(numWinners <= occupancy) {
-            "Number of winners exceeds the campsite occupancy."
-        }
-    }
-
     // Listing updates
 
     /**
      * Updates the existing listing and its secondary copies in one transaction.
      * Checks current ownership, membership count, occupancy, and booking periods before writing.
-     * @param expectedLotteryId If supplied, rejects a different lottery that replaced the
+     * @param expectedLotteryId Rejects a different lottery that replaced the
      * selected listing while its form was open. Historical/drawn records are not editable.
      * @return Task that commits all listing copies together, or fails without saving changes.
      */
     fun updateLottery(user: User, campsiteName: String, period: Registration,
-        numWinners: Int, waitlistCapacity: Int, expectedLotteryId: String? = null): Task<Void> {
+        numWinners: Int, waitlistCapacity: Int, expectedLotteryId: String): Task<Void> {
         val start = period.registrationStart
         val end = period.registrationEnd
         if (!end.isAfter(start) || numWinners < 1 || waitlistCapacity < 0) {
@@ -899,210 +916,6 @@ class LotteryRepository(
     }
 
     /**
-     * Replaces the waitlist and synchronizes affected users' joined lotteries atomically.
-     * The caller must be an admin or own every campsite. Entrants should use join/leave.
-     * Rejects duplicate or invalid IDs, ineligible users, winners, and capacity overflow.
-     */
-    fun updateLotteryWaitlist(
-        user: User,
-        campsiteName: String,
-        waitlist: List<String>
-    ): Task<Void> {
-        if (waitlist.any { !isValidDocumentId(it) } || waitlist.size != waitlist.distinct().size) {
-            return Tasks.forException(
-                IllegalArgumentException("Waitlist must contain unique, valid user IDs.")
-            )
-        }
-        val updatedWaitlist = waitlist.toList()
-        return editLottery(user, campsiteName) { transaction, lotteryCopies, savedLottery ->
-            check(savedLottery.waitlistCapacity == 0 || updatedWaitlist.size <= savedLottery.waitlistCapacity) {
-                "The waitlist exceeds its capacity."
-            }
-            check(updatedWaitlist.none { it in savedLottery.winners }) {
-                "A winner cannot also be on the waitlist."
-            }
-
-            val userChanges = prepareWaitlistUserChanges(transaction, savedLottery, updatedWaitlist, campsiteName)
-            // All user reads and checks are complete before writing any document.
-            if (updatedWaitlist != savedLottery.waitlistIds) {
-                updateLotteryCopies(transaction, lotteryCopies.campsiteIds, mapOf("waitlist" to updatedWaitlist))
-            }
-            for ((entrantId, joinedLotteries) in userChanges) {
-                transaction.update(db.collection("users").document(entrantId), "joinedLotteries", joinedLotteries)
-            }
-        }
-    }
-
-    /** Reads and validates affected users, then prepares their joined lotteries without writing. */
-    private fun prepareWaitlistUserChanges(
-        transaction: Transaction,
-        savedLottery: Lottery,
-        updatedWaitlist: List<String>,
-        campsiteName: String
-    ): Map<String, List<Any>> {
-        val addedEntrantIds = updatedWaitlist.filterNot { it in savedLottery.waitlist }.toSet()
-        val removedEntrantIds = savedLottery.waitlistIds.filterNot { it in updatedWaitlist }
-        val affectedUsers = (addedEntrantIds + removedEntrantIds).associateWith { entrantId ->
-            transaction.get(db.collection("users").document(entrantId))
-        }
-        val userChanges = mutableMapOf<String, List<Any>>()
-        for ((entrantId, userSnapshot) in affectedUsers) {
-            if (entrantId in addedEntrantIds) {
-                check(userSnapshot.exists()) { "User $entrantId does not exist." }
-                val userType = userSnapshot.getString("userType").orEmpty().lowercase()
-                check(userType == "entrant" || userType == "admin") {
-                    "Only entrants and admins may join the waitlist."
-                }
-            }
-            // A removed entrant may no longer have an account.
-            if (!userSnapshot.exists()) continue
-
-            val joinedLotteries = readJoinedLotteries(userSnapshot)
-            val withoutThisLottery = joinedLotteries.filterNot { entry ->
-                (entry as? Map<*, *>)?.get("lotteryId") == savedLottery.id
-            }
-            val updatedJoinedLotteries = if (entrantId in addedEntrantIds) {
-                withoutThisLottery + mapOf("lotteryId" to savedLottery.id, "campsiteName" to campsiteName)
-            } else {
-                withoutThisLottery
-            }
-            if (updatedJoinedLotteries != joinedLotteries) {
-                userChanges[entrantId] = updatedJoinedLotteries
-            }
-        }
-        return userChanges
-    }
-
-    /**
-     * Adds an unused campsite with enough occupancy for the draw.
-     * The caller must be an admin or own every existing campsite and the new one.
-     * Drawn lotteries cannot be changed.
-     */
-    fun addCampsiteToLottery(
-        user: User,
-        campsiteName: String,
-        newCampsiteName: String
-    ): Task<Void> {
-        if (!isValidDocumentId(newCampsiteName)) {
-            return Tasks.forException(IllegalArgumentException("Invalid new campsite ID."))
-        }
-        return editLottery(user, campsiteName) { transaction, lotteryCopies, savedLottery ->
-            check(newCampsiteName !in lotteryCopies.campsiteIds) {
-                "This campsite is already part of the lottery."
-            }
-
-            val newCampsiteDocument = campsitesCollection.document(newCampsiteName)
-            val newCampsiteSnapshot = transaction.get(newCampsiteDocument)
-            val existingLotterySnapshot = transaction.get(lotteryDocument(newCampsiteName))
-            check(newCampsiteSnapshot.exists()) { "The new campsite does not exist." }
-            check(newCampsiteSnapshot.getBoolean("inLottery") != true && !existingLotterySnapshot.exists()) {
-                "The new campsite is already assigned to a lottery."
-            }
-            check(canEditCampsite(user, newCampsiteSnapshot)) {
-                "Only an admin or the new campsite's owner can add it."
-            }
-            val occupancy = newCampsiteSnapshot.getLong("occupancy")
-            check(occupancy != null && occupancy >= savedLottery.numWinners) {
-                "The new campsite occupancy must be at least ${savedLottery.numWinners}."
-            }
-
-            val scheduleDocument = db.collection("bookingSchedules").document(savedLottery.id)
-            val schedule = checkNotNull(BookingScheduleRepository.fromSnapshot(transaction.get(scheduleDocument))) {
-                "The lottery's booking schedule is missing or invalid."
-            }
-            checkBookingConflicts(transaction, listOf(newCampsiteName), savedLottery.id,
-                schedule.bookingStart, schedule.bookingEnd, emptyMap())
-            val updatedCampsiteIds = lotteryCopies.campsiteIds + newCampsiteName
-            transaction.update(scheduleDocument, "campsiteIds", updatedCampsiteIds)
-            updateLotteryCopies(transaction, lotteryCopies.campsiteIds, mapOf("campsiteIds" to updatedCampsiteIds))
-            transaction.set(
-                lotteryDocument(newCampsiteName),
-                lotteryFields(savedLottery, updatedCampsiteIds) + ("isPrimary" to false)
-            )
-            transaction.update(newCampsiteDocument, mapOf("inLottery" to true))
-        }
-    }
-
-    /**
-     * Removes a campsite and points affected user entries to the remaining primary copy.
-     * Requires an undrawn lottery and an admin or owner of every participating campsite.
-     * To remove the last campsite, use [deleteLottery] instead.
-     */
-    fun removeCampsiteFromLottery(
-        user: User,
-        campsiteName: String,
-        removeCampsiteName: String
-    ): Task<Void> {
-        if (!isValidDocumentId(removeCampsiteName)) {
-            return Tasks.forException(IllegalArgumentException("Invalid campsite ID to remove."))
-        }
-        return editLottery(user, campsiteName) { transaction, lotteryCopies, savedLottery ->
-            check(removeCampsiteName in lotteryCopies.campsiteIds) {
-                "The campsite is not in this lottery."
-            }
-            check(lotteryCopies.campsiteIds.size > 1) {
-                "Cannot remove the last campsite. Use deleteLottery instead."
-            }
-            val remainingCampsiteIds = lotteryCopies.campsiteIds.filterNot { it == removeCampsiteName }
-            val newPrimaryCampsiteId = remainingCampsiteIds.first()
-            // The new primary must support the promised number of winners.
-            if (removeCampsiteName == lotteryCopies.campsiteIds.first()) {
-                checkCampsiteOccupancy(transaction, newPrimaryCampsiteId, savedLottery.numWinners)
-            }
-
-            // Entries made through the removed campsite should point to one that remains.
-            // Read every affected user before any writes to keep join references consistent.
-            val userChanges = mutableMapOf<String, List<Any>>()
-            for (entrantId in savedLottery.waitlistIds) {
-                check(isValidDocumentId(entrantId)) { "An invalid entrant ID exists on the waitlist." }
-                val userSnapshot = transaction.get(db.collection("users").document(entrantId))
-                if (!userSnapshot.exists()) continue
-                val joinedLotteries = readJoinedLotteries(userSnapshot)
-                val updatedJoinedLotteries = joinedLotteries.map { entry ->
-                    val joinedLottery = entry as? Map<*, *>
-                    if (joinedLottery?.get("lotteryId") == savedLottery.id &&
-                        joinedLottery["campsiteName"] == removeCampsiteName
-                    ) {
-                        mapOf("lotteryId" to savedLottery.id, "campsiteName" to newPrimaryCampsiteId)
-                    } else {
-                        entry
-                    }
-                }.distinct()
-                if (joinedLotteries != updatedJoinedLotteries) userChanges[entrantId] = updatedJoinedLotteries
-            }
-
-            val scheduleDocument = db.collection("bookingSchedules").document(savedLottery.id)
-            val schedule = checkNotNull(BookingScheduleRepository.fromSnapshot(transaction.get(scheduleDocument))) {
-                "The lottery's booking schedule is missing or invalid."
-            }
-            check(schedule.getBookings().none { it.campsiteId == removeCampsiteName }) {
-                "Cannot remove a campsite with existing bookings."
-            }
-            // All Firestore reads are finished. Keep every remaining copy and schedule in sync.
-            transaction.update(scheduleDocument, mapOf(
-                "campsiteIds" to remainingCampsiteIds,
-                "campsitePeriods" to schedule.campsitePeriods.filterKeys { it in remainingCampsiteIds }.mapValues { (_, p) ->
-                    mapOf("start" to p.startDate.toString(), "end" to p.endDate.toString())
-                }
-            ))
-            for (campsiteId in remainingCampsiteIds) {
-                transaction.update(
-                    lotteryDocument(campsiteId),
-                    mapOf(
-                        "campsiteIds" to remainingCampsiteIds,
-                        "isPrimary" to (campsiteId == newPrimaryCampsiteId)
-                    )
-                )
-            }
-            transaction.delete(lotteryDocument(removeCampsiteName))
-            transaction.update(campsitesCollection.document(removeCampsiteName), mapOf("inLottery" to false))
-            for ((entrantId, joinedLotteries) in userChanges) {
-                transaction.update(db.collection("users").document(entrantId), "joinedLotteries", joinedLotteries)
-            }
-        }
-    }
-
-    /**
      * Checks matching lottery IDs, ownership of every campsite (unless admin),
      * and that the lottery is undrawn before invoking [edit].
      * The edit must finish all its reads before performing any writes.
@@ -1110,7 +923,7 @@ class LotteryRepository(
     private fun editLottery(
         user: User,
         campsiteName: String,
-        expectedLotteryId: String? = null,
+        expectedLotteryId: String,
         edit: (Transaction, LotteryCopies, Lottery) -> Unit
     ): Task<Void> {
         if (!isValidDocumentId(campsiteName)) {
@@ -1123,7 +936,7 @@ class LotteryRepository(
             val savedLottery = checkNotNull(parseLottery(lotteryCopies.primarySnapshot)) {
                 "The lottery was not found."
             }
-            check(expectedLotteryId == null || savedLottery.id == expectedLotteryId) {
+            check(savedLottery.id == expectedLotteryId) {
                 "This listing has been replaced. Reopen lottery information before editing."
             }
             // Read all owner records before invoking an edit that could perform writes.
@@ -1144,60 +957,14 @@ class LotteryRepository(
         user.deviceID.isNotBlank() && (user.userType.trim().equals("admin", ignoreCase = true) ||
             (user.userType.trim().equals("campsite owner", ignoreCase = true) && campsite.getString("ownerID") == user.deviceID))
 
-    /** Applies nonempty changes to every participating campsite's lottery document. */
+    /** Applies the same changes to every participating campsite's lottery document. */
     private fun updateLotteryCopies(
         transaction: Transaction,
         campsiteIds: List<String>,
         changes: Map<String, Any>
     ) {
-        if (changes.isEmpty()) return
         for (campsiteId in campsiteIds) {
             transaction.update(lotteryDocument(campsiteId), changes)
-        }
-    }
-
-    // Loading and deleting
-
-    /**
-     * Loads the current lottery, returning null for invalid IDs, missing or malformed
-     * documents, and failed lookups.
-     */
-    fun getLottery(campsiteName: String, onResult: (Lottery?) -> Unit) {
-        if (!isValidDocumentId(campsiteName)) {
-            onResult(null)
-            return
-        }
-
-        lotteryDocument(campsiteName).get().addOnSuccessListener { lotterySnapshot ->
-            val lottery = try {
-                parseLottery(lotterySnapshot)
-            } catch (_: Exception) {
-                null
-            }
-            onResult(lottery)
-        }.addOnFailureListener {
-            onResult(null)
-        }
-    }
-
-    /**
-     * Deletes all copies and clears their campsite flags in one transaction.
-     * Fails if the campsite ID is invalid or the lottery copies are missing or inconsistent.
-     */
-    fun deleteLottery(campsiteName: String): Task<Void> {
-        if (!isValidDocumentId(campsiteName)) {
-            return Tasks.forException(IllegalArgumentException("Invalid campsite ID."))
-        }
-
-        return db.runTransaction<Void> { transaction ->
-            val lotteryCopies = checkNotNull(readLotteryCopies(transaction, campsiteName)) {
-                "The lottery or one of its campsite copies is missing or inconsistent."
-            }
-            for (campsiteId in lotteryCopies.campsiteIds) {
-                transaction.delete(lotteryDocument(campsiteId))
-                transaction.update(campsitesCollection.document(campsiteId), mapOf("inLottery" to false))
-            }
-            null
         }
     }
 
@@ -1213,6 +980,7 @@ class LotteryRepository(
         expectedLotteryId: String? = null,
         includeHistory: Boolean = false
     ): LotteryCopies? {
+        /** Reads a campsite's current copy, falling back to the requested archived ID when history is enabled. */
         fun readCopy(id: String): DocumentSnapshot {
             val current = transaction.get(lotteryDocument(id))
             return if (includeHistory && expectedLotteryId != null && current.getString("id") != expectedLotteryId) {
@@ -1331,10 +1099,24 @@ class LotteryRepository(
 
     companion object {
         /**
-         * Registration must be open and have space. A creator, recorded owner, or owner
-         * of a participating campsite cannot join, even with an admin account.
-         * @param campsiteOwnerIds Current parent-document owner IDs. Persistence supplies
-         * transaction reads; the UI supplies the controller's loaded campsite records.
+         * Checks whether a role allows access to waitlist actions.
+         *
+         * @param userType Profile role. The check trims whitespace and ignores case.
+         * @return True for entrant and admin roles.
+         */
+        internal fun canEnterLottery(userType: String): Boolean =
+            userType.trim().lowercase() in setOf("entrant", "admin")
+
+        /**
+         * Checks if an entrant ID may join the waitlist for this lottery.
+         *
+         * The lottery must be undrawn, open for registration, and below capacity when a
+         * limit is set. Creators, owners, winners, and existing members cannot join.
+         *
+         * @param lottery Lottery whose registration period and waitlist are checked.
+         * @param entrantId Device ID of the user requesting a spot.
+         * @param campsiteOwnerIds Owners of the participating campsites. The campsite details route uses loaded
+         * campsite data, and the join transaction reads ownership from Firestore.
          * @param now Current Alberta time used for registration boundaries.
          */
         fun canJoinWaitlist(
@@ -1358,10 +1140,16 @@ class LotteryRepository(
             }
         }
 
-        /** Registration closing does not prevent leaving; membership and draw state do. */
+        /**
+         * Checks whether the user can leave an undrawn lottery's waitlist.
+         * A member with an entrant or admin role can still leave after registration closes.
+         *
+         * @param user Profile requesting removal from the waitlist, if signed in.
+         * @param lottery Lottery whose draw state and membership are checked.
+         */
         fun canLeaveLotteryWaitlist(user: User?, lottery: Lottery): Boolean =
             user != null && user.deviceID.isNotBlank() &&
-                user.userType.trim().lowercase() in setOf("entrant", "admin") &&
+                canEnterLottery(user.userType) &&
                 !lottery.drawn && user.deviceID in lottery.waitlist
 
         /** Whether a profile may view entrant details for this lottery. */
@@ -1375,7 +1163,12 @@ class LotteryRepository(
             }
         }
 
-        /** Selects the latest undrawn lottery involving the given campsite. */
+        /**
+         * Selects the matching undrawn lottery with the latest registration start.
+         *
+         * @param campsite Campsite whose associated lotteries are considered.
+         * @return Selected lottery, or null when there is no matching undrawn lottery.
+         */
         fun currentCampsiteLottery(campsite: Campsite): Lottery? = campsite.lotteryCollection.orEmpty()
             .filter { campsite.name in it.campsiteIds && !it.drawn }
             .maxByOrNull { it.period.registrationStart }
@@ -1397,6 +1190,10 @@ class LotteryRepository(
             numWinnersInput, waitlistCapacityInput, bookingSchedule, now
         ).exceptionOrNull()?.message
 
+        /**
+         * Parses the edit form, checks the user's edit permission and validates the values against the
+         * loaded campsites and booking schedule. A failed result carries the message shown by the form.
+         */
         private fun validatedListingInputs(
             user: User?, lottery: Lottery?, campsites: Map<String, Campsite>,
             registrationStartInput: String, registrationEndInput: String,
@@ -1419,6 +1216,7 @@ class LotteryRepository(
             ListingDetails(start, end, winners, capacity)
         }
 
+        /** Parses a date and time from the edit form and attaches the field's error message to an invalid value. */
         private fun parseListingDate(input: String, message: String): LocalDateTime =
             try {
                 LocalDateTime.parse(input.trim())

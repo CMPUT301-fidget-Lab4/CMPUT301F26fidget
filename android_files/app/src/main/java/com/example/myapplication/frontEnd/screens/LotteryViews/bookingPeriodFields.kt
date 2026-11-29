@@ -14,7 +14,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.example.myapplication.frontEnd.theme.AppLayout
 
-/** Shared fields used when creating a lottery and managing its stay windows. */
+/**
+ * Collects a default booking period and optional overrides for [campsiteIds]. Overrides start from
+ * [bookingStart] and [bookingEnd] until the user chooses dates for that individual campsite.
+ */
 @Composable
 fun BookingPeriodFields(
     campsiteIds: List<String>,

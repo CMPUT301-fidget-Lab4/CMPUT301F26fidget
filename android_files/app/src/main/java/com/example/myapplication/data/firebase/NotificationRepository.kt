@@ -41,6 +41,7 @@ class NotificationRepository(
     private val lotteryDrawResults = db.collection("lotteryDrawResults")
     private val users = db.collection("users")
     private val currentInbox = MutableStateFlow(LotteryNotificationInbox())
+    /** Latest inbox for the observed profile, shared by the dashboard and notifications screen. */
     val inbox = currentInbox.asStateFlow()
 
     private val postedUnreadByUser = mutableMapOf<String, MutableSet<String>>()
@@ -169,6 +170,10 @@ class NotificationRepository(
         }
     }
 
+    /**
+     * Delivers query snapshots until cancellation and retries after listener or delivery failures.
+     * For the inbox, newer snapshots can interrupt earlier deliveries so fresh results become visible.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun observeAndDeliver(
         query: Query,
@@ -199,6 +204,7 @@ class NotificationRepository(
         }.collect {}
     }
 
+    /** Checks that the snapshot came from the server and contains no pending local writes. */
     private fun QuerySnapshot.isCommitted(): Boolean =
         !metadata.isFromCache && !metadata.hasPendingWrites()
 
@@ -221,6 +227,7 @@ class NotificationRepository(
         failure?.let { throw it }
     }
 
+    /** Reads distinct valid recipient IDs from a pending draw result. A missing or malformed list fails delivery. */
     private fun DocumentSnapshot.recipientIds(field: String): List<String> {
         val ids = checkNotNull(get(field) as? List<*>) { "Missing or invalid $field in result $id" }
         return ids.filterIsInstance<String>().filter { it.isNotBlank() && '/' !in it }.distinct()

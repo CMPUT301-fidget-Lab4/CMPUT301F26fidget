@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.navigation.NavController
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.profile.User
@@ -20,36 +19,36 @@ import com.example.myapplication.frontEnd.screens.LotteryViews.PickBookingPeriod
 import java.time.LocalDateTime
 import java.util.UUID
 
-/** Navigation entry point that creates and remembers the lottery controller. */
+/** Opens the creation form for a signed-in [user] and keeps one controller for that device ID and repository. */
 @Composable
 fun CreateLotteryRoute(
-    navController: NavController,
     lotteryRepository: LotteryRepository,
-    user: User,
-    campsites: Map<String, Campsite>
+    user: User?,
+    campsites: Map<String, Campsite>,
+    onBack: () -> Unit
 ) {
+    if (user == null) return
     val controller = remember(lotteryRepository, user.deviceID) {
         CreateLotteryController(lotteryRepository)
     }
-    CreateLotteryFlow(navController, controller, user, campsites)
+    CreateLotteryFlow(controller, user, campsites, onBack)
 }
 
-/** Keeps the ordinary form values while moving between the two creation screens. */
+/**
+ * Coordinates the listing and booking-period steps. Both share a saved lottery ID and the
+ * same draft. Next validates listing options. Create submits the full draft through
+ * [CreateLotteryController]. A successful write calls [onBack], and failures appear on the form.
+ *
+ * Back from the booking step returns to the listing fields. Back from the first step exits
+ * creation. Both the system Back action and the form wait while a write is in progress.
+ */
 @Composable
 fun CreateLotteryFlow(
-    navController: NavController,
     controller: CreateLotteryController,
     user: User,
     campsites: Map<String, Campsite>,
-    initialCampsiteName: String = "",
-    initialAdditionalCampsiteIds: List<String> = emptyList(),
-    initialNumWinners: String = "1",
-    initialWaitlistCapacity: String = "5",
-    initialRegistrationStart: String? = null,
-    initialRegistrationEnd: String? = null,
-    initialBookingStart: String? = null,
-    initialBookingEnd: String? = null,
-    initialLotteryId: String? = null
+    onBack: () -> Unit,
+    initialCampsiteName: String = ""
 ) {
     val defaultStart = remember {
         LocalDateTime.now(AlbertaTime.zone)
@@ -58,24 +57,24 @@ fun CreateLotteryFlow(
     val defaultEnd = defaultStart.plusDays(1)
     val defaultBookingStart = defaultEnd.toLocalDate().plusDays(1).atStartOfDay()
 
-    val lotteryId = rememberSaveable(user.deviceID) { initialLotteryId ?: UUID.randomUUID().toString() }
+    val lotteryId = rememberSaveable(user.deviceID) { UUID.randomUUID().toString() }
     var campsiteName by rememberSaveable(user.deviceID) { mutableStateOf(initialCampsiteName) }
     var additionalCampsiteIds by rememberSaveable(user.deviceID) {
-        mutableStateOf(initialAdditionalCampsiteIds.toList())
+        mutableStateOf(emptyList<String>())
     }
-    var numWinners by rememberSaveable(user.deviceID) { mutableStateOf(initialNumWinners) }
-    var waitlistCapacity by rememberSaveable(user.deviceID) { mutableStateOf(initialWaitlistCapacity) }
+    var numWinners by rememberSaveable(user.deviceID) { mutableStateOf("1") }
+    var waitlistCapacity by rememberSaveable(user.deviceID) { mutableStateOf("5") }
     var registrationStart by rememberSaveable(user.deviceID) {
-        mutableStateOf(initialRegistrationStart ?: defaultStart.toString())
+        mutableStateOf(defaultStart.toString())
     }
     var registrationEnd by rememberSaveable(user.deviceID) {
-        mutableStateOf(initialRegistrationEnd ?: defaultEnd.toString())
+        mutableStateOf(defaultEnd.toString())
     }
     var bookingStart by rememberSaveable(user.deviceID) {
-        mutableStateOf(initialBookingStart ?: defaultBookingStart.toString())
+        mutableStateOf(defaultBookingStart.toString())
     }
     var bookingEnd by rememberSaveable(user.deviceID) {
-        mutableStateOf(initialBookingEnd ?: defaultBookingStart.plusDays(7).toString())
+        mutableStateOf(defaultBookingStart.plusDays(7).toString())
     }
     var customPeriods by rememberSaveable(user.deviceID) { mutableStateOf(false) }
     var campsiteStarts by rememberSaveable(user.deviceID) { mutableStateOf(hashMapOf<String, String>()) }
@@ -90,7 +89,7 @@ fun CreateLotteryFlow(
                 pickingBookingPeriod = false
                 errorMessage = null
             } else {
-                navController.popBackStack()
+                onBack()
             }
         }
     }
@@ -99,7 +98,7 @@ fun CreateLotteryFlow(
     LaunchedEffect(controller, creationState.result) {
         val result = controller.consumeCreationResult(lotteryId) ?: return@LaunchedEffect
         result.onSuccess {
-            navController.popBackStack()
+            onBack()
         }.onFailure { error ->
             errorMessage = error.message ?: "Unable to create the lottery. Please try again."
         }

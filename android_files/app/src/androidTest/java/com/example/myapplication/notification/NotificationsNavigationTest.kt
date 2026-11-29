@@ -31,11 +31,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.data.firebase.BookingScheduleRepository
+import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.features.notification.LotteryNotificationInbox
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.example.myapplication.data.firebase.ReservationRepository
+import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
@@ -178,12 +180,14 @@ class NotificationsNavigationTest {
                 onDeleteUser = { error("No profile writes in this fixture") },
                 onUpdateUser = { _, _ -> error("No profile writes in this fixture") },
                 findUser = { id -> user?.takeIf { it.deviceID == id } },
-                getJoinedLotteries = { emptyList() },
-                getAllActiveLotteryWaitlists = { emptyList() },
-                getLotteryWaitlist = { _, _ -> null },
+                userRepository = remember { mockk<UserRepository>(relaxed = true) },
                 getAndroidId = { profile.deviceID },
                 authState = auth,
-                campsites = emptyMap(),
+                campsiteRepository = remember {
+                    mockk<CampsiteRepository>().also { repository ->
+                        every { repository.campsitesMap } returns emptyMap()
+                    }
+                },
                 reservationRepository = remember { mockk<ReservationRepository>(relaxed = true) },
                 scheduleRepository = remember { mockk<BookingScheduleRepository>(relaxed = true) },
                 lotteryRepository = remember { mockk<LotteryRepository>(relaxed = true) },
