@@ -12,6 +12,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import android.content.Context
@@ -219,7 +220,8 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
 
     /**
      * Updates editable profile fields on the existing document. Membership and ownership
-     * fields belong to their respective transactional writers.
+     * fields belong to their respective transactional writers. Clearing the profile image
+     * removes its stored field in the same write as any other profile changes.
      */
     fun updateUser(newUser: User, oldUser: User): Task<Void> {
         val fields = buildMap<String, Any> {
@@ -228,6 +230,10 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             if (newUser.phoneNumber != oldUser.phoneNumber) put("phoneNumber", newUser.phoneNumber)
             if (newUser.lotteryAlertsEnabled != oldUser.lotteryAlertsEnabled) {
                 put("lotteryAlertsEnabled", newUser.lotteryAlertsEnabled)
+            }
+            if (newUser.profileImage != oldUser.profileImage) {
+                val image = newUser.profileImage
+                put("profileImage", if (image.isEmpty()) FieldValue.delete() else image)
             }
         }
         return if (fields.isEmpty()) Tasks.forResult(null)
