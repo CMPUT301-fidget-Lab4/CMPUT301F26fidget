@@ -80,6 +80,7 @@ dependencies {
     testImplementation(
         "org.mockito:mockito-core:5.11.0"
     )
+    testImplementation("io.mockk:mockk:1.13.12")
     // Android Instrumented Tests
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(
