@@ -24,6 +24,7 @@ data class JoinedLottery(
  * @property joinedLotteries Lottery references saved by the join and leave transactions.
  * Each lottery keeps its entrant IDs on its own waitlist.
  * @property lotteryAlertsEnabled Whether to post lottery results as device alerts
+ * @property profileImage The compressed Base64 profile image, or an empty string when absent
  */
 data class User(
     val userType: String = "",
@@ -38,7 +39,8 @@ data class User(
     var campsiteIds: List<String> = emptyList(),
     // Lotteries joined by this entrant
     var joinedLotteries: List<JoinedLottery> = emptyList(),
-    val lotteryAlertsEnabled: Boolean = true
+    val lotteryAlertsEnabled: Boolean = true,
+    val profileImage: String = ""
 ) {
 
 }

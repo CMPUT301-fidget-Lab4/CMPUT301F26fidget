@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
-import com.example.myapplication.features.campsite.CampsitePhotoCodec
+import com.example.myapplication.features.media.PhotoCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,7 +25,7 @@ internal fun rememberCampsitePhoto(photo: String): CampsitePhotoState {
 
     return key(photo) {
         produceState<CampsitePhotoState>(initialValue = CampsitePhotoState.Loading) {
-            val bitmap = withContext(Dispatchers.Default) { CampsitePhotoCodec.decode(photo) }
+            val bitmap = withContext(Dispatchers.Default) { PhotoCodec.decode(photo) }
             value = if (bitmap != null) CampsitePhotoState.Ready(bitmap) else CampsitePhotoState.Unavailable
         }.value
     }

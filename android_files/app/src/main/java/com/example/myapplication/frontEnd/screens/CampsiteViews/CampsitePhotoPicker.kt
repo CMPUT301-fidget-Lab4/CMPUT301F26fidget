@@ -24,7 +24,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.features.campsite.CampsitePhotoCodec
+import com.example.myapplication.features.media.PhotoCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,7 +55,7 @@ fun CampsitePhotoPicker(
             processing = true
             error = null
             scope.launch {
-                val encoded = withContext(Dispatchers.IO) { CampsitePhotoCodec.encode(context, uri) }
+                val encoded = withContext(Dispatchers.IO) { PhotoCodec.encode(context, uri, maxSide = 800) }
                 processing = false
                 if (encoded == null) error = "Could not use that photo. Try a different image."
                 else onPhotoChosen(encoded)
