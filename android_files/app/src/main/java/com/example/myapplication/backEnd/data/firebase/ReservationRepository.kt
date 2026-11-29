@@ -16,6 +16,7 @@ import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
 import com.example.myapplication.features.notification.buildReservationCancellation
 import com.example.myapplication.features.notification.buildReservationConfirmation
+import com.example.myapplication.features.notification.AppNotification
 
 /**
  * Reads and updates reservations in Firestore.
@@ -31,10 +32,18 @@ import com.example.myapplication.features.notification.buildReservationConfirmat
 class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
     private val db: FirebaseFirestore = Firebase.firestore,
-    private val notificationRepository: NotificationRepository = NotificationRepository(db)
+    notificationSender: NotificationRepository? = null
 ) {
 
     private val reservationRef = db.collection("reservations")
+
+    // Built on first use, so creating a ReservationRepository never touches the notifications collections.
+    private val notificationRepository by lazy { notificationSender ?: NotificationRepository(db) }
+
+    /** The reservation is already saved at this point, so a notification problem must not turn it into a failure. */
+    private fun notifyEntrant(notification: AppNotification) {
+        runCatching { notificationRepository.send(notification) }
+    }
 
 
     // ---------------------------------------------------------------
@@ -124,16 +133,16 @@ class ReservationRepository(
     ) {
         var address = ""   // set from the live campsite inside the transaction
         update(reservation.id, onResult, onSaved = { saved ->
-            notificationRepository.send(
-                buildReservationConfirmation(
-                    entrantId = saved.entrantId,
-                    lotteryId = saved.lotteryId,
-                    campsiteName = campsiteId,
-                    checkIn = saved.bookingStartDate,
-                    checkOut = saved.bookingEndDate,
-                    address = address
+                notifyEntrant(
+                    buildReservationConfirmation(
+                        entrantId = saved.entrantId,
+                        lotteryId = saved.lotteryId,
+                        campsiteName = campsiteId,
+                        checkIn = saved.bookingStartDate,
+                        checkOut = saved.bookingEndDate,
+                        address = address
+                    )
                 )
-            )
         }) { tx, current ->
             if (!isDocumentId(campsiteId)) return@update false
             // Check the live campsite again on every retry, before staging any writes.
@@ -166,7 +175,7 @@ class ReservationRepository(
         reservation: Reservation,
         onResult: (Boolean) -> Unit
     ) = update(reservation.id, onResult, onSaved = { saved ->
-        notificationRepository.send(
+        notifyEntrant(
             buildReservationCancellation(
                 entrantId = saved.entrantId,
                 lotteryId = saved.lotteryId,
