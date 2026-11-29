@@ -5,6 +5,8 @@ import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.booking.Reservation
 import com.example.myapplication.features.booking.ReservationStatus
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.Filter
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
@@ -39,6 +41,19 @@ class ReservationRepository(
     // Reading
     // ---------------------------------------------------------------
 
+    /** Keeps the reservation for one conversation current, including changes to its campsite. */
+    internal fun listenToReservation(reservationId: String, onChange: (Reservation?) -> Unit): ListenerRegistration {
+        if (!isDocumentId(reservationId)) {
+            onChange(null)
+            return ListenerRegistration {}
+        }
+        return listen(
+            reservationRef.whereEqualTo(FieldPath.documentId(), reservationId),
+            onError = { onChange(null) },
+            onCacheStatus = {}
+        ) { onChange(it.singleOrNull()) }
+    }
+
     /**
      * Listens to every reservation for one entrant.
      *
@@ -57,7 +72,7 @@ class ReservationRepository(
         listen(reservationRef.whereEqualTo("entrantId", entrantId), onError, onCacheStatus, onChange)
 
     /**
-     * Listens to every reservation for one owner's lotteries.
+     * Listens to an owner's hosted reservations and reservations they entered personally.
      *
      * @param ownerId The owner's device ID.
      * @param onError Receives read or document parsing errors.
@@ -70,8 +85,10 @@ class ReservationRepository(
         onError: (Exception) -> Unit = {},
         onCacheStatus: (Boolean) -> Unit = {},
         onChange: (List<Reservation>) -> Unit
-    ): ListenerRegistration =
-        listen(reservationRef.whereEqualTo("ownerId", ownerId), onError, onCacheStatus, onChange)
+    ): ListenerRegistration = listen(
+        reservationRef.where(Filter.or(Filter.equalTo("ownerId", ownerId), Filter.equalTo("entrantId", ownerId))),
+        onError, onCacheStatus, onChange
+    )
 
 
     /** Admin management; Firestore rules must also permit access. */

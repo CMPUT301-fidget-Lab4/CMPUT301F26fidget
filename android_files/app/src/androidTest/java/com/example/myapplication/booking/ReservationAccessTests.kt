@@ -8,10 +8,16 @@ import com.example.myapplication.features.booking.ReservationStatus
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.data.firebase.LotteryRepository
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.features.profile.User
@@ -22,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /** UI regression tests use in-memory fixtures and mocked repositories; no Firestore emulator. */
 @RunWith(AndroidJUnit4::class)
@@ -58,10 +65,37 @@ class ReservationAccessTests {
         val campsites = if (liveCampsite) mapOf("camp" to Campsite(name = "camp", ownerID = "owner", occupancy = 2).apply {
             lotteryCollection = listOf(lottery)
         }) else emptyMap()
+        val userId = if (role == "campsite owner") "owner" else role
         compose.setContent {
-            ReservationScreen(rememberNavController(), User(userType = role, deviceID = if (role == "entrant") "entrant" else "owner"),
+            ReservationScreen(rememberNavController(), User(userType = role, deviceID = userId),
                 campsites, reservations, schedules, lotteryRepository = lotteries, category = category)
         }
+    }
+
+    private fun acceptInvitation(invitation: Reservation) {
+        val start = schedule.periodFor("camp").startDate
+        val end = start.plusDays(1)
+        every { reservations.reserve(invitation, "camp", start, end, 2, any()) } answers {
+            lastArg<(Boolean) -> Unit>()(true)
+        }
+
+        compose.onNodeWithTag("reservationList").performScrollToNode(hasTestTag("reserveButton"))
+        compose.onNodeWithTag("reserveButton").performClick()
+        compose.onNodeWithText("Reserve a campsite").assertExists()
+        val inDialog = hasAnyAncestor(isDialog())
+        compose.onNode(hasText("camp") and inDialog).performClick()
+
+        val dateList = compose.onNode(hasScrollAction() and inDialog)
+        val acceptPolicies = hasTestTag("acceptReservationPolicies")
+        dateList.performScrollToNode(acceptPolicies)
+        compose.onNode(acceptPolicies).performClick()
+        val firstNight = start.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))
+        dateList.performScrollToNode(hasText(firstNight))
+        compose.onNodeWithText(firstNight).performClick()
+        compose.onNodeWithText("Confirm").performClick()
+
+        verify(exactly = 1) { reservations.reserve(invitation, "camp", start, end, 2, any()) }
+        compose.onNodeWithText("Reserve a campsite").assertDoesNotExist()
     }
 
     @Test fun deletedProfileCancellationHasNoRebookOrManagementActions() {
@@ -100,11 +134,44 @@ class ReservationAccessTests {
         verify(exactly = 1) { reservations.listenForOwner("owner", any(), any(), any()) }
     }
 
+    @Test fun ownerCanAcceptInvitationFromAnotherOwner() {
+        val invitation = reservation(ReservationStatus.INVITED).copy(
+            ownerId = "another-owner", entrantId = "owner"
+        )
+        show("campsite owner", listOf(invitation), ReservationCategory.CURRENT)
+
+        compose.onNodeWithText("You won a lottery!").assertExists()
+        compose.onNodeWithTag("declineButton").assertExists()
+        compose.onNodeWithTag("rejectButton").assertDoesNotExist()
+        acceptInvitation(invitation)
+    }
+
+    @Test fun aLegacyInvitationAssignedToTheOwnerUsesPersonalActions() {
+        val invitation = reservation(ReservationStatus.INVITED).copy(entrantId = "owner")
+        show("campsite owner", listOf(invitation), ReservationCategory.CURRENT)
+
+        compose.onNodeWithText("Invitations").assertExists()
+        compose.onNodeWithTag("declineButton").assertExists()
+        compose.onNodeWithTag("rejectButton").assertDoesNotExist()
+        compose.onNodeWithTag("reserveButton").performClick()
+        compose.onNodeWithText("Reserve a campsite").assertExists()
+    }
+
     @Test fun adminsKeepManagementControls() {
         show("admin", listOf(reservation(ReservationStatus.INVITED)))
         compose.onNodeWithTag("manageBookingPeriods").assertExists()
         compose.onNodeWithTag("rejectButton").assertExists()
         verify(exactly = 1) { reservations.listenForAdmin(any(), any(), any()) }
+    }
+
+    @Test fun adminCanAcceptTheirOwnInvitationInTheManagementFeed() {
+        val managed = reservation(ReservationStatus.INVITED)
+        val invitation = managed.copy(id = "personal-admin-invitation", entrantId = "admin")
+        show("admin", listOf(managed, invitation), ReservationCategory.CURRENT)
+
+        compose.onNodeWithText("Waiting for an answer").assertExists()
+        compose.onNodeWithTag("rejectButton").assertExists()
+        acceptInvitation(invitation)
     }
 
     @Test fun profileDeletionClosesAnAlreadyOpenDatePicker() {

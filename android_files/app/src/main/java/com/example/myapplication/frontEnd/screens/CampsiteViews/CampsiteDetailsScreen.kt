@@ -103,6 +103,8 @@ internal fun CampsiteDetailsScreen(
                 ) {
                     Text("Edit Campsite")
                 }
+                Spacer(modifier = Modifier.height(AppLayout.Medium))
+                CampsiteQrCode(campsite.name)
             }
         }
 

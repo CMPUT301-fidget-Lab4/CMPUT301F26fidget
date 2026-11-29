@@ -63,10 +63,16 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.android.embedded)
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.9.8")
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:35.0.2"))
+    implementation("com.google.firebase:firebase-auth") {
+        // Auth 25 requires a newer Kotlin compiler than this app uses.
+        version { strictly("24.2.0") }
+    }
     implementation("com.google.firebase:firebase-firestore")
     implementation(libs.kotlinx.coroutines.play.services)
     // Local Unit Tests

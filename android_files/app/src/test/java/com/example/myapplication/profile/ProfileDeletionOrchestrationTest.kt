@@ -99,10 +99,10 @@ class ProfileDeletionOrchestrationTest {
     @Test fun cleanupCatchesDrawAndDeliveryWritesAfterDiscovery() = withFixture(1, racingDraw = true) { f ->
         f.repo.deleteUser(f.user)
 
-        val pending = f.drawRefs.getValue("lotteryDrawResults/active")
-        val notification = f.drawRefs.getValue("notifications/active_current")
+        val pending = f.drawRefs.getValue("notifications/system/pendingDraws/active")
+        val notification = f.drawRefs.getValue("notifications/system/items/active_current")
         val invitation = f.drawRefs.getValue("reservations/active_current")
-        val settledNotification = f.drawRefs.getValue("notifications/settled_current")
+        val settledNotification = f.drawRefs.getValue("notifications/system/items/settled_current")
         val order = inOrder(f.tx)
         order.verify(f.tx).get(pending)
         order.verify(f.tx).get(notification)
@@ -124,7 +124,7 @@ class ProfileDeletionOrchestrationTest {
             }
             verify(f.tx).delete(f.drawRefs.getValue("messages/booking-conversation"))
             verify(f.tx).set(
-                argThat<DocumentReference> { reference -> reference.path.startsWith("notifications/profile_cleanup_") },
+                argThat<DocumentReference> { reference -> reference.path.startsWith("notifications/system/items/profile_cleanup_") },
                 argThat<AppNotification> { notice ->
                     notice.userId == "owner" && notice.type == "PROFILE_CLEANUP" &&
                         notice.message.isNotBlank() && !notice.read
@@ -247,22 +247,22 @@ class ProfileDeletionOrchestrationTest {
             val activeLottery = if (racingDraw) document("campsites/a/lottery/current", mapOf(
                 "id" to "active", "waitlist" to listOf("current", "other"), "winners" to listOf("current")
             )) else null
-            val settledDraw = if (racingDraw) document("lotteryDrawResults/settled", null) else null
+            val settledDraw = if (racingDraw) document("notifications/system/pendingDraws/settled", null) else null
             if (racingDraw) {
                 document("campsites/a", null)
-                document("lotteryDrawResults/active", mapOf("remainingEntrantIds" to listOf("current", "other"),
+                document("notifications/system/pendingDraws/active", mapOf("remainingEntrantIds" to listOf("current", "other"),
                     "winnerIds" to listOf("current"), "campsiteName" to "a"))
-                document("notifications/active_current", null)
+                document("notifications/system/items/active_current", null)
                 document("reservations/active_current", mapOf("lotteryId" to "active", "entrantId" to "current",
                     "status" to "INVITED"))
-                document("notifications/settled_current", mapOf("userId" to "current"))
+                document("notifications/system/items/settled_current", mapOf("userId" to "current"))
                 document("reservations/settled_current", null)
             }
             val messages = collection("messages")
-            val notifications = collection("notifications")
+            val notifications = collection("notifications/system/items")
             val lottery = mock(Query::class.java)
             `when`(db.collectionGroup("lottery")).thenReturn(lottery)
-            val pending = collection("lotteryDrawResults")
+            val pending = collection("notifications/system/pendingDraws")
             val pendingForUser = mock(Query::class.java)
             `when`(pending.whereArrayContains("remainingEntrantIds", user.deviceID)).thenReturn(pendingForUser)
             val snapshots = listOf(
@@ -290,7 +290,7 @@ class ProfileDeletionOrchestrationTest {
             } else emptyList()
             `when`(notifications.document(anyString())).thenAnswer { call ->
                 val id = call.getArgument<String>(0)
-                db.document("notifications/$id")
+                db.document("notifications/system/items/$id")
             }
             doAnswer { call -> call.getArgument<Transaction.Function<Void>>(0).apply(tx); committed }.`when`(db).runTransaction<Void>(any())
             doAnswer { call -> onCommitted = call.getArgument(0); committed }.`when`(committed).addOnSuccessListener(any())

@@ -13,8 +13,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.Registration
 import com.example.myapplication.features.profile.User
@@ -68,11 +70,17 @@ class CampsiteDetailsTests {
 
     private fun controllerFor(
         sites: Map<String, Campsite>,
-        feedbackRepository: FeedbackRepository? = null
+        feedbackRepository: FeedbackRepository? = null,
+        lotteryRepository: LotteryRepository? = null
     ): CampsiteController {
         val repository = mockk<CampsiteRepository>()
         every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
-        return CampsiteController(repository, geocoder = mockk(), feedbackRepository = feedbackRepository)
+        return CampsiteController(
+            repository,
+            geocoder = mockk(),
+            lotteryRepository = lotteryRepository,
+            feedbackRepository = feedbackRepository
+        )
     }
 
     private fun showScreen(campsite: Campsite?, user: User? = null) {
@@ -342,11 +350,25 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertExists()
     }
 
-    @Test fun unrelatedCampsiteOwnerDoesNotHaveJoinAction() {
+    @Test fun unrelatedCampsiteOwnerCanJoinFromDetails() {
         val campsite = makeCampsite()
         campsite.lotteryCollection = listOf(waitlistLottery(campsite.name))
-        showScreen(campsite, User(userType = "campsite owner", deviceID = "unrelated-owner"))
-        composeTestRule.onNodeWithTag("joinWaitlistButton").assertDoesNotExist()
+        val owner = User(userType = "campsite owner", deviceID = "unrelated-owner")
+        val lotteries = mockk<LotteryRepository>()
+        every { lotteries.lotteriesLoaded } returns true
+        every { lotteries.listenerError } returns null
+        every { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) } answers {
+            arg<(JoinWaitlistResult) -> Unit>(3)(JoinWaitlistResult.JOINED)
+        }
+        val controller = controllerFor(mapOf(campsite.name to campsite), lotteryRepository = lotteries)
+
+        composeTestRule.setContent {
+            CampsiteDetailsStep(campsite.name, owner, controller, onBack = {})
+        }
+
+        composeTestRule.onNodeWithTag("joinWaitlistButton").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("alreadyOnWaitlist").assertExists()
+        verify(exactly = 1) { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) }
     }
 
     @Test fun adminOwningSecondaryCampsiteCannotJoinSharedLotteryFromPrimary() {

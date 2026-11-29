@@ -172,7 +172,7 @@ internal class CampsiteController(
     private var waitlistOperation by mutableStateOf<WaitlistOperation?>(null)
 
     /**
-     * Supplies the waitlist section for an entrant or admin viewing [campsite].
+     * Supplies the waitlist section for a signed-in profile viewing [campsite].
      * The displayed lottery ID travels with the button so a tap always identifies the listing
      * the user actually saw. A missing lottery can mean loading, a load failure or no listing.
      */

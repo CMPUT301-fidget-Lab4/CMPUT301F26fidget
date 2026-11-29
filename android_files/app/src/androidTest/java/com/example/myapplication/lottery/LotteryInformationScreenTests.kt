@@ -322,11 +322,12 @@ class LotteryInformationScreenTests {
 
     @Test fun alertOptOutStillShowsResultsOnHomeAndInNotifications() {
         val profile = entrant.copy(lotteryAlertsEnabled = false)
-        val win = AppNotification("win", profile.deviceID, "lot", "WIN", "You won the lottery for Pine!")
-        val loss = AppNotification("loss", profile.deviceID, "other", "LOSE", "You weren't selected for River.")
+        val win = AppNotification(java.util.UUID.randomUUID().toString(), profile.deviceID, "lot", "WIN", "You won the lottery for Pine!")
+        val loss = AppNotification(java.util.UUID.randomUUID().toString(), profile.deviceID, "other", "LOSE", "You weren't selected for River.")
         compose.setContent { app(profile, listOf(lottery()), listOf(win, loss)) }
 
-        node("latestLotteryResult").assertTextEquals(win.message)
+        node("latestReceivedNotification").assertTextEquals(win.message)
+        compose.onNodeWithText("You won!").assertIsDisplayed()
         node("viewNotifications").performClick()
 
         compose.onNodeWithText(win.message).assertIsDisplayed()
@@ -406,13 +407,19 @@ class LotteryInformationScreenTests {
     }
 
     @Test fun ownerPersonalViewUsesJoinedMembershipInsteadOfOwnership() {
-        val joined = lottery().copy(id = "joined", ownerId = "someoneElse", campsites = mapOf("Other camp" to null))
         val profile = owner.copy(joinedLotteries = listOf(JoinedLottery("joined", "Other camp")))
+        val joined = lottery().copy(
+            id = "joined",
+            ownerId = "someoneElse",
+            campsites = mapOf("Other camp" to null),
+            waitlist = mapOf(profile.deviceID to profile)
+        )
         compose.setContent { app(profile, listOf(lottery(), joined)) }
         node("viewLotteryInformation").performClick()
         node("lotteryInfo_joined").assertExists()
         node("lotteryInfo_lot").assertDoesNotExist()
         node("viewWaitlist_joined").assertDoesNotExist()
+        node("leaveWaitlist_joined").assertExists()
     }
 
     @Test fun ownerControllerSuppliesOnlyOwnedListingsToTheSharedScreen() {

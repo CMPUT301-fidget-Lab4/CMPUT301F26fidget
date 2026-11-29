@@ -6,6 +6,8 @@ import com.example.myapplication.features.booking.ReservationStatus
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.lottery.LotteryDrawOutcome
+import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
+import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 import com.example.myapplication.core.datetime.AlbertaTime
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
@@ -107,11 +109,11 @@ class LotteryDrawRepositoryTest {
             it.startsWith("reservations/")
         }.toSet())
 
-        val result = fixture.saved.getValue("lotteryDrawResults/lottery") as Map<*, *>
+        val result = fixture.saved.getValue("$PENDING_NOTIFICATION_DRAWS/lottery") as Map<*, *>
         assertEquals("first", result["campsiteName"])
         assertEquals(winners, result["winnerIds"])
         assertEquals(listOf("alice", "bonnie", "chris"), result["remainingEntrantIds"])
-        assertTrue(fixture.saved.keys.none { it.startsWith("notifications/") })
+        assertTrue(fixture.saved.keys.none { it.startsWith("$SYSTEM_NOTIFICATIONS/") })
     }
 
     @Test
@@ -138,7 +140,7 @@ class LotteryDrawRepositoryTest {
             assertEquals(false, fixture.campsite(campsite)["inLottery"])
         }
         assertTrue(fixture.saved.keys.none {
-            it.startsWith("reservations/") || it.startsWith("lotteryDrawResults/")
+            it.startsWith("reservations/") || it.startsWith("$PENDING_NOTIFICATION_DRAWS/")
         })
     }
 
@@ -146,7 +148,7 @@ class LotteryDrawRepositoryTest {
     fun alreadyDrawnCopiesOnlyRepairStaleFlagsAndLeaveExistingDeliveryAlone() {
         val fixture = Fixture(drawn = true)
         val existingResult = mapOf("winnerIds" to listOf("alice"), "processed" to true)
-        fixture.saved["lotteryDrawResults/lottery"] = existingResult
+        fixture.saved["$PENDING_NOTIFICATION_DRAWS/lottery"] = existingResult
         val previousLottery = fixture.lottery("first")
 
         val task = fixture.draw()
@@ -156,7 +158,7 @@ class LotteryDrawRepositoryTest {
         assertEquals(previousLottery, fixture.lottery("first"))
         assertEquals(false, fixture.campsite("first")["inLottery"])
         assertEquals(false, fixture.campsite("second")["inLottery"])
-        assertEquals(existingResult, fixture.saved["lotteryDrawResults/lottery"])
+        assertEquals(existingResult, fixture.saved["$PENDING_NOTIFICATION_DRAWS/lottery"])
         assertTrue(fixture.saved.keys.none { it.startsWith("reservations/") })
     }
 
@@ -169,15 +171,15 @@ class LotteryDrawRepositoryTest {
 
         fixture.replaceLottery("first", "drawn" to true, "winners" to listOf("chris"))
         fixture.replaceLottery("second", "drawn" to true, "winners" to listOf("chris"))
-        fixture.saved["lotteryDrawResults/lottery"] = mapOf("winnerIds" to listOf("chris"))
-        val publishedResult = fixture.saved.getValue("lotteryDrawResults/lottery")
+        fixture.saved["$PENDING_NOTIFICATION_DRAWS/lottery"] = mapOf("winnerIds" to listOf("chris"))
+        val publishedResult = fixture.saved.getValue("$PENDING_NOTIFICATION_DRAWS/lottery")
         draw.attempt()
         draw.commit()
 
         assertEquals(listOf(LotteryDrawOutcome.Repaired("lottery")), task.result)
         assertEquals(listOf("chris"), fixture.lottery("first")["winners"])
         assertEquals(listOf("chris"), fixture.lottery("second")["winners"])
-        assertEquals(publishedResult, fixture.saved["lotteryDrawResults/lottery"])
+        assertEquals(publishedResult, fixture.saved["$PENDING_NOTIFICATION_DRAWS/lottery"])
         assertTrue(fixture.saved.keys.none { it.startsWith("reservations/") })
     }
 
@@ -305,7 +307,7 @@ class LotteryDrawRepositoryTest {
         val invitations = fixture.saved.filterKeys { it.startsWith("reservations/") }
         assertEquals(winners.map { "reservations/lottery_$it" }.toSet(), invitations.keys)
         assertEquals(winners.toSet(), invitations.values.map { (it as Reservation).entrantId }.toSet())
-        val result = fixture.saved.getValue("lotteryDrawResults/lottery") as Map<*, *>
+        val result = fixture.saved.getValue("$PENDING_NOTIFICATION_DRAWS/lottery") as Map<*, *>
         assertEquals(winners, result["winnerIds"])
         assertEquals(eligible, (result["remainingEntrantIds"] as List<*>).toSet())
     }

@@ -22,18 +22,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavController
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
+import android.net.Uri
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
 
 /** Associates a dashboard button's label with its navigation destination and Compose test tag. */
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
 /**
- * Builds the dashboard for [userProfile] and shows its latest supplied notification.
+ * Builds the dashboard for [userProfile] and previews their latest received notification.
  * Search for campsites opens the full catalog. Owners and admins also see View my campsites,
  * which opens the listings they own. Selecting a row in either list leads to the same details screen.
  */
@@ -42,7 +46,8 @@ private data class MainDestination(val label: String, val route: String, val tes
 fun MainScreen(
     navController: NavController,
     userProfile: User?,
-    notifications: List<AppNotification> = emptyList()
+    notifications: List<AppNotification> = emptyList(),
+    findCampsite: ((String) -> Campsite?)? = null
 ) {
     if (userProfile == null) return
 
@@ -101,12 +106,19 @@ fun MainScreen(
                     textAlign = TextAlign.Center
                 )
 
-                notifications.firstOrNull()?.let { result ->
-                    Text(
-                        text = result.message,
-                        modifier = Modifier.testTag("latestLotteryResult"),
-                        textAlign = TextAlign.Center
-                    )
+                notifications.firstOrNull { it.userId == userProfile.deviceID }?.let { notification ->
+                    val title = notification.displayTitle()
+                    val source = notification.campsiteName?.let { "$title · $it" } ?: title
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(source, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
+                        Text(
+                            text = notification.message,
+                            modifier = Modifier.testTag("latestReceivedNotification"),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -126,6 +138,14 @@ fun MainScreen(
                                 Text(destination.label, textAlign = TextAlign.Center)
                             }
                         }
+
+                        ScanCampsiteButton(
+                            onCampsiteFound = { name ->
+                                navController.navigate("CampsiteDetails/${Uri.encode(name)}") { launchSingleTop = true }
+                            },
+                            campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
