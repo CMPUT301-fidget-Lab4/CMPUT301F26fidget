@@ -1,6 +1,6 @@
 package com.example.myapplication.campsite
 
-import com.example.myapplication.core.qr.QrCodeEncoder
+import com.example.myapplication.backEnd.features.qr.QrCodeEncoder
 import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.example.myapplication.features.campsite.CampsiteScanResult
 import com.example.myapplication.features.campsite.resolveCampsiteScan

@@ -1,4 +1,4 @@
-package com.example.myapplication.core.qr
+package com.example.myapplication.backEnd.features.qr
 
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType

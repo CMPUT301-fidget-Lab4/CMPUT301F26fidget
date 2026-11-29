@@ -20,7 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.myapplication.core.qr.QrCodeEncoder
+import com.example.myapplication.backEnd.features.qr.QrCodeEncoder
 import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.google.zxing.common.BitMatrix
 
