@@ -63,6 +63,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.android.embedded)
     // Navigation
     implementation("androidx.navigation:navigation-compose:2.9.8")
     // Firebase
