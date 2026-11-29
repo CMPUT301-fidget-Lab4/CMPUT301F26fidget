@@ -14,17 +14,31 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 
+/**
+ * Loads, saves and deletes campsites in Firestore, and keeps a live list of them.
+ *
+ * Campsites are stored at campsites/{name}. A snapshot listener keeps [campsites] and
+ * [campsitesMap] up to date, and each campsite's lotteries and booking schedules are
+ * attached from [LotteryRepository] and [BookingScheduleRepository].
+ *
+ * Campsite is a plain model, so this repository tells screens about changes: every
+ * change bumps a revision counter and hands out new copies of the list and map.
+ *
+ * Outstanding issues:
+ * - This repository still uses Compose state to notify screens; ideally a
+ *   controller/ViewModel would own that state.
+ * - Campsite names are used as document IDs, so a campsite can't be renamed safely.
+ */
 class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
-    sharedLotteryRepository: LotteryRepository? = null) {
+                         sharedLotteryRepository: LotteryRepository? = null) {
     private val campsiteRef = db.collection("campsites")
 
-    // Change the list of campsites to a hash map to make lookup faster then looping
     private val _campsites = mutableStateListOf<Campsite>()
 
     private val _campsitesMap = mutableStateMapOf<String, Campsite>()
 
 
-    /** Changes whenever lotteries or schedules attached to campsites change. */
+    /** Changes whenever campsites or their attached lotteries/schedules change. */
     private var campsitesRevision by mutableStateOf(0)
 
     /** Reading the revision makes screens that read campsites redraw when it changes. */
@@ -150,13 +164,21 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         return findCampsite(campsiteName) != null
     }
 
+    /**
+     * Updates a campsite's editable details in one transaction.
+     * Reducing occupancy is checked against the campsite's lotteries first.
+     *
+     * @param photo A new encoded photo, or null to keep the current one.
+     * @return Task that fails if the details are invalid or the campsite no longer exists.
+     */
     fun updateCampsiteDetails(
         campsiteName: String,
         location: CampsiteLocation,
         description: String,
         occupancy: Int,
         tags: String,
-        termsAndConditions: String? = null
+        termsAndConditions: String? = null,
+        photo: String? = null
     ): Task<Void> {
         if (campsiteName.isBlank() || '/' in campsiteName || occupancy < 1) {
             return Tasks.forException(IllegalArgumentException("Set a valid campsite and a positive occupancy."))
@@ -167,7 +189,8 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
             "description" to description,
             "occupancy" to occupancy,
             "tags" to tags
-        ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap())
+        ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap()) +
+                (photo?.let { mapOf("photo" to it) } ?: emptyMap())
         return db.runTransaction { transaction ->
             val current = transaction.get(document)
             check(current.exists()) { "The campsite no longer exists." }
@@ -179,6 +202,19 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         }
     }
 
+    /**
+     * Replaces a campsite's photo.
+     *
+     * @param campsiteName The campsite's name, which is also its document ID.
+     * @param photo The new photo, encoded as a string.
+     * @return true if the update was sent, false if the campsite does not exist.
+     */
+    fun updateCampsitePhoto(campsiteName: String, photo: String): Boolean {
+        if (!campsiteExists(campsiteName)) return false
+        campsiteRef.document(campsiteName).update("photo", photo)
+        return true
+    }
+
     fun deleteCampsite(campsite: Campsite){
         campsiteRef.document(campsite.name).delete()
     }
@@ -188,18 +224,14 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
             .forEach(::deleteCampsite)
     }
 
-
     /**
-     * Why don't you ues a hashmap? It would make search way faster
-     * */
-    fun findCampsite(campsiteName : String) : Campsite?{
-        campsites.forEach { campsite ->
-            if(campsite.name == campsiteName) {
-                return campsite
-            }
-        }
-        return null
-    }
+     * Finds a loaded campsite by name, without contacting Firestore.
+     *
+     * @param campsiteName The campsite's name, which is also its document ID.
+     * @return The campsite, or null if none has that name.
+     */
+    fun findCampsite(campsiteName : String) : Campsite? = campsitesMap[campsiteName]
+
     /**
      * Checks if any campsite in the list is already in a lottery.
      *

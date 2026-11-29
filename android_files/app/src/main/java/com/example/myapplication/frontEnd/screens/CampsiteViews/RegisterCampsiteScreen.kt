@@ -20,12 +20,13 @@ import androidx.navigation.NavController
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
 import com.example.myapplication.features.profile.User
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.platform.LocalContext
 import com.example.myapplication.data.geocoding.AndroidAddressGeocoder
 import com.example.myapplication.features.campsite.AddressGeocoder
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
 
 /**
  * RegisterCampsiteScreen allows a campsite owner to register a new campsite in the app.
@@ -36,7 +37,7 @@ import com.example.myapplication.features.campsite.AddressGeocoder
  * Only campsite owners and admins can use this screen. Entrants will not be allowed
  * access to this screen, and will get an error message.
  *
- * Image uploading and location picker are seperate cases, and will not be implemented here.
+ * Location picker is a separate case, and will not be implemented here.
  *
  * @param navController
  * @param userProfile The current user's [User] object.
@@ -95,6 +96,7 @@ private fun RegisterCampsiteForm(
     var policies by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
     var errorMessage by rememberSaveable(userProfile.deviceID) { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
+    var photo by remember { mutableStateOf("") }
 
     val scope = rememberCoroutineScope()
 
@@ -179,6 +181,13 @@ private fun RegisterCampsiteForm(
             minLines = 3, modifier = Modifier.fillMaxWidth().testTag("registerCampsitePolicies")
         )
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text("Photo (optional)", modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+
+        CampsitePhotoPicker(photo = photo, onPhotoChosen = { photo = it })
+
         if (errorMessage.isNotEmpty()) {
             Text(errorMessage, modifier = Modifier.testTag("registerCampsiteError"))
         }
@@ -222,7 +231,7 @@ private fun RegisterCampsiteForm(
                                 location = CampsiteLocation(newAddress).withCoordinates(coordinates),
                                 description = newDescription,
                                 occupancy = newOccupancy,
-                                photo = "",
+                                photo = photo,
                                 tags = tags.trim(),
                                 termsAndConditions = policies.trim(),
                                 ownerID = userProfile.deviceID

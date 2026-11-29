@@ -136,7 +136,8 @@ class MainActivity : ComponentActivity() {
                     messageRepository = messageRepository,
                     feedbackRepository = feedbackRepository,
                     bookingSchedules = campsiteRepository.bookingSchedules,
-                    retryBookingSchedules = campsiteRepository::retryBookingSchedules
+                    retryBookingSchedules = campsiteRepository::retryBookingSchedules,
+                    onUpdatePhoto = campsiteRepository::updateCampsitePhoto
                 )
             }
         }

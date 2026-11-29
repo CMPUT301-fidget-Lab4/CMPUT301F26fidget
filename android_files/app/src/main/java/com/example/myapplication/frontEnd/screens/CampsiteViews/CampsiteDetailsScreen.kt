@@ -3,9 +3,7 @@ package com.example.myapplication.frontEnd.screens.campsiteViews
 import com.example.myapplication.core.datetime.AlbertaTime
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavController
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsitePhotoCodec
 import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.data.firebase.LotteryRepository.Companion.canJoinWaitlist
 import com.example.myapplication.frontEnd.screens.LotteryViews.LeaveWaitlistButton
@@ -52,7 +51,7 @@ import java.time.LocalDateTime
  * Entrants can join a campsite's lottery waitlist
  * while registration is open.
  *
- * Campsite owners can edit their campsite.
+ * Campsite owners can edit their campsite and change its photo.
  *
  * @param navController Navigation controller.
  * @param campsiteName Name of the campsite.
@@ -64,6 +63,7 @@ import java.time.LocalDateTime
  * @param onLeaveWaitlist Leave action pinned to the selected lottery ID by the controller.
  * @param findUser Finds the author of a review by device ID.
  * @param feedbackRepository Loads and saves campsite ratings and reviews.
+ * @param onUpdatePhoto Saves a new photo for the campsite (name, encoded photo); true if accepted.
  */
 @Composable
 fun CampsiteDetailsScreen(
@@ -76,7 +76,8 @@ fun CampsiteDetailsScreen(
     onJoinWaitlist: ((String, User, String, (JoinWaitlistResult) -> Unit) -> Unit)? = null,
     onLeaveWaitlist: ((String, User, String, (Boolean) -> Unit) -> Unit)? = null,
     findUser: (String) -> User? = { null },
-    feedbackRepository: FeedbackRepository? = null
+    feedbackRepository: FeedbackRepository? = null,
+    onUpdatePhoto: (String, String) -> Boolean = { _, _ -> false }
 ) = AdaptiveContent {
 
     val campsite = findCampsite(campsiteName)
@@ -222,7 +223,7 @@ fun CampsiteDetailsScreen(
                                         leftThisSession = true
                                     }
                                     leaveMessage = if (success) "You have left this lottery's waitlist."
-                                        else "Could not leave the waitlist. It may have been drawn or changed. Please try again."
+                                    else "Could not leave the waitlist. It may have been drawn or changed. Please try again."
                                 })
                         }
                     }
@@ -325,10 +326,18 @@ fun CampsiteDetailsScreen(
             }
 
             /**
-             * Keep the Edit Campsite button for the owner.
+             * Owners can change the campsite photo and edit the campsite.
              */
             if (userProfile?.deviceID == campsite.ownerID) {
                 Spacer(modifier = Modifier.height(AppLayout.Medium))
+
+                CampsitePhotoPicker(
+                    photo = campsite.photo,
+                    onPhotoChosen = { onUpdatePhoto(campsite.name, it) },
+                    showPreview = false
+                )
+
+                Spacer(modifier = Modifier.height(AppLayout.Small))
 
                 Button(
                     onClick = {
@@ -367,7 +376,7 @@ fun CampsiteDetailsScreen(
 private fun CampsiteDetails(campsite: Campsite) {
 
     val photoBitmap = remember(campsite.photo) {
-        decodePhoto(campsite.photo)
+        CampsitePhotoCodec.decode(campsite.photo)
     }
 
     Text(
@@ -489,33 +498,5 @@ private fun DetailRow(
             text = value,
             modifier = Modifier.testTag(tag)
         )
-    }
-}
-
-
-/**
- * Converts a Base64 photo string into a Bitmap.
- *
- * @return Decoded Bitmap, or null if invalid.
- */
-private fun decodePhoto(photo: String): Bitmap? {
-
-    if (photo.isEmpty()) {
-        return null
-    }
-
-    return try {
-        val bytes = Base64.decode(
-            photo,
-            Base64.DEFAULT
-        )
-
-        BitmapFactory.decodeByteArray(
-            bytes,
-            0,
-            bytes.size
-        )
-    } catch (_: Exception) {
-        null
     }
 }
