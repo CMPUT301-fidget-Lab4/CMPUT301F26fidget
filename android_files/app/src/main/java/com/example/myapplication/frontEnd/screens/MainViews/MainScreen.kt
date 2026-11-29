@@ -24,6 +24,9 @@ import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
+import android.net.Uri
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
 
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
@@ -32,7 +35,8 @@ private data class MainDestination(val label: String, val route: String, val tes
 fun MainScreen(
     navController: NavController,
     userProfile: User?,
-    notifications: List<AppNotification> = emptyList()
+    notifications: List<AppNotification> = emptyList(),
+    findCampsite: ((String) -> Campsite?)? = null
 ) {
     if (userProfile == null) return
 
@@ -103,6 +107,14 @@ fun MainScreen(
                             Text(destination.label, textAlign = TextAlign.Center)
                         }
                     }
+
+                    ScanCampsiteButton(
+                        onCampsiteFound = { name ->
+                            navController.navigate("CampsiteDetails/${Uri.encode(name)}") { launchSingleTop = true }
+                        },
+                        campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
