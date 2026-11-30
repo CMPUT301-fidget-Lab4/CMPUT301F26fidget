@@ -32,6 +32,7 @@ import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryInfoDateFormat
 import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryRegistrationStatus
 import com.example.myapplication.frontEnd.screens.LotteryViews.waitlistSummary
@@ -62,12 +63,14 @@ fun CampsiteListScreen(
     onRegisterCampsite: (() -> Unit)? = null,
     bookingSchedules: BookingScheduleRepository.Catalog = BookingScheduleRepository.Catalog(),
     onRetrySchedules: () -> Unit = {},
-    enableSearch: Boolean = false
+    enableSearch: Boolean = false,
+    onAdminImageView: () -> Unit,
+    currentUser: User?
 ) {
     if (enableSearch) {
         CampsiteSearch(
             campsites, bookingSchedules, onRetrySchedules, currentLottery,
-            onOpenCampsite, onRegisterCampsite, onBack
+            onOpenCampsite, onRegisterCampsite, onBack, currentUser = currentUser, onAdminImageView =  onAdminImageView
         )
         return
     }

@@ -55,6 +55,7 @@ internal fun CampsiteRoute(
     userRepository: UserRepository,
     feedbackRepository: FeedbackRepository?,
     onBack: () -> Unit,
+    onAdminImageView: () -> Unit,
     reviewCampsiteName: String? = null,
     initialCampsiteName: String? = null
 ) {
@@ -71,7 +72,7 @@ internal fun CampsiteRoute(
     }
     key(user?.deviceID) {
         if (reviewCampsiteName == null) {
-            CampsiteFlow(controller, user, ownedOnly, onBack, initialCampsiteName)
+            CampsiteFlow(controller, user, ownedOnly, onBack, initialCampsiteName, onAdminImageView, user)
         } else {
             CampsiteReviewPage(reviewCampsiteName, user, controller, onBack)
         }
@@ -120,7 +121,9 @@ private fun CampsiteFlow(
     user: User?,
     ownedOnly: Boolean,
     onBack: () -> Unit,
-    initialCampsiteName: String?
+    initialCampsiteName: String?,
+    onAdminImageView: () -> Unit,
+    currentUser: User?
 ) {
     var step by rememberSaveable(initialCampsiteName) {
         mutableStateOf(if (initialCampsiteName == null) CampsiteStep.LIST else CampsiteStep.DETAILS)
@@ -160,6 +163,8 @@ private fun CampsiteFlow(
                     { step = CampsiteStep.REGISTER }
                 } else null,
                 onBack = onBack,
+                onAdminImageView = onAdminImageView,
+                currentUser = currentUser,
                 enableSearch = true
             )
         }

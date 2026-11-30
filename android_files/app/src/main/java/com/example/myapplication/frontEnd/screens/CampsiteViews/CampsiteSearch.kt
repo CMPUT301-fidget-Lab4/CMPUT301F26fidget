@@ -106,6 +106,7 @@ import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.Coordinates
 import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AdaptiveDatePickerDialog
 import com.example.myapplication.frontEnd.theme.AppLayout
@@ -332,7 +333,9 @@ internal fun CampsiteSearch(
     currentLottery: (Campsite) -> Lottery?,
     onOpenCampsite: (String) -> Unit,
     onRegisterCampsite: (() -> Unit)?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onAdminImageView: () -> Unit,
+    currentUser: User?
 ) {
     var query by rememberSaveable(stateSaver = QuerySaver) { mutableStateOf(CampsiteSearchQuery()) }
     var filters by rememberSaveable(stateSaver = FiltersSaver) { mutableStateOf(CampsiteSearchFilters()) }
@@ -413,6 +416,10 @@ internal fun CampsiteSearch(
                     }
                 }
                 TextButton(onBack, Modifier.testTag("returnFromCampsiteList")) { Text("Back To Main Screen") }
+
+                if (currentUser != null && currentUser.userType == "admin") {
+                    TextButton(onClick = onAdminImageView, Modifier.testTag("campsiteImagesView")) { Text("Browse Campsite Images")}
+                }
             }
             location.status?.let {
                 Text(it, Modifier.testTag("campsiteLocationStatus"), style = MaterialTheme.typography.bodySmall)
@@ -444,7 +451,7 @@ internal fun CampsiteSearch(
                             nearby = nearby,
                             locationRequest = locationRequest,
                             onOpenCampsite = onOpenCampsite,
-                            modifier = Modifier.fillMaxWidth().weight(1f)
+                            modifier = Modifier.fillMaxWidth().weight(1f),
                         )
                     }
                 }
