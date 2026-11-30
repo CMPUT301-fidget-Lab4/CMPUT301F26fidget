@@ -208,14 +208,15 @@ fun Signup(
                         )
 
                         onAddUser(newUser, selectedImageUri).addOnCompleteListener { task ->
-                            if (task.isSuccessful) navController.navigate("HomeScreen")
-                            else deletionError = task.exception?.message ?: "Could not create profile. Try again."
-                        }
-
-                        navController.navigate("MainScreen") {
-                            // Completed signup must not remain reachable with Back.
-                            popUpTo("HomeScreen") { inclusive = false }
-                            launchSingleTop = true
+                            if (task.isSuccessful) {
+                                navController.navigate("MainScreen") {
+                                    // Completed signup must not remain reachable with Back.
+                                    popUpTo("HomeScreen") { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            } else {
+                                deletionError = task.exception?.message ?: "Could not create profile. Try again."
+                            }
                         }
                     }
                 }
