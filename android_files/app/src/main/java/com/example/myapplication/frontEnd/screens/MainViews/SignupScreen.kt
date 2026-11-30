@@ -2,6 +2,9 @@
 package com.example.myapplication.frontEnd.screens.mainViews
 
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,7 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import android.net.Uri
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import coil3.compose.AsyncImage
+import com.example.myapplication.backEnd.featureModels.Image
 import com.example.myapplication.backEnd.userModels.User
+import com.google.android.gms.tasks.Task
 
 
 /**
@@ -45,7 +55,7 @@ import com.example.myapplication.backEnd.userModels.User
 @Composable
 fun Signup(
     navController: NavController,
-    onAddUser: (User) -> Unit,
+    onAddUser: (User, Uri?) -> Task<Void>,
     getAndroidId: (Context) -> String
 ) {
     var userName by remember { mutableStateOf("") }
@@ -56,6 +66,15 @@ fun Signup(
     var isCampsiteOwnerClicked by remember { mutableStateOf(false) }
     var isEntrantClicked by remember { mutableStateOf(false) }
     var isAdminClicked by remember { mutableStateOf(false) }
+    var showNullImageSignUp by remember { mutableStateOf(false) }
+    var acceptedNullImage by remember { mutableStateOf<Boolean?>(null) }
+    var deletionError by remember { mutableStateOf<String?>(null) }
+
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri -> selectedImageUri = uri }
+    )
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -147,9 +166,38 @@ fun Signup(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        if (userType == "entrant"){
+            Button(onClick = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+                modifier = Modifier.testTag("EntrantSelectPhoto")
+            ){
+                Text("Pick Profile Image")
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            selectedImageUri?.let { uri ->
+                AsyncImage(
+                    model = uri,
+                    contentDescription = "Picked photo",
+                    modifier = Modifier.size(150.dp).testTag("EntrantImagePreview")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
         Button(
             onClick = {
                 if (userName.isNotEmpty() && userType.isNotEmpty() && userPhoneNumber.isNotEmpty() && userEmail.isNotEmpty()){
+
+                    if (selectedImageUri == null) {
+                        showNullImageSignUp = true
+                    }
+
+                    if (acceptedNullImage == null || acceptedNullImage == true){
 
                         val newUser = User(
                             userType,
@@ -159,12 +207,16 @@ fun Signup(
                             userDeviceID
                         )
 
-                    onAddUser(newUser)
+                        onAddUser(newUser, selectedImageUri).addOnCompleteListener { task ->
+                            if (task.isSuccessful) navController.navigate("HomeScreen")
+                            else deletionError = task.exception?.message ?: "Could not create profile. Try again."
+                        }
 
-                    navController.navigate("MainScreen") {
-                        // Completed signup must not remain reachable with Back.
-                        popUpTo("HomeScreen") { inclusive = false }
-                        launchSingleTop = true
+                        navController.navigate("MainScreen") {
+                            // Completed signup must not remain reachable with Back.
+                            popUpTo("HomeScreen") { inclusive = false }
+                            launchSingleTop = true
+                        }
                     }
                 }
 
@@ -174,7 +226,7 @@ fun Signup(
             },
             modifier = Modifier.testTag("createAccountButton") // for testing
         ) {
-            Text("Create account")
+            Text(deletionError ?: "Create Account")
         }
 
 
@@ -183,5 +235,34 @@ fun Signup(
 
             Text("Complete all fields to sign up")
         }
+
+        if (showNullImageSignUp) {
+
+            AlertDialog(
+                onDismissRequest = { showNullImageSignUp = false },
+                title = { Text("Continue without profile image?") },
+                text = { Text("A profile image can be added later") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showNullImageSignUp = false
+                            acceptedNullImage = true
+                        },
+                        modifier = Modifier.testTag("confirmEntrantImage")
+                    ) {
+                        Text("Confirm")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showNullImageSignUp = false },
+                        modifier = Modifier.testTag("cancelEntrantImage")
+                    ) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
     }
 }
