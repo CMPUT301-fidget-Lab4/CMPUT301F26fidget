@@ -1,4 +1,5 @@
 package com.example.myapplication.backEnd.userModels
+import com.example.myapplication.backEnd.featureModels.Image
 import com.google.firebase.firestore.DocumentId
 
 /**
@@ -31,6 +32,8 @@ data class User(
 
     @set:DocumentId
     var deviceID: String = "",
+
+    var image: Image? = null,
 
     // IDs of campsites associated with this user
     var campsiteIds: List<String> = emptyList(),

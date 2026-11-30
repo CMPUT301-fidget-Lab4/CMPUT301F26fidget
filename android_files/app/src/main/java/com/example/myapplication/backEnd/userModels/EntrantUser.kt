@@ -1,5 +1,7 @@
 package com.example.myapplication.backEnd.userModels
 
+import android.net.Uri
+import com.example.myapplication.backEnd.featureModels.Image
 import com.google.firebase.firestore.DocumentId
 
 /**
@@ -19,6 +21,7 @@ data class EntrantUser(
     val name: String = "",
     val email: String = "",
     val phoneNumber: String = "",
+    val profileImage: Image? = null,
 
     @set:DocumentId
     var deviceID: String = "",

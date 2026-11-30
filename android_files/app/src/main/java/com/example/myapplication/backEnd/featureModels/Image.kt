@@ -1,6 +1,5 @@
 package com.example.myapplication.backEnd.featureModels
 
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,11 +7,11 @@ import androidx.compose.runtime.setValue
 /**
  * Purpose: To hold an image.
 ***/
-class Image (imageURI:  Uri? = null ) {
+class Image (imageURIString:  String? = null ) {
 
-    var imageURI by mutableStateOf<Uri?>(imageURI)
+    var imageURIString by mutableStateOf(imageURIString)
 
-    fun changeUri(newUri: Uri) {
-        imageURI = newUri
+    fun changeUri(newUri: String) {
+        imageURIString = newUri
     }
 }

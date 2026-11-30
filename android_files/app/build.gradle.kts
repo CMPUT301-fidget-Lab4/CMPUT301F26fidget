@@ -66,6 +66,7 @@ dependencies {
     // Firebase
     implementation(platform("com.google.firebase:firebase-bom:35.0.2"))
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-storage")
     // Local Unit Tests
     testImplementation(libs.junit)
     testImplementation(
@@ -106,6 +107,8 @@ dependencies {
     debugImplementation(
         libs.androidx.compose.ui.tooling
     )
+    implementation("io.coil-kt.coil3:coil-compose:3.0.4")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.0.4")
 }
 
 // Mockito 5.11 uses Byte Buddy instrumentation compatible with Java 21.

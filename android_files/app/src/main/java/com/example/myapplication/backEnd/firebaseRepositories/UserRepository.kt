@@ -12,10 +12,13 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import android.content.Context
+import android.net.Uri
 
 import android.provider.Settings.Secure
 import androidx.compose.runtime.mutableStateOf
+import com.example.myapplication.backEnd.featureModels.Image
 import com.example.myapplication.backEnd.userModels.User
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -25,13 +28,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * UserRepository populates the users list from Firestore and continues to listen for
  * updates. UserRepository has add, delete, update and find methods for users.
  */
-class UserRepository(private val currentDeviceID: String, private val db: FirebaseFirestore = Firebase.firestore) {
+class UserRepository(private val currentDeviceID: String, private val db: FirebaseFirestore = Firebase.firestore, private val imageRepository: ImageRepository = ImageRepository()) {
 
     private val _users = mutableStateListOf<User>()
-
     private val _currentUser = mutableStateOf<User?>(null)
     private val userDataBase = db.collection("users")
-     var authState = MutableStateFlow<AuthState>(AuthState.Loading)
+    var authState = MutableStateFlow<AuthState>(AuthState.Loading)
 
 
 
@@ -41,6 +43,9 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     val users: List<User>
         get() = _users
 
+    val entrantWithImages: List<User>
+        get() = _users.filter { it.userType == "entrant" && it.image?.imageURIString != null }
+
     val currentUser: User?
         get() = _currentUser.value
 
@@ -49,11 +54,45 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      *
      * @param newUser The user to save. [com.example.myapplication.Back.deviceID] is used as the document ID.
      */
-    fun addUser(newUser: User) {
-        userDataBase.document(newUser.deviceID).set(newUser)
+    fun addUser(newUser: User, pickedUri: Uri?): Task<Void> {
+        if (pickedUri == null) return userDataBase.document(newUser.deviceID).set(newUser)
+        return imageRepository.uploadImage(newUser.deviceID, pickedUri)
+            .onSuccessTask { url ->
+                userDataBase.document(newUser.deviceID).set(newUser.copy(image = Image(url)))
+            }
     }
 
     /**
+     * Deletes an entrants profile image.
+     *
+     * Removes the image from Firebase Storage and then nulls the download link in their [User]
+     * object in Firestore.
+     *
+     * @param user User profile to Delete image from.
+     */
+
+    fun deleteImage(user: User): Task<Void> = imageRepository.deleteImage(user.deviceID).onSuccessTask {
+
+        userDataBase.document(user.deviceID).update("image", null)
+    }
+
+
+    /**
+     * Updates the profile image of a user object.
+     *
+     * @param user User to update image of.
+     * @param pickedUri Selected Uri (Download link from Firebase Storage) of the profile image.
+     */
+    fun updateImage(user: User, pickedUri: Uri): Task<User> =
+        imageRepository.uploadImage(user.deviceID, pickedUri)
+            .onSuccessTask { url ->
+                val updatedUser = user.copy(image = Image(url))
+                userDataBase.document(user.deviceID)
+                    .update("image", mapOf("imageURIString" to url))
+                    .onSuccessTask { Tasks.forResult(updatedUser) }
+            }
+
+/**
      * Deletes a profile and applies related cleanup through [ProfileDeletionPlan].
      *
      * Reads users, campsites, lotteries, schedules, reservations, notifications, and
@@ -169,6 +208,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         // Cached profiles may have been deleted on another device. Authenticate only
         // after a server snapshot, including when an empty server result matches cache.
         if (snapshots == null || snapshots.metadata.isFromCache) return@addSnapshotListener
+
         _users.clear()
         _currentUser.value = null
 
