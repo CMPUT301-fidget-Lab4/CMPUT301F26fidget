@@ -8,31 +8,58 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import com.example.myapplication.core.datetime.AlbertaTime
 import com.example.myapplication.features.notification.LotteryNotificationInbox
+import com.example.myapplication.features.notification.SentNotificationHistory
+import com.example.myapplication.features.notification.SentWaitlistNotification
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 /** Navigation destination shared by the dashboard notification button and the inbox. */
 internal const val NOTIFICATIONS_ROUTE = "NotificationsScreen"
 
+private val sentDateFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+    .withZone(AlbertaTime.zone)
+
 /**
- * Shows saved lottery outcomes from [inbox], including when device alerts are disabled. The status
- * line reports loading, cached results, a refresh failure, or an empty inbox. Back invokes [onBack].
+ * Shows saved notifications even when device alerts are disabled. When [onSelectSent] is
+ * available, the sender can switch to [sentHistory] and open the waitlist composer flow.
  */
 @Composable
 fun NotificationsScreen(
     inbox: LotteryNotificationInbox?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    sentHistory: SentNotificationHistory? = null,
+    showingSent: Boolean = false,
+    recipientNames: Map<String, String> = emptyMap(),
+    onSelectSent: ((Boolean) -> Unit)? = null,
+    onSendNotification: (() -> Unit)? = null,
+    onOpenConversation: ((String) -> Unit)? = null
 ) {
-    val notice = when {
+    val receivedListState = rememberLazyListState()
+    val sentListState = rememberLazyListState()
+    val notice = if (showingSent) when {
+        sentHistory == null || sentHistory.loading -> "Loading sent notifications…"
+        sentHistory.loadFailed -> "Could not load all sent notifications."
+        sentHistory.fromCache -> "Showing saved sent notifications while checking for updates."
+        sentHistory.notifications.isEmpty() -> "No sent notifications yet."
+        else -> null
+    } else when {
         inbox == null || inbox.loading -> "Loading notifications…"
         inbox.loadFailed -> "Could not load all notifications."
         inbox.fromCache -> "Showing saved notifications while checking for updates."
@@ -58,19 +85,68 @@ fun NotificationsScreen(
                     style = MaterialTheme.typography.headlineSmall
                 )
             }
+            if (onSelectSent != null) {
+                PrimaryTabRow(selectedTabIndex = if (showingSent) 1 else 0) {
+                    Tab(
+                        selected = !showingSent,
+                        onClick = { onSelectSent(false) },
+                        text = { Text("Received") },
+                        modifier = Modifier.testTag("notificationsReceivedTab")
+                    )
+                    Tab(
+                        selected = showingSent,
+                        onClick = { onSelectSent(true) },
+                        text = { Text("Sent") },
+                        modifier = Modifier.testTag("notificationsSentTab")
+                    )
+                }
+            }
+            if (onSendNotification != null) {
+                OutlinedButton(onClick = onSendNotification, modifier = Modifier.testTag("notificationsSend")) {
+                    Text("Send notification")
+                }
+            }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().testTag("notificationsList"),
+                state = if (showingSent) sentListState else receivedListState,
                 verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
             ) {
                 notice?.let { message -> item { Text(message) } }
-                items(inbox?.notifications.orEmpty(), key = { it.id }) { notification ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(AppLayout.Medium)) {
+                if (showingSent) {
+                    for (group in sentGroups(sentHistory?.notifications.orEmpty(), recipientNames)) {
+                        item(key = "recipient-${group.recipientId}") {
                             Text(
-                                if (notification.type == "WIN") "You won!" else "Lottery result",
-                                style = MaterialTheme.typography.titleMedium
+                                group.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.testTag("sentRecipient_${group.recipientId}")
                             )
-                            Text(notification.message)
+                        }
+                        items(group.notifications, key = { "sent-${it.id}" }) { notification ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(AppLayout.Medium)) {
+                                    Text(notification.message)
+                                    Text(
+                                        "${notification.campsiteId} · ${sentDateFormat.format(Instant.ofEpochMilli(notification.sentAt))}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(inbox?.notifications.orEmpty(), key = { it.id }) { notification ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(AppLayout.Medium)) {
+                                Text(notification.displayTitle(), style = MaterialTheme.typography.titleMedium)
+                                Text(notification.message)
+                                val reservationId = notification.reservationId
+                                if (reservationId != null && onOpenConversation != null) {
+                                    TextButton(onClick = { onOpenConversation(reservationId) }) {
+                                        Text("Open conversation")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -78,3 +154,20 @@ fun NotificationsScreen(
         }
     }
 }
+
+private data class SentRecipientGroup(
+    val recipientId: String,
+    val name: String,
+    val notifications: List<SentWaitlistNotification>
+)
+
+/** Groups by identity so recipients who share a name still have separate histories. */
+private fun sentGroups(
+    notifications: List<SentWaitlistNotification>,
+    recipientNames: Map<String, String>
+): List<SentRecipientGroup> = notifications.groupBy { it.recipientId }.map { (id, messages) ->
+    val name = recipientNames[id]?.trim()?.takeIf { it.isNotEmpty() }
+        ?: messages.firstNotNullOfOrNull { it.recipientName?.trim()?.takeIf(String::isNotEmpty) }
+        ?: "Recipient unavailable"
+    SentRecipientGroup(id, name, messages)
+}.sortedWith(compareBy<SentRecipientGroup> { it.name.lowercase() }.thenBy { it.recipientId })

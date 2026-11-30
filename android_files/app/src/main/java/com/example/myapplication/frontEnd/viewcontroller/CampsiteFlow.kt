@@ -1,9 +1,20 @@
 package com.example.myapplication.frontEnd.viewcontroller
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -12,7 +23,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.example.myapplication.core.datetime.AlbertaTime
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.data.firebase.LotteryRepository
@@ -24,8 +37,13 @@ import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedback
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteListScreen
 import com.example.myapplication.frontEnd.screens.campsiteViews.EditCampsiteScreen
 import com.example.myapplication.frontEnd.screens.campsiteViews.RegisterCampsiteScreen
+import com.example.myapplication.frontEnd.theme.AdaptiveContent
+import com.example.myapplication.frontEnd.theme.AppLayout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.LocalDateTime
 
 /** Opens the campsite flow and gives its screens a shared controller for this signed-in account. */
 @Composable
@@ -36,47 +54,86 @@ internal fun CampsiteRoute(
     lotteryRepository: LotteryRepository,
     userRepository: UserRepository,
     feedbackRepository: FeedbackRepository?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    reviewCampsiteName: String? = null,
+    initialCampsiteName: String? = null
 ) {
     val context = LocalContext.current
+    val profiles = if (feedbackRepository != null) userRepository.userSnapshots.collectAsState() else null
     val controller = remember(context, user?.deviceID, campsiteRepository, lotteryRepository, userRepository, feedbackRepository) {
         CampsiteController(
             campsiteRepository = campsiteRepository,
             geocoder = AndroidAddressGeocoder(context),
             lotteryRepository = lotteryRepository,
             feedbackRepository = feedbackRepository,
-            findUser = userRepository::findUser
+            findUser = { id -> profiles?.value?.findUser(id) }
         )
     }
     key(user?.deviceID) {
-        CampsiteFlow(controller, user, ownedOnly, onBack)
+        if (reviewCampsiteName == null) {
+            CampsiteFlow(controller, user, ownedOnly, onBack, initialCampsiteName)
+        } else {
+            CampsiteReviewPage(reviewCampsiteName, user, controller, onBack)
+        }
+    }
+}
+
+/** Opens the existing campsite feedback section directly from a reservation. */
+@Composable
+private fun CampsiteReviewPage(campsiteName: String, user: User?, controller: CampsiteController, onBack: () -> Unit) {
+    val snapshot by controller.snapshots.collectAsState()
+    AdaptiveContent(maxWidth = AppLayout.FormWidth) {
+        Column(
+            Modifier.fillMaxSize().padding(AppLayout.Medium),
+            verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+        ) {
+            Text(campsiteName, style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                val campsite = snapshot.campsitesMap[campsiteName]
+                if (campsite != null && controller.hasFeedback) {
+                    CampsiteFeedbackStep(campsiteName, user, controller, controller.canManageCampsite(campsite, user))
+                } else {
+                    Text("Campsite feedback is unavailable.")
+                }
+            }
+            Button(onClick = onBack) { Text("Back") }
+        }
     }
 }
 
 private enum class CampsiteStep { LIST, DETAILS, EDIT, REGISTER }
 
 /**
- * Connects the campsite screens. Both dashboard buttons start at LIST. A row opens DETAILS,
+ * Connects the campsite screens. Both dashboard entries start at LIST with name search, filters,
+ * and a map scoped to the route's campsites. Selecting a campsite from a row or pin opens DETAILS.
  * Edit opens EDIT for that same campsite, and Register opens REGISTER from the list.
  * Back returns to the preceding screen, keeping the list's filters and scroll position.
  * Screen callbacks call [CampsiteController] for validation and repository work.
  *
  * @param ownedOnly True for “View my campsites”. False for “Search for campsites”.
  * @param onBack Returns from the list to the dashboard.
+ * @param initialCampsiteName Opens details directly when supplied by the QR scanner.
  */
 @Composable
 private fun CampsiteFlow(
     controller: CampsiteController,
     user: User?,
     ownedOnly: Boolean,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    initialCampsiteName: String?
 ) {
-    var step by rememberSaveable { mutableStateOf(CampsiteStep.LIST) }
-    var campsiteName by rememberSaveable { mutableStateOf("") }
+    var step by rememberSaveable(initialCampsiteName) {
+        mutableStateOf(if (initialCampsiteName == null) CampsiteStep.LIST else CampsiteStep.DETAILS)
+    }
+    var campsiteName by rememberSaveable(initialCampsiteName) { mutableStateOf(initialCampsiteName.orEmpty()) }
     val screenState = rememberSaveableStateHolder()
     val returnToList: () -> Unit = {
-        screenState.removeState(CampsiteStep.DETAILS.name)
-        step = CampsiteStep.LIST
+        if (initialCampsiteName != null) {
+            onBack()
+        } else {
+            screenState.removeState(CampsiteStep.DETAILS.name)
+            step = CampsiteStep.LIST
+        }
     }
     val returnToDetails: () -> Unit = { step = CampsiteStep.DETAILS }
     val goBack = when (step) {
@@ -88,10 +145,12 @@ private fun CampsiteFlow(
 
     when (step) {
         CampsiteStep.LIST -> screenState.SaveableStateProvider(CampsiteStep.LIST.name) {
+            val snapshot by controller.snapshots.collectAsState()
+            val list = controller.listState(snapshot, user, ownedOnly)
             CampsiteListScreen(
-                campsites = controller.visibleCampsites(user, ownedOnly),
+                campsites = list.campsites,
                 currentLottery = controller::currentLottery,
-                bookingSchedules = controller.bookingSchedules,
+                bookingSchedules = list.bookingSchedules,
                 onRetrySchedules = controller::retryBookingSchedules,
                 onOpenCampsite = { name ->
                     campsiteName = name
@@ -100,7 +159,8 @@ private fun CampsiteFlow(
                 onRegisterCampsite = if (controller.canRegister(user)) {
                     { step = CampsiteStep.REGISTER }
                 } else null,
-                onBack = onBack
+                onBack = onBack,
+                enableSearch = true
             )
         }
         CampsiteStep.DETAILS -> screenState.SaveableStateProvider(CampsiteStep.DETAILS.name) {
@@ -131,9 +191,9 @@ internal fun CampsiteDetailsStep(
     onBack: () -> Unit,
     onEditCampsite: (String) -> Unit = {}
 ) {
-    val campsite = controller.findCampsite(campsiteName)
-    val waitlist = controller.waitlistState(campsite, user)
-    val canEdit = controller.isOwner(campsite, user)
+    val snapshot by controller.snapshots.collectAsState()
+    val lotterySnapshot = controller.lotterySnapshots?.collectAsState()?.value
+    val (campsite, waitlist, canEdit) = controller.detailsState(snapshot, lotterySnapshot, campsiteName, user)
     DisposableEffect(controller, campsiteName, user?.deviceID) {
         onDispose { controller.clearWaitlist() }
     }
@@ -147,7 +207,7 @@ internal fun CampsiteDetailsStep(
         onEdit = if (canEdit) { { onEditCampsite(campsiteName) } } else null,
         onPhotoChosen = if (canEdit) { { photo -> controller.updatePhoto(campsiteName, user, photo) } } else null,
         feedback = if (campsite != null && controller.hasFeedback) {
-            { CampsiteFeedbackStep(campsiteName, user, controller) }
+            { CampsiteFeedbackStep(campsiteName, user, controller, canEdit) }
         } else null
     )
 }
@@ -155,9 +215,10 @@ internal fun CampsiteDetailsStep(
 /** Sends editor input to the controller and returns to details after a successful save. */
 @Composable
 internal fun EditCampsiteStep(campsiteName: String, user: User?, controller: CampsiteController, onBack: () -> Unit) {
+    val snapshot by controller.snapshots.collectAsState()
     CampsiteFormSubmission("Could not save the campsite. Try again.", onBack) { isSaving, errorMessage, submit ->
         EditCampsiteScreen(
-            campsite = controller.editableCampsite(campsiteName, user),
+            campsite = snapshot.campsitesMap[campsiteName]?.takeIf { controller.canManageCampsite(it, user) },
             isSaving = isSaving,
             errorMessage = errorMessage,
             onSave = { address, description, occupancy, tags, policies ->
@@ -214,7 +275,7 @@ private fun CampsiteFormSubmission(
 
 /** Binds the feedback section and its draft fields to the campsite and viewer on screen. */
 @Composable
-private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: CampsiteController) {
+private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: CampsiteController, canReply: Boolean) {
     val feedback = remember(controller, campsiteName, user?.deviceID, user?.userType) {
         controller.feedbackFor(campsiteName, user)
     } ?: return
@@ -223,13 +284,23 @@ private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: 
         val stopObserving = feedback.observe()
         onDispose { stopObserving() }
     }
+    LaunchedEffect(feedback, feedback.checkIn) {
+        val checkIn = feedback.checkIn ?: return@LaunchedEffect
+        while (true) {
+            val remaining = Duration.between(LocalDateTime.now(AlbertaTime.zone), checkIn)
+            if (remaining <= Duration.ZERO) break
+            delay(remaining.coerceAtMost(Duration.ofMinutes(5)).toMillis().coerceAtLeast(1L))
+        }
+        feedback.refreshCheckIn()
+    }
     key(campsiteName, user?.deviceID) {
         CampsiteFeedbackSection(
             state = feedback.state,
-            onSubmitRating = if (feedback.canSubmit) feedback::submitRating else null,
-            onSubmitReview = if (feedback.canSubmit) feedback::submitReview else null,
-            onRemoveRating = if (feedback.canModerate) feedback::removeRating else null,
-            onRemoveReview = if (feedback.canModerate) feedback::removeReview else null
+            viewerId = user?.deviceID,
+            onSubmitFeedback = if (feedback.canSubmit) feedback::submitFeedback else null,
+            onEditFeedback = if (feedback.canModerate) feedback::editFeedback else null,
+            onSetReviewLike = if (user != null) feedback::setReviewLike else null,
+            onSaveReviewReply = if (canReply) feedback::saveReviewReply else null
         )
     }
 }

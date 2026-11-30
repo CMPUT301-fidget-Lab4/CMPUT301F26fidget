@@ -1,9 +1,18 @@
 package com.example.myapplication.lottery
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.lottery.Registration
@@ -23,6 +32,8 @@ import androidx.compose.runtime.remember
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 import io.mockk.*
 import com.google.firebase.firestore.*
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanContract
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -136,7 +147,7 @@ class LotteryInformationScreenTests {
         compose.setContent { app(profile, emptyList(), sites = sites) }
 
         node("viewMyCampsites").performScrollTo().performClick()
-        compose.onNodeWithText("Displaying 1 campsites").assertExists()
+        compose.onNodeWithText("Displaying 1 campsite").assertExists()
         val rowTag = "campsiteRow_${site.name}"
         node("campsiteListScroll").performScrollToNode(hasTestTag(rowTag))
         node(rowTag).performClick()
@@ -165,6 +176,37 @@ class LotteryInformationScreenTests {
         node("editCampsiteButton").assertDoesNotExist()
         node("returnFromCampsiteDetails").performScrollTo().performClick()
         compose.onNodeWithText("Displaying 2 campsites").assertExists()
+    }
+
+    @Test fun entrantScansACampsiteCodeAndCanViewItsQrCode() {
+        val name = "Pine Ridge + 2"
+        val campsite = Campsite(name = name, ownerID = owner.deviceID, occupancy = 4)
+        val scanner = object : ActivityResultRegistry(), ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry get() = this
+
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?
+            ) {
+                assertEquals(ScanContract::class.java, contract.javaClass)
+                val result = Intent().putExtra(Intents.Scan.RESULT, CampsiteQrLink.forCampsite(name))
+                dispatchResult(requestCode, Activity.RESULT_OK, result)
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides scanner) {
+                app(entrant, emptyList(), sites = mapOf(name to campsite))
+            }
+        }
+
+        node("scanCampsiteButton").assertIsDisplayed().performClick()
+        node("campsiteDetailsName").assertTextEquals(name)
+        node("campsiteQrCode").performScrollTo().assertIsDisplayed()
+        node("editCampsiteButton").assertDoesNotExist()
+        node("returnFromCampsiteDetails").performScrollTo().performClick()
+        node("scanCampsiteButton").assertIsDisplayed()
     }
 
     @Test fun mainScreenLotteryButtonNavigatesToInformation() {
@@ -322,11 +364,12 @@ class LotteryInformationScreenTests {
 
     @Test fun alertOptOutStillShowsResultsOnHomeAndInNotifications() {
         val profile = entrant.copy(lotteryAlertsEnabled = false)
-        val win = AppNotification("win", profile.deviceID, "lot", "WIN", "You won the lottery for Pine!")
-        val loss = AppNotification("loss", profile.deviceID, "other", "LOSE", "You weren't selected for River.")
+        val win = AppNotification(java.util.UUID.randomUUID().toString(), profile.deviceID, "lot", "WIN", "You won the lottery for Pine!")
+        val loss = AppNotification(java.util.UUID.randomUUID().toString(), profile.deviceID, "other", "LOSE", "You weren't selected for River.")
         compose.setContent { app(profile, listOf(lottery()), listOf(win, loss)) }
 
-        node("latestLotteryResult").assertTextEquals(win.message)
+        node("latestReceivedNotification").assertTextEquals(win.message)
+        compose.onNodeWithText("You won!").assertIsDisplayed()
         node("viewNotifications").performClick()
 
         compose.onNodeWithText(win.message).assertIsDisplayed()
@@ -341,14 +384,13 @@ class LotteryInformationScreenTests {
         results: List<AppNotification> = emptyList(),
         sites: Map<String, Campsite> = campsites
     ) {
-        val repository = remember { mockk<LotteryRepository>(relaxed = true) }
-        every { repository.allLotteries } returns records.associateBy { it.id }
-        every { repository.listenerError } returns null
-        every { repository.getOwnedLotteries(any(), any()) } answers {
-            val current = firstArg<User?>()
-            if (current?.userType?.trim()?.equals("campsite owner", true) == true)
-                records.filter { LotteryRepository.canViewLotteryWaitlist(current, it, sites) }
-            else emptyList()
+        val repository = remember(records) {
+            mockk<LotteryRepository>(relaxed = true).also { repository ->
+                every { repository.snapshots } returns MutableStateFlow(
+                    LotteryRepository.Snapshot(records.associateBy { it.id }, lotteriesLoaded = true)
+                )
+                every { repository.getOwnedLotteries(any(), any(), any()) } answers { callOriginal() }
+            }
         }
         val userRepository = remember(profile) {
             val db = mockk<FirebaseFirestore>()
@@ -383,7 +425,7 @@ class LotteryInformationScreenTests {
             userRepository = userRepository,
             campsiteRepository = remember(sites) {
                 mockk<CampsiteRepository>().also { repository ->
-                    every { repository.campsitesMap } returns sites
+                    every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(sites))
                     every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
                     every { repository.bookingSchedules } returns BookingScheduleRepository.Catalog()
                 }
@@ -406,13 +448,19 @@ class LotteryInformationScreenTests {
     }
 
     @Test fun ownerPersonalViewUsesJoinedMembershipInsteadOfOwnership() {
-        val joined = lottery().copy(id = "joined", ownerId = "someoneElse", campsites = mapOf("Other camp" to null))
         val profile = owner.copy(joinedLotteries = listOf(JoinedLottery("joined", "Other camp")))
+        val joined = lottery().copy(
+            id = "joined",
+            ownerId = "someoneElse",
+            campsites = mapOf("Other camp" to null),
+            waitlist = mapOf(profile.deviceID to profile)
+        )
         compose.setContent { app(profile, listOf(lottery(), joined)) }
         node("viewLotteryInformation").performClick()
         node("lotteryInfo_joined").assertExists()
         node("lotteryInfo_lot").assertDoesNotExist()
         node("viewWaitlist_joined").assertDoesNotExist()
+        node("leaveWaitlist_joined").assertExists()
     }
 
     @Test fun ownerControllerSuppliesOnlyOwnedListingsToTheSharedScreen() {

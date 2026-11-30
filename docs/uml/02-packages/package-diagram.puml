@@ -36,12 +36,14 @@ package "com.example.myapplication" as Main $APP {
     package "<size:12>Conversation records</size>" as messaging $DOMAIN
     package "<size:12>Inbox and device alerts</size>" as notification $DOMAIN
     package "<size:12>Users and account state</size>" as profile $DOMAIN
+    package "<size:12>Shared photo encoding</size>" as media $DOMAIN
   }
 
   package core as Core $CORE {
     package "<size:12>Alberta date and time</size>" as datetime $CORE
-    package "<size:12>Image model</size>" as media $CORE
   }
+
+  package "backEnd.features.qr" as qr $DOMAIN
 }
 
 package "Cloud Firestore SDK" as com.google.firebase <<external>> $EXTERNAL
@@ -57,7 +59,9 @@ Presentation .down.> firebase
 Presentation ..> Features
 Presentation .down.> Core
 
-campsiteViews .down.> geocoding
+viewcontroller .down.> geocoding
+Screens ..> media
+campsiteViews ..> qr
 geocoding .down.> campsite
 geocoding ..> android.location
 firebase .down.> Features
@@ -83,18 +87,20 @@ lottery -[hidden]right- feedback
 booking -[hidden]down- messaging
 messaging -[hidden]right- notification
 notification -[hidden]right- profile
+profile -[hidden]right- media
 
 ' Align the shared packages and keep the external SDKs beside the app boundary.
-datetime -[hidden]right- media
 theme -[hidden]down- firebase
-media -[hidden]down- com.google.firebase
+datetime -[hidden]down- com.google.firebase
 android.location -[hidden]right- com.google.firebase
 
 legend bottom
-  Nested tabs show Kotlin namespaces. Dashed open arrows point from clients to suppliers.
+  Tabs group declared Kotlin packages. Descriptive captions summarize their contents.
+  Dashed open arrows point from clients to suppliers.
   An edge on a parent package summarizes use by its children. The view shows selected dependencies.
   data.firebase performs Firestore queries, listens for snapshots, and writes.
-  Booking, campsite, lottery, and profile models use Firestore types or annotations.
+  Booking, campsite, feedback, lottery, and profile models use Firestore types or annotations.
+  features.media encodes photos. backEnd.features.qr encodes campsite QR codes.
   The reservation screen handles a Firestore SDK exception.
   <back:#E8EFF8> App </back>  <back:#E2F4F0> Presentation </back>  <back:#FFF1D8> Data access and adapters </back>  <back:#EDE9FA> Features </back>  <back:#F5E8EF> Shared code </back>  <back:#E9EDF2> External SDKs </back>
 endlegend

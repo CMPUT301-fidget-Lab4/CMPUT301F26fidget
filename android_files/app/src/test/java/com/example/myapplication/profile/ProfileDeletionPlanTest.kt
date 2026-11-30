@@ -36,11 +36,12 @@ class ProfileDeletionPlanTest {
             "campsitePeriods" to mapOf("a" to mapOf("start" to "date")),
             "bookings" to listOf(mapOf("entrantId" to "entrant", "campsiteId" to "a"), mapOf("entrantId" to "other", "campsiteId" to "b"))),
         "reservations/r" to mapOf("lotteryId" to "lot", "ownerId" to "owner", "entrantId" to "entrant", "campsiteId" to "a", "status" to "RESERVED"),
-        "notifications/n" to mapOf("userId" to "entrant"),
+        "notifications/system/items/n" to mapOf("userId" to "entrant"),
         "messages/m" to mapOf("senderId" to "entrant", "recipientId" to "owner")
     )
     @Test fun ownerDeletionRemovesSubcollectionsAndPromotesSurvivingPrimary() {
-        val plan = ProfileDeletionPlan.build("owner", fixture(), 123)
+        val cleanup = ProfileDeletionPlan.build("owner", fixture())
+        val plan = cleanup.changes
         assertTrue(plan.containsKey("users/owner"))
         assertNull(plan["users/owner"])
         assertTrue("Owned campsite must have an explicit deletion entry", plan.containsKey("campsites/a"))
@@ -52,62 +53,74 @@ class ProfileDeletionPlanTest {
         assertEquals(true, surviving["isPrimary"])
         assertEquals(listOf("b"), surviving["campsiteIds"])
         assertEquals("survivor", surviving["ownerId"])
-        assertEquals("CANCELLED", plan.getValue("reservations/r")!!["status"])
-        assertEquals("PROFILE_DELETED", plan.getValue("reservations/r")!!["cancellationReason"])
+        assertNull(plan.getValue("reservations/r"))
         val schedule = plan.getValue("bookingSchedules/lot")!!
         assertEquals(listOf("b"), schedule["campsiteIds"])
         assertEquals(listOf(mapOf("entrantId" to "other", "campsiteId" to "b")), schedule["bookings"])
+        assertFalse(cleanup.notices.getValue("entrant").isBlank())
+        assertFalse(cleanup.notices.getValue("other").isBlank())
+        assertFalse(cleanup.notices.containsKey("owner"))
     }
     @Test fun entrantDeletionRemovesMembershipAcrossCopiesAndReleasesBooking() {
-        val plan = ProfileDeletionPlan.build("entrant", fixture(), 123)
+        val plan = ProfileDeletionPlan.build("entrant", fixture()).changes
         listOf("a", "b").forEach {
             val fields = plan.getValue("campsites/$it/lottery/current")!!
             assertEquals(listOf("other"), fields["waitlist"])
             assertEquals(emptyList<String>(), fields["winners"])
         }
-        assertEquals("", plan.getValue("reservations/r")!!["entrantId"])
-        assertEquals(123L, plan.getValue("reservations/r")!!["updatedAt"])
+        assertNull(plan.getValue("reservations/r"))
+        assertEquals(listOf(mapOf("entrantId" to "other", "campsiteId" to "b")),
+            plan.getValue("bookingSchedules/lot")!!["bookings"])
         assertTrue(plan.containsKey("messages/m"))
-        assertTrue(plan.containsKey("notifications/n"))
+        assertTrue(plan.containsKey("notifications/system/items/n"))
         assertFalse(plan.containsKey("campsites/a"))
     }
     @Test fun deletionIsIdempotentAndPreservesUnrelatedData() {
         val docs = fixture()
-        val plan = ProfileDeletionPlan.build("owner", docs, 123)
+        val plan = ProfileDeletionPlan.build("owner", docs).changes
         val after = docs.toMutableMap()
         plan.forEach { (path, fields) -> if (fields == null) after.remove(path) else after[path] = after.getValue(path) + fields }
-        val second = ProfileDeletionPlan.build("owner", after, 456)
-        assertEquals(mapOf<String, Map<String, Any?>?>("users/owner" to null), second)
+        val second = ProfileDeletionPlan.build("owner", after)
+        assertEquals(mapOf<String, Map<String, Any?>?>("users/owner" to null), second.changes)
+        assertTrue(second.notices.isEmpty())
         assertEquals(docs["users/entrant"], after["users/entrant"])
     }
 
     @Test fun deletingAnEntrantRemovesTheirPendingResultAndKeepsOtherRecipients() {
         val docs = fixture() + mapOf(
-            "lotteryDrawResults/lot" to mapOf("campsiteName" to "a", "remainingEntrantIds" to listOf("entrant", "other"),
+            "notifications/system/pendingDraws/lot" to mapOf("campsiteName" to "a", "remainingEntrantIds" to listOf("entrant", "other"),
                 "winnerIds" to listOf("entrant", "other")),
-            "lotteryDrawResults/last" to mapOf("campsiteName" to "b", "remainingEntrantIds" to listOf("entrant"),
+            "notifications/system/pendingDraws/last" to mapOf("campsiteName" to "b", "remainingEntrantIds" to listOf("entrant"),
                 "winnerIds" to emptyList<String>()),
-            "lotteryDrawResults/unrelated" to mapOf("campsiteName" to "c", "remainingEntrantIds" to listOf("other"),
+            "notifications/system/pendingDraws/unrelated" to mapOf("campsiteName" to "c", "remainingEntrantIds" to listOf("other"),
                 "winnerIds" to listOf("other"))
         )
 
-        val plan = ProfileDeletionPlan.build("entrant", docs, 123)
+        val plan = ProfileDeletionPlan.build("entrant", docs).changes
 
         assertEquals(mapOf("remainingEntrantIds" to listOf("other"), "winnerIds" to listOf("other")),
-            plan.getValue("lotteryDrawResults/lot"))
-        assertNull(plan.getValue("lotteryDrawResults/last"))
-        assertFalse(plan.containsKey("lotteryDrawResults/unrelated"))
+            plan.getValue("notifications/system/pendingDraws/lot"))
+        assertNull(plan.getValue("notifications/system/pendingDraws/last"))
+        assertFalse(plan.containsKey("notifications/system/pendingDraws/unrelated"))
     }
 
-    @Test fun lastCampsiteDeletionRetainsScheduleButClearsAvailability() {
+    @Test fun lastCampsiteDeletionRemovesLotteryScheduleAndLinkedRecords() {
         val docs = fixture().toMutableMap()
         docs["campsites/b"] = mapOf("ownerID" to "owner")
-        val plan = ProfileDeletionPlan.build("owner", docs, 123)
+        docs["notifications/system/pendingDraws/lot"] = mapOf(
+            "remainingEntrantIds" to listOf("entrant", "other"),
+            "winnerIds" to listOf("entrant"),
+            "campsiteName" to "a"
+        )
+        docs["notifications/system/items/lot_entrant"] = mapOf("lotteryId" to "lot", "userId" to "entrant", "type" to "WIN")
+        docs["messages/booking"] = mapOf("reservationId" to "r", "senderId" to "entrant", "recipientId" to "other")
+        val cleanup = ProfileDeletionPlan.build("owner", docs)
+        val plan = cleanup.changes
         assertTrue(plan.containsKey("campsites/b/lottery/current"))
         assertNull(plan["campsites/b/lottery/current"])
-        val schedule = plan.getValue("bookingSchedules/lot")!!
-        assertEquals(emptyList<String>(), schedule["campsiteIds"])
-        assertEquals(emptyList<Any>(), schedule["bookings"])
+        listOf("bookingSchedules/lot", "reservations/r", "notifications/system/pendingDraws/lot", "notifications/system/items/lot_entrant",
+            "messages/booking").forEach { assertNull(plan.getValue(it)) }
         assertEquals(emptyList<Any>(), plan.getValue("users/other")!!["joinedLotteries"])
+        assertEquals(setOf("entrant", "other"), cleanup.notices.keys)
     }
 }

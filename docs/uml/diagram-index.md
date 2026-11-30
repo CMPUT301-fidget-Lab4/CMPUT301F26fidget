@@ -1,14 +1,14 @@
 # Diagram index
 
-Open an SVG at full size to inspect labels and relationships. PlantUML links open editable diagram sources. Implementation links point to the reviewed revisions on GitHub.
+Open an SVG at full size to inspect labels and relationships.
 
 ## 1. System overview
 
 ### User goals
 
-Follow solid lines from an interaction role to an app goal. Campsite and lottery management distinguish the two roles and their ownership rules.
+Follow solid lines from an interaction role to an app goal. Entrants can manage a profile image. Entrants and administrators can join and leave waitlists. Campsite owner and administrator actions follow the ownership and role checks in the relevant workflow.
 
-[SVG preview](rendered/system-overview.svg) · [Editable PlantUML](01-overview/system-overview.puml) · [Role-based navigation](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/frontEnd/screens/MainViews/MainScreen.kt)
+[SVG preview](rendered/system-overview.svg)
 
 Related views include [Runtime components](#runtime-components), [Core classes](#core-classes).
 
@@ -17,24 +17,30 @@ Related views include [Runtime components](#runtime-components), [Core classes](
 
 ### Runtime components
 
-`MainActivity` wires Compose to the Firestore repositories and runs the due-draw check, result delivery, and inbox observation while the activity is started. The campsite forms use `AddressGeocoder` for address lookup, and `AndroidAddressGeocoder` calls Android’s `Geocoder`. `CampsiteRepository` refreshes the campsite views when lottery or booking schedule data changes.
+`MainActivity` assembles the Firestore repositories and installs `CampsiteApp` with Compose `setContent`. While the activity is at least `STARTED`, it checks for due draws, consumes pending draw results, observes the current profile’s inbox, and refreshes lottery references when profiles change. The activity closes the campsite and user subscriptions at destruction. `LotteryNotificationViewModel` retains `NotificationRepository` across configuration changes.
 
-[SVG preview](rendered/architecture.svg) · [Editable PlantUML](01-overview/architecture.puml) · [MainActivity wiring](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication/app/MainActivity.kt#L67-L139) · [Android geocoder](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication/data/geocoding/AndroidAddressGeocoder.kt#L18-L104)
+Due checks wake on observed changes or the next registration deadline. The draw transaction rechecks persisted lottery and campsite data and commits winners, invitations, and any pending result record. Separate notification transactions consume that record in batches and create inbox items. Compose observes the inbox state, and eligible unread items can also trigger a local Android alert through the callback supplied by the activity.
 
-Related views include [Source packages](#source-packages).
+Campsite forms send drafts to `CampsiteFlow`. `CampsiteRoute` takes the Compose context and supplies an `AndroidAddressGeocoder` to `CampsiteController`. The controller validates input, looks up new or changed addresses through `AddressGeocoder`, and awaits the repository write. `CampsiteRepository` combines campsite snapshots, the shared lottery index, and its booking schedule catalog into observable campsite views.
+
+`MainActivity` passes the profile update callback into `CampsiteApp`. The entrant profile and campsite photo controls use the shared `PhotoCodec`. The profile screen stages the image alongside the profile edits and saves through `UserRepository`.
+
+[SVG preview](rendered/architecture.svg)
+
+Related views include [Source packages](#source-packages), [Foreground draw sequence](rendered/draw-lottery.svg), and [Lottery and booking repositories](#lottery-and-booking-repositories).
 
 
 ## 3. Packages
 
 ### Source packages
 
-Start at `app.MainActivity` for startup and lifecycle wiring, then open `frontEnd.viewcontroller.CampsiteAppNav` to find the Compose screens. Nested tabs show Kotlin namespaces. Follow dashed arrows from the package that uses a dependency to the package that supplies it.
+Start at `app.MainActivity` for startup and lifecycle wiring, then follow `frontEnd.viewcontroller.CampsiteAppNav` to the Compose screens. On disk, `app`, `data`, `features`, and `core` sit under `backEnd`. The diagram groups the declared Kotlin packages and points dashed arrows from each consumer to its supplier.
 
-App and UI operations reach Cloud Firestore through the repositories in `data.firebase`. Look there for queries, snapshot listeners and transactions, and in `features` for models and policies. Some models use SDK types or annotations directly, and the reservation screen handles a Firestore SDK exception.
+App and UI operations reach Cloud Firestore through `data.firebase`, which handles queries, snapshot listeners, and transactions. The `features` packages hold models and policies. Some models use Firestore types or annotations directly, and the reservation screen handles a Firestore exception.
 
-The campsite forms supply context to `data.geocoding.AndroidAddressGeocoder`, which uses the Android application context and implements the lookup contract in `features.campsite`. This replaces the former dependency from `features` to `app`. `features.campsite` also holds `CampsiteLocation`, whose address and coordinates are persisted by `CampsiteRepository`.
+The campsite route in `frontEnd.viewcontroller` creates the adapter in `data.geocoding`. The adapter uses Android's geocoder and implements the lookup contract in `features.campsite`. The repository saves the resulting campsite location. Screens share the photo codec in `features.media`, and campsite views use `backEnd.features.qr` to render QR codes.
 
-[SVG preview](rendered/package-diagram.svg) · [Editable PlantUML](02-packages/package-diagram.puml) · [Kotlin packages](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication)
+[SVG preview](rendered/package-diagram.svg)
 
 Related views include [Runtime components](#runtime-components).
 
@@ -43,9 +49,19 @@ Related views include [Runtime components](#runtime-components).
 
 ### Core classes
 
-This diagram shows how the app’s main features fit together. Entrants join campsite lotteries, winners receive reservation invitations, and booking schedules define available dates and hold confirmed stays. A campsite can have a location that holds a street address and an optional coordinate point. See [Runtime components](#runtime-components) for how the campsite forms look up coordinates.
+The package tabs group the Kotlin models for profiles, campsites, lotteries, booking, messaging, and feedback. The open diamond links a campsite to its optional location, which holds an address and optional coordinates. See also [Runtime components](#runtime-components).
 
-[SVG preview](rendered/system-classes.svg) · [Editable PlantUML](03-class-diagrams/system-classes.puml) · [Feature models](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication/features)
+Users and lotteries are linked by waitlist membership. Profiles store joined-lottery IDs, and lotteries hold waitlist IDs and any loaded profiles. A reservation can link to a profile for each of its entrant and owner roles. A draw creates reservation invitations for winners. Confirming a stay checks the booking window and campsite capacity and updates the reservation and schedule together.
+
+Filled diamonds show parts owned by a parent model. A booking schedule uses the lottery ID and a lightweight lottery with the ID, owner, and participating campsite IDs.
+
+A reservation conversation groups `Message` records by `reservationId`. Each message carries the sender, recipient, and lottery IDs, plus the campsite ID if one was selected when the message was sent. `Reservation.lastMessageId` points to the latest message.
+
+Once a reserved stay at the campsite has started, an entrant can give a rating of 1 to 5 stars and add an optional written review. Each entrant can have at most one of each per campsite. A review owns its replies, keyed by the campsite owner’s or admin’s profile ID.
+
+`CampsiteQrLink` encodes `Campsite.name` in the QR payload. `CampsiteScanResult.Found` carries that name so the app can open the campsite listing.
+
+[SVG preview](rendered/system-classes.svg)
 
 Related views include [Lottery and booking model](#lottery-and-booking-model).
 
@@ -53,27 +69,31 @@ Related views include [Lottery and booking model](#lottery-and-booking-model).
 
 See how the app’s eight repositories load, save, and observe the models from Core classes. The diagram shows which repositories hold references to or call one another and which Cloud Firestore collections each one uses.
 
+The refreshed diagram records application revision `b9e406e`.
+
 To understand what the core domain classes represent and how they relate, see the [Core classes diagram](rendered/system-classes.svg).
 
 [SVG preview](rendered/repository-architecture-uml.svg)
 
 ### Lottery and booking model
 
-Read the registration window, schedule and reservation as distinct model objects. Consult the association labels for direct and ID-backed links.
+The registration window governs entry to the lottery. The booking schedule defines shared or per-campsite stay windows and holds confirmed bookings. Invitations begin in `INVITED` and gain a site and dates on confirmation. See the model for status, role IDs, and schedule references.
 
-[SVG preview](rendered/lottery-booking.svg) · [Editable PlantUML](03-class-diagrams/subsystems/lottery-booking.puml) · [Lottery models](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/features/lottery) · [Booking models](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/features/booking)
+[SVG preview](rendered/lottery-booking.svg)
+
+Related views include [Confirm a reservation](rendered/confirm-reservation.svg) and [Edit booking periods](rendered/update-booking-periods.svg).
 
 #### Create a lottery listing
 
 Follow a campsite owner or admin through the **Create Lottery** and **Pick Booking Periods** screens. `CreateLotteryFlow` connects the two screens, and `CreateLotteryController` saves the listing through `LotteryRepository` and Firestore.
 
-[SVG preview](rendered/save-lottery-listing.svg) · [Editable PlantUML](04-sequence-diagrams/save-lottery-listing.puml) · [CreateLotteryFlow](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/frontEnd/viewcontroller/CreateLotteryFlow.kt) · [Creation transaction](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/data/firebase/LotteryRepository.kt#L622-L736)
+[SVG preview](rendered/save-lottery-listing.svg)
 
 #### Lottery UI, controller and Firestore wiring
 
-See where the UI and controller use the shared `LotteryRepository`. The repository writes to Cloud Firestore. Its snapshot listener refreshes the lottery map that Compose reads and notifies `CampsiteRepository` to rebuild each campsite’s lottery list.
+The Compose graph delegates creation, information, editing and waitlist views to route functions. The shared `LotteryRepository` runs transactions and observes the lottery collection group. Its snapshots refresh the index that Compose reads and prompt `CampsiteRepository` to rebuild the lottery lists on loaded campsites.
 
-[SVG preview](rendered/lottery-feature-wiring.svg) · [Editable PlantUML](03-class-diagrams/subsystems/lottery-feature-wiring.puml) · [CreateLotteryController](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/frontEnd/viewcontroller/CreateLotteryController.kt#L17-L40) · [Lottery repository and listener](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/blob/8282a622293c2a0fa6c2526630fd3599bfd488f5/android_files/app/src/main/java/com/example/myapplication/data/firebase/LotteryRepository.kt#L67-L135)
+[SVG preview](rendered/lottery-feature-wiring.svg)
 
 Related views include [Core classes](#core-classes) and [Lottery and booking repositories](#lottery-and-booking-repositories).
 
@@ -81,7 +101,7 @@ Related views include [Core classes](#core-classes) and [Lottery and booking rep
 
 Trace lottery and booking operations from their repository methods through Firestore writes to the listeners that refresh local state.
 
-[SVG preview](rendered/lottery-booking-propagation.svg) · [Editable PlantUML](03-class-diagrams/subsystems/lottery-booking-propagation.puml)
+[SVG preview](rendered/lottery-booking-propagation.svg)
 
 Related views include [Repository classes](rendered/booking-repositories.svg) and [Lottery and booking model](#lottery-and-booking-model).
 
@@ -89,4 +109,34 @@ Related views include [Repository classes](rendered/booking-repositories.svg) an
 
 Follow a waitlist join or leave through the lottery and user documents, the two snapshot listeners, and the profile lookup that resolves waitlist entrant IDs.
 
-[SVG preview](rendered/lottery-user-waitlist.svg) · [Editable PlantUML](03-class-diagrams/subsystems/lottery-user-waitlist.puml)
+[SVG preview](rendered/lottery-user-waitlist.svg)
+
+Related views include [Join a waitlist](rendered/join-waitlist.svg).
+
+### Profiles and account state
+
+The class view traces profile indexing, campsite ownership, and the profile editor. [SVG preview](rendered/profiles.svg)
+
+### Messaging and lottery notifications
+
+The class view connects reservation messages and their participants to the earlier lottery notification implementation. [SVG preview](rendered/messaging-notifications.svg)
+
+### Campsite feedback
+
+The class view traces ratings, reviews, and feedback eligibility. [SVG preview](rendered/feedback.svg)
+
+## 5. UI Navigation & Screen Flow
+
+The master follows Firebase startup from the Android launcher into `CampsiteApp` and its 25 Compose route patterns. It includes QR scans, campsite feedback, administration, and notifications. [Full size SVG](rendered/ui-navigation.svg)
+
+[![Master navigation diagram from Firebase startup to the app's screen routes](rendered/ui-navigation.svg)](rendered/ui-navigation.svg)
+
+### Feature flows
+
+These three feature diagrams show the detailed screen states, access checks, and return paths reviewed at `93a2538`.
+
+| View | Diagram files |
+| --- | --- |
+| Entry, profiles, and notifications | [SVG preview](rendered/profile-notification-navigation.svg) |
+| Campsites and lotteries | [SVG preview](rendered/campsite-lottery-navigation.svg) |
+| Reservations and messages | [SVG preview](rendered/reservation-messaging-navigation.svg) |

@@ -114,11 +114,14 @@ class LeaveWaitlistRepositoryTest {
         assertEquals(false, leave("old-lottery")); assertNoWrites()
     }
 
-    @Test fun ownerRoleCannotLeaveEvenWithMatchingDeviceId() {
-        assertFalse(canLeaveLotteryWaitlist(user.copy(userType = "campsite owner"), Lottery(id = "lot", waitlist = listOf("entrant"))))
+    @Test fun campsiteOwnerCanLeaveAnUnrelatedLottery() {
+        val owner = user.copy(userType = "campsite owner")
         var result: Boolean? = null
-        repository.leaveLotteryWaitlist("a", user.copy(userType = "campsite owner"), "lot") { result = it }
-        assertEquals(false, result); assertNoWrites()
+        repository.leaveLotteryWaitlist("a", owner, "lot") { result = it }
+        assertEquals(true, result)
+        copies.values.forEach { verify(tx).update(it, mapOf("waitlist" to listOf("other"))) }
+        verify(tx).update(userRef, "joinedLotteries", listOf(mapOf("lotteryId" to "other", "campsiteName" to "c"), "legacy-entry"))
+        assertEquals(listOf("other"), owner.joinedLotteries.map { it.lotteryId })
     }
 
     @Test fun failedTransactionRetainsSavedAndLocalMembership() {
@@ -145,9 +148,9 @@ class LeaveWaitlistRepositoryTest {
         `when`(userSnapshot.get("joinedLotteries")).thenReturn(listOf(mapOf("lotteryId" to "other", "campsiteName" to "c")))
     }
 
-    private fun join(role: String = "admin"): Boolean? {
+    private fun join(role: String = "admin", campsite: String = "b"): Boolean? {
         var result: Boolean? = null
-        repository.joinLotteryWaitlist("b", user.copy(userType = role, joinedLotteries = emptyList()), "lot") {
+        repository.joinLotteryWaitlist(campsite, user.copy(userType = role, joinedLotteries = emptyList()), "lot") {
             result = it == JoinWaitlistResult.JOINED
         }
         return result
@@ -171,7 +174,14 @@ class LeaveWaitlistRepositoryTest {
     @Test fun ownerOfSecondaryCampsiteCannotJoinThroughAnotherCampsite() {
         prepareJoin()
         `when`(parents.getValue("b").getString("ownerID")).thenReturn("entrant")
-        assertEquals(false, join())
+        assertEquals(false, join("campsite owner", campsite = "a"))
+        assertNoWrites()
+    }
+
+    @Test fun campsiteOwnerCannotJoinThroughTheirOwnCampsite() {
+        prepareJoin()
+        `when`(parents.getValue("a").getString("ownerID")).thenReturn("entrant")
+        assertEquals(false, join("campsite owner", campsite = "a"))
         assertNoWrites()
     }
 
@@ -197,10 +207,15 @@ class LeaveWaitlistRepositoryTest {
         copies.values.forEach { verify(tx).update(it, mapOf("waitlist" to listOf("other", "entrant"))) }
     }
 
-    @Test fun campsiteOwnerRoleCannotJoinEvenAnUnrelatedLottery() {
+    @Test fun campsiteOwnerCanJoinAnUnrelatedLottery() {
         prepareJoin()
-        assertEquals(false, join("campsite owner"))
-        assertNoWrites()
+        `when`(userSnapshot.getString("userType")).thenReturn("campsite owner")
+        assertEquals(true, join("campsite owner"))
+        copies.values.forEach { verify(tx).update(it, mapOf("waitlist" to listOf("other", "entrant"))) }
+        verify(tx).update(userRef, "joinedLotteries", listOf(
+            mapOf("lotteryId" to "other", "campsiteName" to "c"),
+            mapOf("lotteryId" to "lot", "campsiteName" to "b")
+        ))
     }
     @Test fun fullWaitlistRejectsJoinWithoutChangingEitherMembership() {
         prepareJoin()

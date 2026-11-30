@@ -9,10 +9,17 @@ import androidx.lifecycle.ViewModelStoreOwner
 import com.example.myapplication.features.notification.AndroidLotteryNotificationPresenter
 import com.example.myapplication.app.LotteryNotificationViewModel
 import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.MESSAGE_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.MESSAGE_NOTIFICATIONS
+import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
+import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
+import com.example.myapplication.features.notification.WAITLIST_NOTIFICATIONS
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
+import com.example.myapplication.features.notification.WAITLIST_NOTIFICATION_TYPE
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -48,6 +55,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
+import java.util.Date
 
 class LotteryNotificationDeliveryTest {
     @Test
@@ -145,7 +153,7 @@ class LotteryNotificationDeliveryTest {
             return ViewModelProvider(owner, factory)[LotteryNotificationViewModel::class.java].repository
         }
         val result = async(start = CoroutineStart.UNDISPATCHED) {
-            runCatching { repositoryFromActivity().postAndAcknowledgeUnread("winner", listOf(unread), post) }
+            runCatching { repositoryFromActivity().postAndAcknowledgeUnread("winner", listOf(unread), post = post) }
         }
         assertFalse(result.isCompleted)
         assertEquals(1, fixture.acknowledgments)
@@ -153,7 +161,7 @@ class LotteryNotificationDeliveryTest {
         val acknowledgmentFailure = withTimeout(5_000) { result.await() }.exceptionOrNull()
         assertTrue(acknowledgmentFailure is IllegalStateException)
         assertEquals(failure.message, acknowledgmentFailure?.message)
-        repositoryFromActivity().postAndAcknowledgeUnread("winner", listOf(unread), post)
+        repositoryFromActivity().postAndAcknowledgeUnread("winner", listOf(unread), post = post)
 
         assertEquals(1, posts)
         assertEquals(2, fixture.acknowledgments)
@@ -221,6 +229,115 @@ class LotteryNotificationDeliveryTest {
     }
 
     @Test
+    fun waitlistMessagesAndLotteryResultsShareTheRecipientInbox() = runBlocking {
+        val fixture = InboxFixture()
+        val result = fixture.result("win", "WIN", "You won!", createdAt = 10L)
+        val update = fixture.waitlistMessage("update", "entrant", "The campsite opens on Friday.")
+        val wrongRecipient = fixture.waitlistMessage("private", "other-entrant", "Private note.")
+        val monitoring = launch { fixture.repository.observeInbox("entrant", post = null) }
+        try {
+            val listener = withTimeout(5_000) { fixture.listener.await() }
+            val waitlistListener = withTimeout(5_000) { fixture.waitlistListener.await() }
+            listener.onEvent(fixture.snapshot(listOf(result)), null)
+            waitlistListener.onEvent(fixture.snapshot(listOf(update, wrongRecipient)), null)
+
+            val inbox = withTimeout(5_000) { fixture.repository.inbox.first { it.notifications.size == 2 } }
+            assertEquals(listOf("update", "win"), inbox.notifications.map { it.id })
+            assertEquals("The campsite opens on Friday.", inbox.notifications.first().message)
+            assertEquals("Waitlist update", inbox.notifications.first().displayTitle())
+            assertEquals("Pine River", inbox.notifications.first().campsiteName)
+            assertEquals(20L, inbox.notifications.first().createdAt)
+            assertFalse(inbox.notifications.first().read)
+            assertTrue(inbox.loadFailed)
+            verify(update.reference, never()).update("read", true)
+        } finally {
+            monitoring.cancelAndJoin()
+        }
+        verify(fixture.registration).remove()
+        verify(fixture.waitlistRegistration).remove()
+    }
+
+    @Test
+    fun selfAddressedWaitlistMessagesDoNotAppearInTheRecipientInboxOrPostAlerts() = runBlocking<Unit> {
+        val fixture = InboxFixture()
+        val outgoing = fixture.waitlistMessage("outgoing", "entrant", "A previously sent update.")
+        val incoming = fixture.waitlistMessage("incoming", "entrant", "The campsite opens on Friday.")
+        `when`(outgoing.get("senderId")).thenReturn("entrant")
+        `when`(incoming.get("senderId")).thenReturn("another-owner")
+        val acknowledged = CompletableDeferred<Unit>()
+        `when`(incoming.reference.update("read", true)).thenAnswer {
+            acknowledged.complete(Unit)
+            Tasks.forResult(null)
+        }
+        val posted = mutableListOf<String>()
+        val monitoring = launch {
+            fixture.repository.observeInbox("entrant", post = { id, _ ->
+                posted += id
+                true
+            })
+        }
+        try {
+            withTimeout(5_000) {
+                fixture.listener.await().onEvent(fixture.snapshot(emptyList()), null)
+                fixture.waitlistListener.await().onEvent(fixture.snapshot(listOf(outgoing, incoming)), null)
+                acknowledged.await()
+                val inbox = fixture.repository.inbox.first { !it.loading && it.notifications.isNotEmpty() }
+                assertEquals(listOf("incoming"), inbox.notifications.map { it.id })
+                assertEquals(listOf("incoming"), posted)
+                assertFalse(inbox.loadFailed)
+                verify(outgoing.reference, never()).update("read", true)
+            }
+        } finally {
+            monitoring.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun reservationMessagesHaveIndependentAlertsAndAnInboxLink() = runBlocking {
+        val fixture = InboxFixture()
+        val randomId = "shared-id"
+        val result = fixture.result(randomId, "WIN", "You won!")
+        val message = fixture.reservationMessage(randomId, "entrant")
+        val otherRecipient = fixture.reservationMessage("other", "other-entrant")
+        val acknowledged = CompletableDeferred<Unit>()
+        `when`(message.reference.update("read", true)).thenAnswer {
+            acknowledged.complete(Unit)
+            Tasks.forResult(null)
+        }
+        val posted = CompletableDeferred<Pair<String, AppNotification>>()
+        val monitoring = launch {
+            fixture.repository.observeInbox("entrant", post = null) { id, notification ->
+                posted.complete(id to notification)
+                true
+            }
+        }
+        try {
+            val lotteryListener = withTimeout(5_000) { fixture.listener.await() }
+            val messageListener = withTimeout(5_000) { fixture.messageListener.await() }
+            lotteryListener.onEvent(fixture.snapshot(listOf(result)), null)
+            messageListener.onEvent(fixture.snapshot(listOf(message, otherRecipient), fromCache = true), null)
+
+            val inbox = withTimeout(5_000) { fixture.repository.inbox.first { it.notifications.size == 2 } }
+            val notice = inbox.notifications.first()
+            assertEquals(listOf("messageNotifications/$randomId", randomId), inbox.notifications.map { it.id })
+            assertEquals(MESSAGE_NOTIFICATION_TYPE, notice.type)
+            assertEquals("New message", notice.displayTitle())
+            assertEquals("You received a reservation message.", notice.message)
+            assertEquals("reservation-42", notice.reservationId)
+            assertFalse(posted.isCompleted)
+
+            messageListener.onEvent(fixture.snapshot(listOf(message, otherRecipient)), null)
+            withTimeout(5_000) { acknowledged.await() }
+            assertEquals(notice.id to notice, posted.await())
+            verify(result.reference, never()).update("read", true)
+            verify(otherRecipient.reference, never()).update("read", true)
+        } finally {
+            monitoring.cancelAndJoin()
+        }
+        verify(fixture.messageRegistration).remove()
+    }
+
+    @Test
     fun disabledAndFailedAndroidPostsLeaveAlertsUnreadUntilTheyCanBeShown() = runBlocking {
         val fixture = Fixture()
         val unread = fixture.unreadDocument("winner", Tasks.forResult(null))
@@ -247,8 +364,8 @@ class LotteryNotificationDeliveryTest {
         val users = mock(CollectionReference::class.java)
         val registration = mock(ListenerRegistration::class.java)
         val started = CompletableDeferred<Unit>()
-        `when`(db.collection("notifications")).thenReturn(notifications)
-        `when`(db.collection("lotteryDrawResults")).thenReturn(pendingResults)
+        `when`(db.collection(SYSTEM_NOTIFICATIONS)).thenReturn(notifications)
+        `when`(db.collection(PENDING_NOTIFICATION_DRAWS)).thenReturn(pendingResults)
         `when`(db.collection("users")).thenReturn(users)
         `when`(pendingResults.addSnapshotListener(eq(MetadataChanges.INCLUDE), any<EventListener<QuerySnapshot>>()))
             .thenAnswer {
@@ -266,22 +383,50 @@ class LotteryNotificationDeliveryTest {
     private class InboxFixture {
         val listener = CompletableDeferred<EventListener<QuerySnapshot>>()
         val registration = mock(ListenerRegistration::class.java)
+        val waitlistListener = CompletableDeferred<EventListener<QuerySnapshot>>()
+        val waitlistRegistration = mock(ListenerRegistration::class.java)
+        val messageListener = CompletableDeferred<EventListener<QuerySnapshot>>()
+        val messageRegistration = mock(ListenerRegistration::class.java)
         val repository: NotificationRepository
 
         init {
             val db = mock(FirebaseFirestore::class.java)
             val notifications = mock(CollectionReference::class.java)
             val query = mock(Query::class.java)
-            `when`(db.collection("notifications")).thenReturn(notifications)
+            `when`(db.collection(SYSTEM_NOTIFICATIONS)).thenReturn(notifications)
             val pendingResults = mock(CollectionReference::class.java)
             val users = mock(CollectionReference::class.java)
-            `when`(db.collection("lotteryDrawResults")).thenReturn(pendingResults)
+            `when`(db.collection(PENDING_NOTIFICATION_DRAWS)).thenReturn(pendingResults)
             `when`(db.collection("users")).thenReturn(users)
             `when`(notifications.whereEqualTo("userId", "entrant")).thenReturn(query)
             `when`(query.addSnapshotListener(eq(MetadataChanges.INCLUDE), any<EventListener<QuerySnapshot>>()))
                 .thenAnswer {
                     listener.complete(it.getArgument(1))
                     registration
+                }
+            val waitlist = mock(CollectionReference::class.java)
+            val waitlistQuery = mock(Query::class.java)
+            `when`(db.collection(WAITLIST_NOTIFICATIONS)).thenReturn(waitlist)
+            `when`(waitlist.whereEqualTo("userId", "entrant")).thenReturn(waitlistQuery)
+            val emptyWaitlistInbox = snapshot(emptyList())
+            `when`(waitlistQuery.addSnapshotListener(eq(MetadataChanges.INCLUDE), any<EventListener<QuerySnapshot>>()))
+                .thenAnswer {
+                    val reader = it.getArgument<EventListener<QuerySnapshot>>(1)
+                    reader.onEvent(emptyWaitlistInbox, null)
+                    waitlistListener.complete(reader)
+                    waitlistRegistration
+                }
+            val messages = mock(CollectionReference::class.java)
+            val messageQuery = mock(Query::class.java)
+            `when`(db.collection(MESSAGE_NOTIFICATIONS)).thenReturn(messages)
+            `when`(messages.whereEqualTo("userId", "entrant")).thenReturn(messageQuery)
+            val emptyMessageInbox = snapshot(emptyList())
+            `when`(messageQuery.addSnapshotListener(eq(MetadataChanges.INCLUDE), any<EventListener<QuerySnapshot>>()))
+                .thenAnswer {
+                    val reader = it.getArgument<EventListener<QuerySnapshot>>(1)
+                    reader.onEvent(emptyMessageInbox, null)
+                    messageListener.complete(reader)
+                    messageRegistration
                 }
             repository = NotificationRepository(db)
         }
@@ -297,6 +442,31 @@ class LotteryNotificationDeliveryTest {
             return document
         }
 
+        fun waitlistMessage(id: String, recipientId: String, message: String): DocumentSnapshot {
+            val document = mock(DocumentSnapshot::class.java)
+            `when`(document.id).thenReturn(id)
+            `when`(document.reference).thenReturn(mock(DocumentReference::class.java))
+            `when`(document.getString("userId")).thenReturn(recipientId)
+            `when`(document.getString("lotteryId")).thenReturn("lottery")
+            `when`(document.getString("type")).thenReturn(WAITLIST_NOTIFICATION_TYPE)
+            `when`(document.get("campsiteId")).thenReturn("Pine River")
+            `when`(document.getString("message")).thenReturn(message)
+            `when`(document.getBoolean("read")).thenReturn(false)
+            `when`(document.getTimestamp("sentAt")).thenReturn(Timestamp(Date(20L)))
+            return document
+        }
+
+        fun reservationMessage(id: String, recipientId: String): DocumentSnapshot {
+            val document = mock(DocumentSnapshot::class.java)
+            `when`(document.id).thenReturn(id)
+            `when`(document.reference).thenReturn(mock(DocumentReference::class.java))
+            `when`(document.getString("userId")).thenReturn(recipientId)
+            `when`(document.getString("reservationId")).thenReturn("reservation-42")
+            `when`(document.getBoolean("read")).thenReturn(false)
+            `when`(document.getTimestamp("sentAt")).thenReturn(Timestamp(Date(20L)))
+            return document
+        }
+
         fun snapshot(documents: List<DocumentSnapshot>, fromCache: Boolean = false): QuerySnapshot {
             val metadata = mock(SnapshotMetadata::class.java)
             `when`(metadata.isFromCache).thenReturn(fromCache)
@@ -308,7 +478,7 @@ class LotteryNotificationDeliveryTest {
     }
 
     private class Fixture {
-        private val drawPath = "lotteryDrawResults/draw"
+        private val drawPath = "$PENDING_NOTIFICATION_DRAWS/draw"
         private val records = mutableMapOf<String, Any>()
         private val refs = mutableMapOf<String, DocumentReference>()
         private val db = mock(FirebaseFirestore::class.java)
@@ -319,7 +489,7 @@ class LotteryNotificationDeliveryTest {
             private set
 
         init {
-            for (name in listOf("notifications", "lotteryDrawResults", "users")) {
+            for (name in listOf(SYSTEM_NOTIFICATIONS, PENDING_NOTIFICATION_DRAWS, "users")) {
                 val collection = mock(CollectionReference::class.java)
                 `when`(db.collection(name)).thenReturn(collection)
                 `when`(collection.document(anyString())).thenAnswer { call -> reference("$name/${call.getArgument<String>(0)}") }
@@ -343,10 +513,10 @@ class LotteryNotificationDeliveryTest {
         }
 
         fun save(notification: AppNotification) {
-            records["notifications/${notification.id}"] = notification
+            records["$SYSTEM_NOTIFICATIONS/${notification.id}"] = notification
         }
 
-        fun notification(userId: String): AppNotification? = records["notifications/draw_$userId"] as? AppNotification
+        fun notification(userId: String): AppNotification? = records["$SYSTEM_NOTIFICATIONS/draw_$userId"] as? AppNotification
 
         fun remainingRecipients(): List<String>? = outcomeList("remainingEntrantIds")
 
@@ -392,7 +562,7 @@ class LotteryNotificationDeliveryTest {
         }
 
         fun unreadDocument(userId: String, vararg tasks: Task<Void>): DocumentSnapshot {
-            val ref = reference("notifications/draw_$userId")
+            val ref = reference("$SYSTEM_NOTIFICATIONS/draw_$userId")
             val attempts = tasks.iterator()
             `when`(ref.update("read", true)).thenAnswer {
                 acknowledgments++

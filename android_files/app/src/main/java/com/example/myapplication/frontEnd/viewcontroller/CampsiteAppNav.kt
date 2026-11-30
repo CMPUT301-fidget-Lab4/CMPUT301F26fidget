@@ -28,8 +28,12 @@ import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.features.profile.User
-import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationsScreen
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_BOOKING_PERIODS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.AdminReservationAccessDenied
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ManageBookingPeriodsScreen
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationCategory
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationMenuScreen
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationScreen
@@ -43,12 +47,15 @@ import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScree
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
 import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservedDatesScreen
+import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationLogScreen
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
-private const val WELCOME_ROUTE = "HomeScreen"
-private const val DASHBOARD_ROUTE = "MainScreen"
+internal const val WELCOME_ROUTE = "HomeScreen"
+internal const val DASHBOARD_ROUTE = "MainScreen"
+internal const val CAMPSITE_DETAILS_ROUTE = "CampsiteDetails"
 private const val SCREEN_TRANSITION_DURATION_MILLIS = 160
+private const val CAMPSITE_REVIEW_ROUTE = "CampsiteReview"
 
 /**
  * Creates the app's navigation controller and registers the destinations in its [NavHost].
@@ -79,9 +86,17 @@ fun CampsiteApp(
 ) {
     // This controller keeps the app's back stack. The NavHost below displays its current destination.
     val navController = rememberNavController()
-    val currentProfile by rememberUpdatedState(user)
-    val campsites by rememberUpdatedState(campsiteRepository.campsitesMap)
+    val currentProfileState = rememberUpdatedState(user)
+    val currentProfile by currentProfileState
+    val currentUsers = rememberUpdatedState(users)
+    val currentFindUser by rememberUpdatedState(findUser)
+    val campsiteSnapshot by campsiteRepository.snapshots.collectAsState()
+    val campsites by rememberUpdatedState(campsiteSnapshot.campsitesMap)
+    val notificationPreviews by rememberUpdatedState(rememberNotificationPreviews(user?.deviceID))
     val goBack: () -> Unit = { navController.popBackStack() }
+    val openConversation: (String) -> Unit = { reservationId ->
+        navController.navigate("Conversation/${Uri.encode(reservationId)}") { launchSingleTop = true }
+    }
 
     NavHost(
         navController = navController,
@@ -98,12 +113,9 @@ fun CampsiteApp(
         composable("Signup") { Signup(navController, onAddUser, getAndroidId) }
         composable(DASHBOARD_ROUTE) {
             val inbox by notificationRepository.inbox.collectAsState()
-            MainScreen(
-                navController, currentProfile,
-                inbox.takeIf { it.userId == currentProfile?.deviceID }?.notifications.orEmpty()
-            )
+            MainScreen(navController, currentProfile, notificationPreviews.unseen(inbox))
         }
-        composable("AdminProfilesView") { AdminProfilesView(navController, users, onDeleteUser) }
+        composable("AdminProfilesView") { AdminProfilesView(navController, currentUsers.value, onDeleteUser) }
         composable("ProfileScreen") {
             ProfileScreen(
                 navController,
@@ -136,17 +148,69 @@ fun CampsiteApp(
                 onBack = goBack
             )
         }
-
-        composable("Reservations") {
-            ReservationMenuScreen(navController)
+        composable("$CAMPSITE_DETAILS_ROUTE/{campsiteName}") { entry ->
+            val campsiteName = entry.arguments?.getString("campsiteName") ?: return@composable
+            CampsiteRoute(
+                user = currentProfile,
+                ownedOnly = false,
+                campsiteRepository = campsiteRepository,
+                lotteryRepository = lotteryRepository,
+                userRepository = userRepository,
+                feedbackRepository = feedbackRepository,
+                onBack = goBack,
+                initialCampsiteName = campsiteName
+            )
+        }
+        composable("$CAMPSITE_REVIEW_ROUTE/{campsiteName}") { entry ->
+            val campsiteName = entry.arguments?.getString("campsiteName") ?: return@composable
+            CampsiteRoute(
+                user = currentProfile,
+                ownedOnly = false,
+                campsiteRepository = campsiteRepository,
+                lotteryRepository = lotteryRepository,
+                userRepository = userRepository,
+                feedbackRepository = feedbackRepository,
+                onBack = goBack,
+                reviewCampsiteName = campsiteName
+            )
         }
 
-        composable("Reservations/{category}") { entry ->
-            val category = ReservationCategory.entries.firstOrNull { it.route == entry.arguments?.getString("category") }
-            if (category != null) ReservationScreen(
-                navController, user, campsites, reservationRepository, scheduleRepository,
-                users = users, lotteryRepository = lotteryRepository, category = category
-            )
+        for (route in listOf(RESERVATIONS_ROUTE, ADMIN_RESERVATIONS_ROUTE)) {
+            val adminManagement = route == ADMIN_RESERVATIONS_ROUTE
+            composable(route) {
+                if (adminManagement && currentProfile?.userType?.trim()?.equals("admin", ignoreCase = true) != true) {
+                    AdminReservationAccessDenied(goBack)
+                } else {
+                    ReservationMenuScreen(navController, adminManagement)
+                }
+            }
+            composable("$route/{category}") { entry ->
+                val category = ReservationCategory.entries.firstOrNull {
+                    it.route == entry.arguments?.getString("category")
+                }
+                if (category != null) ReservationScreen(
+                    navController, currentProfile, campsites, reservationRepository, scheduleRepository,
+                    users = currentUsers.value,
+                    lotteryRepository = lotteryRepository.takeUnless { adminManagement },
+                    category = category,
+                    adminManagement = adminManagement,
+                    onReviewCampsite = feedbackRepository?.let {
+                        { campsiteId ->
+                            navController.navigate("$CAMPSITE_REVIEW_ROUTE/${Uri.encode(campsiteId)}") {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        composable(ADMIN_BOOKING_PERIODS_ROUTE) {
+            val profile = currentProfile
+            if (profile?.userType?.trim()?.equals("admin", ignoreCase = true) == true) {
+                ManageBookingPeriodsScreen(profile, campsites, lotteryRepository, scheduleRepository, onBack = goBack)
+            } else {
+                AdminReservationAccessDenied(goBack)
+            }
         }
         composable("Reservations/Dates") {
             ReservedDatesScreen(
@@ -192,7 +256,10 @@ fun CampsiteApp(
                 campsites = campsites,
                 lotteryRepository = lotteryRepository,
                 userRepository = userRepository,
-                onBack = goBack
+                notificationRepository = notificationRepository,
+                reservationRepository = reservationRepository,
+                onBack = goBack,
+                onOpenConversation = openConversation
             )
         }
         composable("CreateLotteryScreen") {
@@ -204,36 +271,41 @@ fun CampsiteApp(
             )
         }
 
-        composable(NOTIFICATIONS_ROUTE) {
-            val inbox by notificationRepository.inbox.collectAsState()
-            val userId = currentProfile?.deviceID
-            val returnHome: () -> Unit = {
-                if (navController.currentDestination?.route == NOTIFICATIONS_ROUTE) {
-                    val home = if (currentProfile == null) WELCOME_ROUTE else DASHBOARD_ROUTE
-                    if (!navController.popBackStack(home, inclusive = false)) {
-                        navController.navigate(home) {
-                            popUpTo(navController.graph.id)
-                            launchSingleTop = true
-                        }
-                    }
-                }
-            }
-            BackHandler(onBack = returnHome)
-            NotificationsScreen(
-                inbox = inbox.takeIf { userId != null && it.userId == userId },
-                onBack = returnHome
+        composable(NOTIFICATIONS_ROUTE) { entry ->
+            NotificationsRoute(
+                navController = navController,
+                lifecycle = entry.lifecycle,
+                currentProfile = currentProfileState,
+                currentUsers = currentUsers,
+                notificationRepository = notificationRepository,
+                previews = notificationPreviews,
+                onOpenConversation = openConversation
+            )
+        }
+
+        composable("NotificationLogs") {
+            NotificationLogScreen(
+                user = currentProfile,
+                users = currentUsers.value,
+                notificationRepository = notificationRepository,
+                onBack = goBack
             )
         }
 
         composable("Messages") {
-            ConversationListScreen(navController, user, findUser, messageRepository)
+            ConversationListScreen(navController, currentProfile, currentFindUser, messageRepository)
         }
         composable("Conversation/{reservationId}") { backStackEntry ->
             val reservationId = backStackEntry.arguments?.getString("reservationId") ?: ""
-            ConversationScreen(navController, reservationId, user, findUser, messageRepository)
+            val lotterySnapshot by lotteryRepository.snapshots.collectAsState()
+            ConversationScreen(
+                navController, reservationId, currentProfile, currentFindUser, messageRepository,
+                reservationRepository, scheduleRepository,
+                findLottery = { id -> lotterySnapshot.allLotteries[id] }
+            )
         }
         composable("MessageLog") {
-            MessageLogScreen(navController, user, findUser, messageRepository)
+            MessageLogScreen(navController, currentProfile, currentFindUser, messageRepository)
         }
     }
 }

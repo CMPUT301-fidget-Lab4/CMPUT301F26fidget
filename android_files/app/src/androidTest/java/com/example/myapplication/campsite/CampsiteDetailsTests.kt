@@ -3,28 +3,62 @@ package com.example.myapplication.campsite
 import android.graphics.Bitmap
 import android.util.Base64
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.myapplication.core.datetime.AlbertaTime
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.booking.Reservation
+import com.example.myapplication.features.booking.ReservationStatus
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.feedback.Rating
+import com.example.myapplication.features.feedback.Review
+import com.example.myapplication.features.feedback.ReviewReply
+import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.Registration
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteDetailsStep
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MemoryCacheSettings
+import com.google.firebase.firestore.Source
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,11 +102,18 @@ class CampsiteDetailsTests {
 
     private fun controllerFor(
         sites: Map<String, Campsite>,
-        feedbackRepository: FeedbackRepository? = null
+        feedbackRepository: FeedbackRepository? = null,
+        lotteryRepository: LotteryRepository? = null
     ): CampsiteController {
         val repository = mockk<CampsiteRepository>()
+        every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(campsitesMap = sites))
         every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
-        return CampsiteController(repository, geocoder = mockk(), feedbackRepository = feedbackRepository)
+        return CampsiteController(
+            repository,
+            geocoder = mockk(),
+            lotteryRepository = lotteryRepository,
+            feedbackRepository = feedbackRepository
+        )
     }
 
     private fun showScreen(campsite: Campsite?, user: User? = null) {
@@ -84,16 +125,36 @@ class CampsiteDetailsTests {
     }
 
     @Test
-    fun eligibleEntrantCanRateAndFeedbackListenersCloseOnExit() {
+    fun feedbackOpensWhenCheckInMovesToAnActiveStayAndListenersCloseOnExit() {
         val campsite = makeCampsite()
         val entrant = User(userType = "entrant", deviceID = "entrant")
         val repository = mockk<FeedbackRepository>()
         val reviewListener = mockk<ListenerRegistration>(relaxed = true)
         val ratingListener = mockk<ListenerRegistration>(relaxed = true)
-        every { repository.listenToReviews(campsite.name, any()) } returns reviewListener
-        every { repository.listenToRatings(campsite.name, any()) } returns ratingListener
-        every { repository.canGiveFeedback(entrant, campsite.name, any()) } answers { thirdArg<(Boolean) -> Unit>()(true) }
-        every { repository.submitRating(entrant, campsite.name, 4, any()) } answers { arg<(String?) -> Unit>(3)(null) }
+        val checkInListener = mockk<ListenerRegistration>(relaxed = true)
+        val now = LocalDateTime.now(AlbertaTime.zone)
+        val reviewText = "Quiet campsite and easy check-in."
+        lateinit var publishReviews: (List<Review>) -> Unit
+        lateinit var publishRatings: (List<Rating>) -> Unit
+        lateinit var publishCheckIn: (Result<LocalDateTime?>) -> Unit
+        every { repository.listenToReviews(campsite.name, any()) } answers {
+            publishReviews = secondArg()
+            reviewListener
+        }
+        every { repository.listenToRatings(campsite.name, any()) } answers {
+            publishRatings = secondArg()
+            ratingListener
+        }
+        every { repository.listenForCheckIn(entrant, campsite.name, any()) } answers {
+            publishCheckIn = thirdArg()
+            publishCheckIn(Result.success(now.plusHours(1)))
+            checkInListener
+        }
+        every { repository.submitFeedback(entrant, campsite.name, any(), any(), any()) } answers {
+            publishRatings(listOf(checkNotNull(Rating.create(campsite.name, entrant, thirdArg()))))
+            publishReviews(listOfNotNull(Review.create(campsite.name, entrant, arg(3))))
+            arg<(String?) -> Unit>(4)(null)
+        }
         val showDetails = mutableStateOf(true)
         val controller = controllerFor(mapOf(campsite.name to campsite), repository)
 
@@ -108,15 +169,139 @@ class CampsiteDetailsTests {
             }
         }
 
+        composeTestRule.onNodeWithTag("feedbackNotEligible").assertExists()
+        composeTestRule.onNodeWithTag("reviewInput").assertDoesNotExist()
+        composeTestRule.runOnIdle { publishCheckIn(Result.success(now.minusHours(1))) }
+        composeTestRule.onNodeWithTag("reviewInput").assertExists()
+        val submit = composeTestRule.onNodeWithTag("submitFeedbackButton")
+        submit.assertTextEquals("Post review").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("star_4").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("submitRatingButton").performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("feedbackMessage").assertTextEquals("Thanks! Your rating was saved.")
+        submit.performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("feedbackMessage").assertTextEquals("Thanks! Your feedback was saved.")
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.0 / 5.0 from 1 rating")
+        composeTestRule.onNodeWithTag("reviewCard").assertDoesNotExist()
+        submit.assertTextEquals("Update review").assertIsNotEnabled()
+
+        composeTestRule.onNodeWithTag("star_5").performScrollTo().performClick()
+        val input = composeTestRule.onNodeWithTag("reviewInput")
+        input.performScrollTo().performTextReplacement(reviewText)
+        submit.performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("5.0 / 5.0 from 1 rating")
+        composeTestRule.onNodeWithTag("reviewCard").assertExists()
+
+        input.performScrollTo().performTextReplacement("")
+        submit.performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("5.0 / 5.0 from 1 rating")
+        composeTestRule.onNodeWithTag("reviewCard").assertDoesNotExist()
         composeTestRule.onNodeWithTag("returnFromCampsiteDetails").performScrollTo().performClick()
         composeTestRule.runOnIdle {
-            verify(exactly = 1) { repository.submitRating(entrant, campsite.name, 4, any()) }
+            verify(exactly = 1) { repository.submitFeedback(entrant, campsite.name, 4, "", any()) }
+            verify(exactly = 1) { repository.submitFeedback(entrant, campsite.name, 5, reviewText, any()) }
+            verify(exactly = 1) { repository.submitFeedback(entrant, campsite.name, 5, "", any()) }
             verify(exactly = 1) { reviewListener.remove() }
             verify(exactly = 1) { ratingListener.remove() }
+            verify(exactly = 1) { checkInListener.remove() }
         }
+    }
+
+    @Test
+    fun campsiteOwnerCanLikeAndReplyOnTheReviewCard() {
+        val campsite = makeCampsite()
+        val owner = User("campsite owner", deviceID = campsite.ownerID)
+        val repository = mockk<FeedbackRepository>()
+        val listener = mockk<ListenerRegistration>(relaxed = true)
+        var review = Review(id = "review", campsiteId = campsite.name, entrantId = "guest", text = "Loved the site.")
+        lateinit var publishReviews: (List<Review>) -> Unit
+        every { repository.listenToReviews(campsite.name, any()) } answers {
+            publishReviews = secondArg()
+            publishReviews(listOf(review))
+            listener
+        }
+        every { repository.listenToRatings(campsite.name, any()) } returns listener
+        every { repository.listenForCheckIn(owner, campsite.name, any()) } returns listener
+        every { repository.setReviewLike(owner, review.id, any(), any()) } answers {
+            review = review.copy(likes = if (thirdArg<Boolean>()) mapOf(owner.deviceID to true) else emptyMap())
+            publishReviews(listOf(review))
+            arg<(String?) -> Unit>(3)(null)
+        }
+        every { repository.saveReviewReply(owner, review.id, "Thanks for staying!", any()) } answers {
+            review = review.copy(replies = mapOf(owner.deviceID to ReviewReply(thirdArg(), owner.userType)))
+            publishReviews(listOf(review))
+            arg<(String?) -> Unit>(3)(null)
+        }
+
+        val controller = controllerFor(mapOf(campsite.name to campsite), repository)
+        composeTestRule.setContent {
+            CampsiteDetailsStep(campsite.name, owner, controller, onBack = {})
+        }
+
+        val like = composeTestRule.onNodeWithTag("likeReview_review")
+        like.assertTextEquals("Like · 0").performScrollTo().performClick()
+        like.assertTextEquals("Liked · 1").performClick()
+        like.assertTextEquals("Like · 0")
+        val reply = composeTestRule.onNodeWithTag("replyToReview_review")
+        reply.performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("reviewReplyInput").performTextReplacement("Thanks for staying!")
+        composeTestRule.onNodeWithTag("saveReviewReply").performClick()
+        composeTestRule.onNodeWithTag("reviewReply").assertTextEquals("Thanks for staying!")
+        reply.assertTextEquals("Edit reply")
+    }
+
+    @Test
+    fun adminCanEditTextAndStarsFromTheSameFeedbackList() {
+        val campsite = makeCampsite()
+        val admin = User(userType = "admin", deviceID = "admin")
+        val review = Review(id = "review", campsiteId = campsite.name, entrantId = "guest", text = "Original review.")
+        val rating = Rating(id = "rating", campsiteId = campsite.name, entrantId = "guest", stars = 2)
+        val starsOnly = rating.copy(id = "stars-only", entrantId = "other", stars = 5)
+        val updatedRating = rating.copy(stars = 4)
+        val repository = mockk<FeedbackRepository>()
+        val listener = mockk<ListenerRegistration>(relaxed = true)
+        lateinit var showReviews: (List<Review>) -> Unit
+        lateinit var showRatings: (List<Rating>) -> Unit
+        every { repository.listenToReviews(campsite.name, any()) } answers {
+            showReviews = secondArg()
+            showReviews(listOf(review))
+            listener
+        }
+        every { repository.listenToRatings(campsite.name, any()) } answers {
+            showRatings = secondArg()
+            showRatings(listOf(rating, starsOnly))
+            listener
+        }
+        every { repository.listenForCheckIn(admin, campsite.name, any()) } returns listener
+        every { repository.editFeedback(admin, rating, review, 4, "Updated review.", any()) } answers {
+            showReviews(listOf(review.copy(text = "Updated review.")))
+            showRatings(listOf(updatedRating, starsOnly))
+            arg<(String?) -> Unit>(5)(null)
+        }
+        every { repository.editFeedback(admin, starsOnly, null, null, "", any()) } answers {
+            showRatings(listOf(updatedRating))
+            arg<(String?) -> Unit>(5)(null)
+        }
+
+        val controller = controllerFor(mapOf(campsite.name to campsite), repository)
+        composeTestRule.setContent {
+            CampsiteDetailsStep(campsite.name, admin, controller, onBack = {})
+        }
+
+        composeTestRule.onNodeWithText("All ratings").assertDoesNotExist()
+        val editButtons = composeTestRule.onAllNodesWithTag("editReviewButton")
+        editButtons.assertCountEquals(2)
+        editButtons[0].performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("adminRatingStar_4").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("adminReviewInput").performScrollTo().performTextReplacement("Updated review.")
+        composeTestRule.onNodeWithTag("saveReviewEdit").performClick()
+        composeTestRule.onNodeWithTag("feedbackMessage").assertTextEquals("Feedback updated.")
+        composeTestRule.onNodeWithText("Updated review.").assertExists()
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.5 / 5.0 from 2 ratings")
+
+        editButtons[1].performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("adminReviewInput").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Remove rating").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("saveReviewEdit").performClick()
+        editButtons.assertCountEquals(1)
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.0 / 5.0 from 1 rating")
     }
 
     @Test
@@ -206,7 +391,7 @@ class CampsiteDetailsTests {
     }
 
     /**
-     * Verifies that a rating is shown with one decimal place out of 5.
+     * Verifies that the score and maximum are shown with one decimal place.
      */
     @Test
     fun rating_Test() {
@@ -214,7 +399,7 @@ class CampsiteDetailsTests {
 
         composeTestRule
             .onNodeWithTag("campsiteDetailsRating")
-            .assertTextEquals("%.1f / 5".format(4.5))
+            .assertTextEquals("4.5 / 5.0")
     }
 
     /**
@@ -342,11 +527,26 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertExists()
     }
 
-    @Test fun unrelatedCampsiteOwnerDoesNotHaveJoinAction() {
+    @Test fun unrelatedCampsiteOwnerCanJoinFromDetails() {
         val campsite = makeCampsite()
         campsite.lotteryCollection = listOf(waitlistLottery(campsite.name))
-        showScreen(campsite, User(userType = "campsite owner", deviceID = "unrelated-owner"))
-        composeTestRule.onNodeWithTag("joinWaitlistButton").assertDoesNotExist()
+        val owner = User(userType = "campsite owner", deviceID = "unrelated-owner")
+        val lotteries = mockk<LotteryRepository>()
+        every { lotteries.snapshots } returns MutableStateFlow(LotteryRepository.Snapshot(lotteriesLoaded = true))
+        every { lotteries.lotteriesLoaded } returns true
+        every { lotteries.listenerError } returns null
+        every { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) } answers {
+            arg<(JoinWaitlistResult) -> Unit>(3)(JoinWaitlistResult.JOINED)
+        }
+        val controller = controllerFor(mapOf(campsite.name to campsite), lotteryRepository = lotteries)
+
+        composeTestRule.setContent {
+            CampsiteDetailsStep(campsite.name, owner, controller, onBack = {})
+        }
+
+        composeTestRule.onNodeWithTag("joinWaitlistButton").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("alreadyOnWaitlist").assertExists()
+        verify(exactly = 1) { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) }
     }
 
     @Test fun adminOwningSecondaryCampsiteCannotJoinSharedLotteryFromPrimary() {
@@ -365,5 +565,217 @@ class CampsiteDetailsTests {
             )
         }
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertDoesNotExist()
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class FeedbackRepositoryFirebaseTest {
+    @Test
+    fun entrantsAndAdminsCanSaveStarsAndTextTogether() = runBlocking {
+        withEmulator { emulator, suffix, auth, db ->
+            withTimeout(30_000) {
+                val campsiteId = "camp-$suffix"
+                val campsite = db.collection("campsites").document(campsiteId)
+                val owner = checkNotNull(auth.signInAnonymously().await().user).uid
+                db.collection("users").document(owner).set(mapOf("userType" to "campsite owner")).await()
+                campsite.set(mapOf("name" to campsiteId, "ownerID" to owner)).await()
+                auth.signOut()
+                val entrantId = checkNotNull(auth.signInAnonymously().await().user).uid
+                db.collection("users").document(entrantId).set(mapOf("userType" to "entrant")).await()
+                val entrant = User("entrant", deviceID = entrantId)
+                val now = LocalDateTime.now(AlbertaTime.zone)
+                db.collection("reservations").document(suffix).set(
+                    Reservation(id = suffix, entrantId = entrantId, ownerId = owner, campsiteId = campsiteId,
+                        status = ReservationStatus.RESERVED, bookingStart = now.minusHours(1).toString(),
+                        bookingEnd = now.plusHours(1).toString())
+                ).await()
+
+                val repository = FeedbackRepository(db)
+                val rating = db.collection("ratings").document(Rating.idFor(campsiteId, entrantId))
+                val review = db.collection("reviews").document(Review.idFor(campsiteId, entrantId))
+                suspend fun save(stars: Int, text: String) {
+                    val result = CompletableDeferred<String?>()
+                    repository.submitFeedback(entrant, campsiteId, stars, text) { result.complete(it) }
+                    assertNull(result.await())
+                }
+                save(4, "")
+                assertEquals(4L, rating.get(Source.SERVER).await().getLong("stars"))
+                assertFalse(review.get(Source.SERVER).await().exists())
+
+                save(5, " A quiet campsite. ")
+                assertEquals(5L, rating.get(Source.SERVER).await().getLong("stars"))
+                assertEquals("A quiet campsite.", review.get(Source.SERVER).await().getString("text"))
+
+                save(5, " ")
+                assertFalse(review.get(Source.SERVER).await().exists())
+                val totals = campsite.get(Source.SERVER).await()
+                assertEquals(1L, totals.getLong("ratingCount"))
+                assertEquals(5L, totals.getLong("ratingTotal"))
+
+                save(5, "Before moderation.")
+                val originalRating = checkNotNull(rating.get(Source.SERVER).await().toObject(Rating::class.java))
+                val originalReview = checkNotNull(review.get(Source.SERVER).await().toObject(Review::class.java))
+                auth.signOut()
+                val adminId = checkNotNull(auth.signInAnonymously().await().user).uid
+                seedAdminProfile(emulator, adminId)
+                val admin = User("admin", deviceID = adminId)
+
+                suspend fun moderate(rating: Rating?, review: Review?, stars: Int?, text: String): String? {
+                    val result = CompletableDeferred<String?>()
+                    repository.editFeedback(admin, rating, review, stars, text) { result.complete(it) }
+                    return result.await()
+                }
+                assertNull(moderate(originalRating, originalReview, 3, "After moderation."))
+                val editedRating = checkNotNull(rating.get(Source.SERVER).await().toObject(Rating::class.java))
+                val editedReview = checkNotNull(review.get(Source.SERVER).await().toObject(Review::class.java))
+                assertEquals(3, editedRating.stars)
+                assertEquals("After moderation.", editedReview.text)
+                assertEquals(originalReview.createdAt, editedReview.createdAt)
+                val editedAverage = checkNotNull(campsite.get(Source.SERVER).await().getDouble("rating"))
+                assertEquals(3.0, editedAverage, 0.0)
+
+                assertNotNull(moderate(originalRating, editedReview, 2, "Stale edit."))
+                assertEquals("After moderation.", review.get(Source.SERVER).await().getString("text"))
+                assertNull(moderate(editedRating, editedReview, null, editedReview.text))
+                assertFalse(rating.get(Source.SERVER).await().exists())
+                assertEquals(0L, campsite.get(Source.SERVER).await().getLong("ratingCount"))
+                assertEquals("After moderation.", review.get(Source.SERVER).await().getString("text"))
+            }
+        }
+    }
+
+    @Test
+    fun likesRankLegacyReviewsAndOnlyTheOwnerOrAnAdminCanReply() = runBlocking {
+        withEmulator { emulator, suffix, auth, db ->
+            withTimeout(30_000) {
+                val campsiteId = "review-camp-$suffix"
+                val repo = FeedbackRepository(db)
+                suspend fun newAccount(role: String, withProfile: Boolean = true): User {
+                    auth.signOut()
+                    val id = checkNotNull(auth.signInAnonymously().await().user).uid
+                    if (withProfile) db.collection("users").document(id).set(mapOf("userType" to role)).await()
+                    return User(role, deviceID = id)
+                }
+                val owner = newAccount("campsite owner")
+                db.collection("campsites").document(campsiteId)
+                    .set(mapOf("name" to campsiteId, "ownerID" to owner.deviceID)).await()
+
+                suspend fun seedReview(authorId: String, date: Long): String {
+                    val id = Review.idFor(campsiteId, authorId)
+                    seedDocument(emulator, "reviews", id, """
+                        {"fields":{
+                            "id":{"stringValue":"$id"},"campsiteId":{"stringValue":"$campsiteId"},
+                            "entrantId":{"stringValue":"$authorId"},"text":{"stringValue":"A lovely campsite."},
+                            "createdAt":{"integerValue":"$date"},"updatedAt":{"integerValue":"$date"}
+                        }}
+                    """.trimIndent())
+                    return id
+                }
+                val older = seedReview("older", 1L)
+                val newer = seedReview("newer", 2L)
+                suspend fun like(user: User, id: String, liked: Boolean): String? {
+                    val result = CompletableDeferred<String?>()
+                    repo.setReviewLike(user, id, liked) { result.complete(it) }
+                    return result.await()
+                }
+                suspend fun reply(user: User, text: String): String? {
+                    val result = CompletableDeferred<String?>()
+                    repo.saveReviewReply(user, older, text) { result.complete(it) }
+                    return result.await()
+                }
+                suspend fun read(id: String): Review = checkNotNull(
+                    db.collection("reviews").document(id).get(Source.SERVER).await().toObject(Review::class.java)
+                )
+                suspend fun assertOrder(first: String, second: String) {
+                    val order = CompletableDeferred<List<String>>()
+                    val listener = repo.listenToReviews(campsiteId) { reviews ->
+                        if (reviews.size == 2) order.complete(reviews.map { it.id })
+                    }
+                    try {
+                        assertEquals(listOf(first, second), order.await())
+                    } finally {
+                        listener.remove()
+                    }
+                }
+
+                assertOrder(newer, older)
+                assertNull(like(owner, older, true))
+                assertNull(like(owner, older, true))
+                assertOrder(older, newer)
+                assertEquals(mapOf(owner.deviceID to true), read(older).likes)
+                assertNull(reply(owner, "Thanks for visiting."))
+                assertNull(reply(owner, "Thanks for staying with us."))
+
+                val entrant = newAccount("entrant", withProfile = false)
+                assertNotNull(like(entrant, newer, true))
+                db.collection("users").document(entrant.deviceID).set(mapOf("userType" to "entrant")).await()
+                assertNull(like(entrant, newer, true))
+                assertOrder(newer, older)
+                assertNull(like(entrant, newer, false))
+                assertOrder(older, newer)
+                assertNotNull(reply(entrant, "Entrant reply"))
+
+                val otherOwner = newAccount("campsite owner")
+                assertNotNull(reply(otherOwner, "Different campsite owner"))
+                assertNull(like(otherOwner, older, true))
+
+                val admin = newAccount("admin", withProfile = false)
+                seedAdminProfile(emulator, admin.deviceID)
+                assertNull(like(admin, older, true))
+                assertNull(reply(admin, "Glad you enjoyed your visit."))
+                val review = read(older)
+                assertEquals(setOf(owner.deviceID, otherOwner.deviceID, admin.deviceID), review.likes.keys)
+                assertEquals(setOf(owner.deviceID, admin.deviceID), review.replies.keys)
+                assertEquals("Thanks for staying with us.", review.replies[owner.deviceID]?.text)
+                assertEquals("admin", review.replies[admin.deviceID]?.authorRole)
+            }
+        }
+    }
+
+    private suspend fun withEmulator(
+        block: suspend (String, String, FirebaseAuth, FirebaseFirestore) -> Unit
+    ) {
+        val host = InstrumentationRegistry.getArguments().getString("firebaseEmulatorHost")
+        assumeTrue(host == "10.0.2.2" || host == "127.0.0.1")
+        val emulator = checkNotNull(host)
+        val suffix = UUID.randomUUID().toString()
+        val app = FirebaseApp.initializeApp(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            FirebaseOptions.Builder().setProjectId("demo-feedback")
+                .setApplicationId("1:1234567890:android:1234567890").setApiKey("local-feedback-$suffix").build(),
+            "feedback-$suffix"
+        )
+        val auth = FirebaseAuth.getInstance(app).apply { useEmulator(emulator, 9109) }
+        val db = FirebaseFirestore.getInstance(app).apply {
+            firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(MemoryCacheSettings.newBuilder().build()).build()
+            useEmulator(emulator, 8190)
+        }
+        try {
+            block(emulator, suffix, auth, db)
+        } finally {
+            db.terminate().await()
+            app.delete()
+        }
+    }
+
+    private suspend fun seedAdminProfile(host: String, adminId: String) =
+        seedDocument(host, "users", adminId, """{"fields":{"userType":{"stringValue":"admin"}}}""")
+
+    private suspend fun seedDocument(host: String, collection: String, id: String, json: String) = withContext(Dispatchers.IO) {
+        val documents = "http://$host:8190/v1/projects/demo-feedback/databases/(default)/documents"
+        val connection = URL("$documents/$collection?documentId=$id").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Authorization", "Bearer owner")
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 5_000
+            connection.doOutput = true
+            connection.outputStream.use { it.write(json.toByteArray()) }
+            assertEquals(HttpURLConnection.HTTP_OK, connection.responseCode)
+        } finally {
+            connection.disconnect()
+        }
     }
 }

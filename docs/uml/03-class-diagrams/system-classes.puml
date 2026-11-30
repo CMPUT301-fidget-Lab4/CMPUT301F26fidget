@@ -6,8 +6,9 @@ hide circle
 skinparam linetype spline
 skinparam nodesep 65
 skinparam ranksep 68
+set separator none
 
-package "Profiles" {
+package "features.profile" {
   class User #EDE9FA {
     .. Primary constructor properties ..
     {field} +userType : String = "" {readOnly}
@@ -18,6 +19,7 @@ package "Profiles" {
     {field} +campsiteIds : List<String> = emptyList()
     {field} +joinedLotteries : List<JoinedLottery> = emptyList()
     {field} +lotteryAlertsEnabled : Boolean = true {readOnly}
+    {field} +profileImage : String = "" {readOnly}
   }
 
   class JoinedLottery #EDE9FA {
@@ -26,7 +28,7 @@ package "Profiles" {
   }
 }
 
-package "Listings" {
+package "features.campsite" {
   class Campsite #EDE9FA {
     .. Primary constructor properties ..
     {field} +name : String = "" {readOnly}
@@ -34,7 +36,7 @@ package "Listings" {
     {field} +description : String = "" {readOnly}
     {field} +occupancy : Int = 0 {readOnly}
     {field} +photo : String = "" {readOnly}
-    {field} +tags : String = "" {readOnly}
+    {field} +tags : List<String> = emptyList() {readOnly}
     {field} +ownerID : String = "" {readOnly}
     {field} +rating : Double = 0.0
     {field} +termsAndConditions : String = ""
@@ -50,14 +52,10 @@ package "Listings" {
     {field} +address : String = ""
     {field} +geoPoint : GeoPoint? = null
     {field} +/isValid : Boolean {readOnly}
-    +withCoordinates(coordinates : Coordinates) : CampsiteLocation
   }
+}
 
-  class Coordinates #EDE9FA {
-    {field} +latitude : Double {readOnly}
-    {field} +longitude : Double {readOnly}
-  }
-
+package "features.lottery" {
   class Lottery #EDE9FA {
     .. Primary constructor properties ..
     {field} +id : String = ""
@@ -71,9 +69,6 @@ package "Listings" {
     {field} +drawn : Boolean = false
     {field} +bookingSchedule : BookingScheduleReference = BookingScheduleReference(id) {readOnly}
     {field} +createdById : String = "" {readOnly}
-    .. Changed inputs in ID-based constructor ..
-    {field} campsiteIds : List<String> = emptyList() (replaces campsites)
-    {field} waitlist : List<String> = emptyList()
     .. Derived properties ..
     {field} +/campsiteIds : List<String>
     {field} +/waitlistIds : List<String> {readOnly}
@@ -89,14 +84,12 @@ package "Listings" {
   }
 }
 
-package "Booking" {
+package "features.booking" {
   class "BookingSchedule<RegistrationType : Any>" as ScheduleTemplate #EDE9FA {
     .. Primary constructor properties ..
     {field} +registration : RegistrationType {readOnly}
     {field} +bookingStart : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
     {field} +bookingEnd : LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
-    .. Additional constructor input ..
-    {field} campsitePeriods : Map<String, Booking> = emptyMap()
     .. Other properties ..
     {field} +campsitePeriods : Map<String, Booking> {readOnly}
     {field} -bookings : MutableList<Booking> = mutableListOf() {readOnly}
@@ -125,6 +118,7 @@ package "Booking" {
     {field} +createdAt : Long = System.currentTimeMillis()
     {field} +updatedAt : Long = createdAt
     {field} +cancellationReason : String = ""
+    {field} +lastMessageId : String = ""
     .. Derived properties ..
     {field} +/bookingStartDate : LocalDateTime? {readOnly}
     {field} +/bookingEndDate : LocalDateTime? {readOnly}
@@ -145,21 +139,19 @@ Lottery "1" *-up- "1" Registration : period (when entrants can join)
 ScheduleTemplate "1" *-down- "0..*" ScheduleBooking : bookings (confirmed stays)
 ScheduleTemplate "1" *-down- "0..*" ScheduleBooking : campsitePeriods (date overrides)
 
-Campsite "0..*" -up-> "0..1" CampsiteLocation : location
-CampsiteLocation .left.> Coordinates : withCoordinates()
+Campsite "0..*" o-up- "0..1" CampsiteLocation : location
 Campsite "0..*" -up-> "0..1" User : ownerID
-Campsite "0..*" <-right-> "0..*" Lottery : lotteryCollection / campsites
-Lottery "0..*" -up-> "0..*" User : waitlist members
+Campsite "0..*" <-right-> "0..*" Lottery : lotteryCollection / campsites (loaded)
+Lottery "0..*" -up- "0..*" User : waitlist membership
 Campsite "0..*" -down-> "0..*" BookingSchedule : bookingSchedules (loaded)
 Lottery -down-> "1" BookingScheduleReference : bookingSchedule
-BookingScheduleReference "0..*" -down-> "0..1" BookingSchedule : identifies schedule by id
-BookingSchedule "0..*" -up-> "1" Lottery : registration
+BookingScheduleReference -down-> "0..1" BookingSchedule : looks up schedule ID
+BookingSchedule "0..1" -up-> "1" Lottery : registration
 BookingSchedule .down.> ScheduleTemplate : <<bind>>\n<RegistrationType -> Lottery>
 Reservation "0..*" -up-> "0..1" Lottery : lotteryId
 Reservation "0..*" -up-> "0..1" Campsite : selected site via campsiteId
-Reservation "0..*" -up-> "0..1" User : entrantId
-Reservation "0..*" -up-> "0..1" User : ownerId
-Reservation .left.> BookingSchedule : adds a stay before confirming
+Reservation "0..*" -up-> "0..2" User : entrantId / ownerId
+Reservation .left.> BookingSchedule : validates and updates stays
 Reservation .down.> ReservationStatus : status type
 
 note top of CampsiteLocation
@@ -174,9 +166,16 @@ note bottom of ScheduleBooking
 end note
 
 note bottom of Reservation
-  The schedule checks availability before accepting a Booking.
-  On success, the Reservation keeps the chosen campsite and dates
-  and changes to RESERVED. The schedule keeps the confirmed stay.
+  Confirmation checks the booking window and campsite capacity.
+  Admins can reschedule outside the window if capacity permits.
+  The repository writes the reservation and confirmed stay together.
 end note
+
+legend bottom
+  Package tabs show namespaces under com.example.myapplication.
+  The open diamond marks shared aggregation. Filled diamonds mark parts stored with a parent record.
+  Each reservation can link to a profile for each role, entrant or owner.
+  Dashed arrows show temporary use or a template binding. ID links can resolve to no record.
+endlegend
 
 @enduml

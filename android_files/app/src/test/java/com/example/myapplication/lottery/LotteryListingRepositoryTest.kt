@@ -1,6 +1,7 @@
 package com.example.myapplication.lottery
 
 import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.booking.BookingSchedule.Booking
 import com.example.myapplication.features.lottery.Registration
 import com.example.myapplication.features.profile.User
 import com.google.android.gms.tasks.Task
@@ -22,6 +23,7 @@ class LotteryListingRepositoryTest {
     private val parents = mutableMapOf<String, DocumentSnapshot>()
     private val records = mutableMapOf<String, DocumentSnapshot>()
     private val schedule = mock(DocumentSnapshot::class.java)
+    private val scheduleRef = mock(DocumentReference::class.java)
     private val start = LocalDateTime.of(2035, 1, 1, 0, 0)
     private val owner = User(userType = "campsite owner", deviceID = "owner")
     private val repository: LotteryRepository
@@ -53,7 +55,6 @@ class LotteryListingRepositoryTest {
             `when`(record.get("waitlist")).thenReturn(listOf("one", "two"))
             `when`(record.getLong("numWinners")).thenReturn(1L)
         }
-        val scheduleRef = mock(DocumentReference::class.java)
         `when`(scheduleCollection.document("lot")).thenReturn(scheduleRef)
         `when`(tx.get(scheduleRef)).thenReturn(schedule)
         `when`(schedule.exists()).thenReturn(true)
@@ -63,11 +64,11 @@ class LotteryListingRepositoryTest {
         `when`(schedule.getString("bookingStart")).thenReturn(start.plusDays(5).toString())
         `when`(schedule.getString("bookingEnd")).thenReturn(start.plusDays(8).toString())
         doAnswer { invocation ->
-            invocation.getArgument<Transaction.Function<Void>>(0).apply(tx)
+            invocation.getArgument<Transaction.Function<Any>>(0).apply(tx)
             @Suppress("UNCHECKED_CAST")
-            (mock(Task::class.java) as Task<Void>)
-        }.`when`(db).runTransaction<Void>(any())
-        repository = LotteryRepository(db)
+            (mock(Task::class.java) as Task<Any>)
+        }.`when`(db).runTransaction<Any>(any())
+        repository = LotteryRepository(db, sessionProfileId = "admin")
     }
 
     private fun save(user: User = owner, capacity: Int = 5, id: String = "lot") = repository.updateLottery(
@@ -144,6 +145,46 @@ class LotteryListingRepositoryTest {
         `when`(schedule.exists()).thenReturn(false)
         assertThrows(IllegalStateException::class.java) { save() }
         assertNoWrites()
+    }
+
+    @Test fun adminCanSetEarlyBookingPeriodsWithoutChangingConfirmedBookings() {
+        val users = mock(CollectionReference::class.java)
+        val actorRef = mock(DocumentReference::class.java)
+        val actor = mock(DocumentSnapshot::class.java)
+        `when`(db.collection("users")).thenReturn(users)
+        `when`(users.document("admin")).thenReturn(actorRef)
+        `when`(tx.get(actorRef)).thenReturn(actor)
+        `when`(actor.getString("userType")).thenReturn("admin")
+        val confirmed = mapOf(
+            "entrantId" to "winner", "campsiteId" to "b",
+            "start" to start.plusDays(5).toString(), "end" to start.plusDays(6).toString()
+        )
+        `when`(schedule.get("bookings")).thenReturn(listOf(confirmed))
+        val registrationEnd = start.plusDays(1)
+        val earlyStart = registrationEnd.minusMinutes(30)
+        val custom = Booking(campsiteId = "b", startDate = registrationEnd.minusMinutes(15), endDate = registrationEnd)
+        val admin = User(deviceID = "admin", userType = "admin")
+
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateBookingPeriods(owner, "a", earlyStart, registrationEnd.plusDays(5), lotteryId = "lot")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateBookingPeriods(owner, "a", registrationEnd, registrationEnd.plusDays(5), mapOf("b" to custom), "lot")
+        }
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateBookingPeriods(admin, "a", earlyStart, earlyStart, lotteryId = "lot")
+        }
+        verify(tx, never()).set(eq(scheduleRef), any<Any>())
+
+        repository.updateBookingPeriods(admin, "a", earlyStart, registrationEnd.plusHours(6), mapOf("b" to custom), "lot")
+        @Suppress("UNCHECKED_CAST")
+        val fields = ArgumentCaptor.forClass(Map::class.java) as ArgumentCaptor<Map<String, Any>>
+        verify(tx).set(eq(scheduleRef), fields.capture())
+        assertEquals(earlyStart.toString(), fields.value["bookingStart"])
+        assertEquals(registrationEnd.plusHours(6).toString(), fields.value["bookingEnd"])
+        assertEquals(mapOf("b" to mapOf("start" to custom.startDate.toString(), "end" to custom.endDate.toString())),
+            fields.value["campsitePeriods"])
+        assertEquals(listOf(confirmed), fields.value["bookings"])
     }
 
     @Test fun invalidRawInputNeverStartsAWriteTransaction() {
