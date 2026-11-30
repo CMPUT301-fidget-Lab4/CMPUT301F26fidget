@@ -50,7 +50,7 @@ import java.time.LocalDateTime
  * @param bookingSchedules Loaded stay windows and the status of the latest availability check.
  * @param onRetrySchedules Requests another availability check after a schedule load failure.
  * @param onBack Returns to the dashboard.
- * @param enableSearch Enables name search, shared filters, and a map for the public browse route.
+ * @param enableSearch Enables the shared name search, filters, and map for the supplied campsites.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
