@@ -7,16 +7,33 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,12 +47,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.notification.AppNotification
@@ -48,14 +66,24 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import com.example.myapplication.frontEnd.viewcontroller.CAMPSITE_DETAILS_ROUTE
 
-/** Associates a dashboard item's label with its navigation destination and Compose test tag. */
-private data class MainDestination(val label: String, val route: String, val testTag: String)
+/** A dashboard item: its label, icon, navigation destination and Compose test tag. */
+private data class MainDestination(
+    val label: String,
+    val icon: ImageVector,
+    val route: String,
+    val testTag: String
+)
 
 /**
  * A group of related destinations shown as one dropdown button.
  * A group with a single destination is shown as a plain button instead.
  */
-private data class MainGroup(val label: String, val testTag: String, val items: List<MainDestination>)
+private data class MainGroup(
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String,
+    val items: List<MainDestination>
+)
 
 /**
  * Builds the dashboard for [userProfile] and previews their latest received notification.
@@ -64,11 +92,13 @@ private data class MainGroup(val label: String, val testTag: String, val items: 
  * Admin) so the screen shows a few buttons instead of one per destination. Which items a
  * group contains depends on the user's role; empty groups are hidden, and a group with one
  * item becomes a plain button. Scanning a campsite QR code stays a direct action.
+ * Every button and menu option has an icon in front of its label.
  *
  * Menu items keep the test tags the old buttons had, so UI tests only need to open the
  * group first (its tag ends in "Menu", e.g. "lotteriesMenu").
  *
- * Citation: grouped into dropdowns with help from Claude (Anthropic), November 2026.
+ * Citation: grouped into dropdowns and given icons with help from Claude (Anthropic),
+ * November 2026.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,41 +115,41 @@ fun MainScreen(
     val isOwner = role == "campsite owner"
 
     val groups = listOf(
-        MainGroup("Campsites", "campsitesMenu", buildList {
-            add(MainDestination("Search for campsites", "CampsiteList", "campsiteSearch"))
+        MainGroup("Campsites", Icons.Filled.Place, "campsitesMenu", buildList {
+            add(MainDestination("Search for campsites", Icons.Filled.Search, "CampsiteList", "campsiteSearch"))
             if (isOwner || isAdmin) {
-                add(MainDestination("View my campsites", "MyCampsiteList", "viewMyCampsites"))
+                add(MainDestination("View my campsites", Icons.Filled.Home, "MyCampsiteList", "viewMyCampsites"))
             }
         }),
-        MainGroup("Lotteries", "lotteriesMenu", buildList {
-            add(MainDestination("My joined lotteries", "LotteryInformation", "viewLotteryInformation"))
+        MainGroup("Lotteries", Icons.Filled.Star, "lotteriesMenu", buildList {
+            add(MainDestination("My joined lotteries", Icons.Filled.Star, "LotteryInformation", "viewLotteryInformation"))
             if (isOwner || isAdmin) {
-                add(MainDestination("Create Lottery", "CreateLotteryScreen", "createLotteryButton"))
+                add(MainDestination("Create Lottery", Icons.Filled.Add, "CreateLotteryScreen", "createLotteryButton"))
             }
             if (isOwner) {
-                add(MainDestination("My campsite lotteries", "MyCampsiteLotteries", "viewOwnedLotteries"))
+                add(MainDestination("My campsite lotteries", Icons.AutoMirrored.Filled.List, "MyCampsiteLotteries", "viewOwnedLotteries"))
             }
             if (isAdmin) {
-                add(MainDestination("All active lotteries", "AllActiveLotteries", "viewAllActiveLotteries"))
+                add(MainDestination("All active lotteries", Icons.AutoMirrored.Filled.List, "AllActiveLotteries", "viewAllActiveLotteries"))
             }
         }),
-        MainGroup("Reservations", "reservationsMenu", buildList {
-            add(MainDestination("My Reservations", RESERVATIONS_ROUTE, "viewReservations"))
+        MainGroup("Reservations", Icons.Filled.DateRange, "reservationsMenu", buildList {
+            add(MainDestination("My Reservations", Icons.Filled.DateRange, RESERVATIONS_ROUTE, "viewReservations"))
             if (isAdmin) {
-                add(MainDestination("Manage all reservations", ADMIN_RESERVATIONS_ROUTE, "manageAllReservations"))
+                add(MainDestination("Manage all reservations", Icons.Filled.Edit, ADMIN_RESERVATIONS_ROUTE, "manageAllReservations"))
             }
         }),
-        MainGroup("Messages", "messagesMenu", listOf(
-            MainDestination("View Messages", "Messages", "viewMessages")
+        MainGroup("Messages", Icons.Filled.Email, "messagesMenu", listOf(
+            MainDestination("View Messages", Icons.Filled.Email, "Messages", "viewMessages")
         )),
-        MainGroup("Admin", "adminMenu", buildList {
+        MainGroup("Admin", Icons.Filled.Settings, "adminMenu", buildList {
             if (isAdmin) {
-                add(MainDestination("View Profiles", "AdminProfilesView", "adminProfileBrowse"))
-                add(MainDestination("Review notification logs", "NotificationLogs", "reviewNotificationLogs"))
+                add(MainDestination("View Profiles", Icons.Filled.AccountCircle, "AdminProfilesView", "adminProfileBrowse"))
+                add(MainDestination("Review notification logs", Icons.Filled.Info, "NotificationLogs", "reviewNotificationLogs"))
             }
         }),
-        MainGroup("Profile", "profileMenu", listOf(
-            MainDestination("Profile", "ProfileScreen", "ProfileScreen")
+        MainGroup("Profile", Icons.Filled.Person, "profileMenu", listOf(
+            MainDestination("Profile", Icons.Filled.Person, "ProfileScreen", "ProfileScreen")
         ))
     ).filter { it.items.isNotEmpty() }
 
@@ -191,7 +221,7 @@ fun MainScreen(
                                     onClick = { navigate(single.route) },
                                     modifier = Modifier.weight(1f).testTag(single.testTag)
                                 ) {
-                                    Text(single.label, textAlign = TextAlign.Center)
+                                    IconLabel(single.icon, single.label)
                                 }
                             } else {
                                 DestinationMenu(
@@ -206,6 +236,14 @@ fun MainScreen(
             }
         }
     }
+}
+
+/** An icon followed by a label, spaced the way Material buttons expect. */
+@Composable
+private fun RowScope.IconLabel(icon: ImageVector, label: String) {
+    Icon(icon, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+    Text(label, textAlign = TextAlign.Center)
 }
 
 /**
@@ -239,7 +277,7 @@ private fun DestinationMenu(
                 .fillMaxWidth()
                 .testTag(group.testTag)
         ) {
-            Text(group.label, textAlign = TextAlign.Center)
+            IconLabel(group.icon, group.label)
             Icon(
                 Icons.Filled.ArrowDropDown,
                 contentDescription = null,
@@ -265,7 +303,7 @@ private fun DestinationMenu(
                         .padding(horizontal = AppLayout.Small, vertical = AppLayout.Small / 2)
                         .testTag(destination.testTag)
                 ) {
-                    Text(destination.label, textAlign = TextAlign.Center)
+                    IconLabel(destination.icon, destination.label)
                 }
             }
         }
