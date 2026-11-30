@@ -307,12 +307,75 @@ service cloud.firestore {
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
     }
 
+    function validRatingStars() {
+      let stars = request.resource.data.stars;
+      return stars is int && stars >= 1 && stars <= 5;
+    }
+
+    function isOwnRating(id) {
+      return ownsProfile(request.resource.data.entrantId) &&
+        id == request.resource.data.campsiteId + '_' + profileId();
+    }
+
+    function updatesEditedRatingTotals() {
+      let path = campsitePath(resource.data.campsiteId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      let count = before.get('ratingCount', 0);
+      let total = before.get('ratingTotal', 0) - resource.data.stars + request.resource.data.stars;
+      return count > 0 && after.ratingCount == count && after.ratingTotal == total &&
+        after.rating == total / (1.0 * count);
+    }
+
     match /ratings/{id} {
       allow read: if signedIn();
-      allow create, update: if ownsProfile(request.resource.data.entrantId) &&
-        id == request.resource.data.campsiteId + '_' + profileId() &&
-        request.resource.data.stars is int && request.resource.data.stars >= 1 && request.resource.data.stars <= 5;
+      allow create: if isOwnRating(id) && validRatingStars();
+      allow update: if validRatingStars() && (isOwnRating(id) || (
+        isAdmin() && request.resource.data.updatedAt is int &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stars', 'updatedAt']) &&
+        updatesEditedRatingTotals()
+      ));
       allow delete: if signedIn() && (isAdmin() || isDeletingOwnProfile());
+    }
+
+    function validReviewText() {
+      let body = request.resource.data.text;
+      return body is string && body.size() >= 1 && body.size() <= 1000;
+    }
+
+    function changesOwnReviewLike() {
+      let actor = profileId();
+      let likes = request.resource.data.get('likes', null);
+      return exists(profilePath(actor)) && likes is map &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+        likes.diff(resource.data.get('likes', {})).affectedKeys().hasOnly([actor]) &&
+        (!(actor in likes) || likes[actor] == true);
+    }
+
+    function savesOwnReviewReply() {
+      let actor = profileId();
+      let replies = request.resource.data.get('replies', {});
+      let reply = replies.get(actor, {});
+      return managesCampsite(resource.data.campsiteId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['replies']) &&
+        replies.diff(resource.data.get('replies', {})).affectedKeys().hasOnly([actor]) &&
+        reply is map && reply.keys().hasOnly(['text', 'authorRole', 'updatedAt']) &&
+        reply.text is string && reply.text.size() >= 1 && reply.text.size() <= 1000 &&
+        reply.authorRole == role() && reply.updatedAt == request.time;
+    }
+
+    match /reviews/{id} {
+      allow read: if signedIn();
+      allow create: if validReviewText() && ownsProfile(request.resource.data.entrantId) &&
+        id == request.resource.data.campsiteId + '_' + profileId() &&
+        request.resource.data.get('likes', {}) == {} && request.resource.data.get('replies', {}) == {};
+      allow update: if signedIn() && (
+        (validReviewText() && (ownsProfile(resource.data.entrantId) || isAdmin()) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'updatedAt']) &&
+          request.resource.data.updatedAt is int) ||
+        changesOwnReviewLike() || savesOwnReviewReply()
+      );
+      allow delete: if signedIn() && (ownsProfile(resource.data.entrantId) || isAdmin() || isDeletingOwnProfile());
     }
 
     // Foreground draw delivery and profile cleanup also use these system records.
@@ -320,10 +383,20 @@ service cloud.firestore {
       allow read, write: if signedIn() && collection in ['items', 'pendingDraws'];
     }
 
-    // These records still support reservations, conversations, and profile cleanup.
+    match /reservations/{id} {
+      allow read, create, delete: if signedIn();
+      // An established stay's dates are editable only by an admin.
+      allow update: if signedIn() && (
+        resource.data.get('status', '') != 'RESERVED' ||
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['bookingStart', 'bookingEnd']) ||
+        isAdmin()
+      );
+    }
+
+    // These records still support schedules, conversations, and profile cleanup.
     match /{collection}/{id} {
       allow read, write: if signedIn() && collection in [
-        'bookingSchedules', 'reservations', 'messages', 'reviews'
+        'bookingSchedules', 'messages'
       ];
     }
   }

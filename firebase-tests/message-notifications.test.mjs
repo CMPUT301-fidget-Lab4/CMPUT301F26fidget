@@ -66,6 +66,25 @@ async function inbox(account, recipientId, status = 200) {
   return status === 200 ? rows.flatMap(row => row.document ? [row.document] : []) : [];
 }
 
+test("only admins can change dates on an already confirmed reservation", async () => {
+  const [entrant, admin] = await Promise.all([signIn(), signIn()]);
+  await commit(entrant, [write(`users/${entrant.id}`, { userType: "entrant" })]);
+  await commit({ token: "owner" }, [write(`users/${admin.id}`, { userType: "admin" })]);
+
+  const reservation = `reservations/${randomUUID()}`;
+  await commit(entrant, [write(reservation, { entrantId: entrant.id, status: "INVITED" })]);
+  await commit(entrant, [write(reservation, {
+    status: "RESERVED", bookingStart: "2032-06-01T00:00", bookingEnd: "2032-06-02T00:00"
+  }, { patch: true })]);
+
+  const editedDates = { bookingStart: "2032-06-02T15:30", bookingEnd: "2032-06-03T11:00" };
+  await commit(entrant, [write(reservation, editedDates, { patch: true })], 403);
+  await commit(admin, [write(reservation, editedDates, { patch: true })]);
+  const saved = await read(entrant, reservation);
+  assert.equal(saved.fields.bookingStart.stringValue, editedDates.bookingStart);
+  assert.equal(saved.fields.bookingEnd.stringValue, editedDates.bookingEnd);
+});
+
 test("reservation messages create private notifications for the opposite participant", async t => {
   const [owner, entrant, outsider] = await Promise.all([signIn(), signIn(), signIn()]);
   await Promise.all([

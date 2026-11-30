@@ -162,7 +162,7 @@ internal class AppSetup(
 /** Connects the repositories after Firebase has resolved the signed-in profile ID. */
 private fun setupRepositories(activity: ComponentActivity, profileId: String): AppRepositories {
     val scheduleRepository = BookingScheduleRepository()
-    val reservationRepository = ReservationRepository(scheduleRepository)
+    val reservationRepository = ReservationRepository(scheduleRepository, sessionProfileId = profileId)
     val userRepository = UserRepository(profileId)
     val notificationViewModel = ViewModelProvider(activity)[LotteryNotificationViewModel::class.java]
     val messageRepository = MessageRepository()
@@ -172,7 +172,8 @@ private fun setupRepositories(activity: ComponentActivity, profileId: String): A
     lateinit var campsiteRepository: CampsiteRepository
     val lotteryRepository = LotteryRepository(
         campsiteLookup = { campsiteId -> campsiteRepository.campsitesMap[campsiteId] },
-        userLookup = userRepository::findUser
+        userLookup = userRepository::findUser,
+        sessionProfileId = profileId
     )
     campsiteRepository = CampsiteRepository(
         sharedLotteryRepository = lotteryRepository,

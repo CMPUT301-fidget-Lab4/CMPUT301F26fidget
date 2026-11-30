@@ -3,13 +3,18 @@ package com.example.myapplication.frontEnd.screens.campsiteViews
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -17,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,8 +46,9 @@ private val reviewDateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
  * @property authorNames Display names keyed by the reviewer's or rater's device ID.
  * @property ownRating The signed-in user's saved rating, used to initialize the star picker.
  * @property ownReview The signed-in user's saved review, used to initialize the text field.
- * @property showStayRequired Whether to explain that the user's stay must have started before they can give feedback.
+ * @property eligibilityMessage Explains when reviews open or why eligibility could not be checked.
  * @property message Result of the last submission or removal shown to this viewer.
+ * @property submitting Whether the viewer's stars and review are being saved.
  */
 internal data class CampsiteFeedbackState(
     val reviews: List<Review>,
@@ -49,8 +56,9 @@ internal data class CampsiteFeedbackState(
     val authorNames: Map<String, String>,
     val ownRating: Rating?,
     val ownReview: Review?,
-    val showStayRequired: Boolean,
-    val message: Message?
+    val eligibilityMessage: String?,
+    val message: Message?,
+    val submitting: Boolean
 ) {
     /** Text from the latest feedback action. [isError] selects the error or confirmation color. */
     data class Message(val text: String, val isError: Boolean)
@@ -58,22 +66,29 @@ internal data class CampsiteFeedbackState(
 
 /**
  * Shows saved ratings and reviews from [state] and holds the user's in-progress stars and text.
- * Submission buttons call the controller with the selected stars or draft review. Admin removal
- * buttons pass the selected rating or review document ID. A missing callback hides its action.
+ * The submission button sends the selected stars and optional draft together. Moderation
+ * actions target the existing rating or review document ID. A missing callback hides its action.
  */
 @Composable
 internal fun CampsiteFeedbackSection(
     state: CampsiteFeedbackState,
-    onSubmitRating: ((Int) -> Unit)?,
-    onSubmitReview: ((String) -> Unit)?,
-    onRemoveRating: ((String) -> Unit)?,
-    onRemoveReview: ((String) -> Unit)?
+    viewerId: String?,
+    onSubmitFeedback: ((Int, String) -> Unit)?,
+    onEditFeedback: ((Rating?, Review?, Int?, String, (String?) -> Unit) -> Unit)?,
+    onSetReviewLike: ((String, Boolean, (String?) -> Unit) -> Unit)?,
+    onSaveReviewReply: ((String, String, (String?) -> Unit) -> Unit)?
 ) {
-    val (reviews, ratings, authorNames, ownRating, ownReview, showStayRequired, message) = state
-    val starsByEntrant = remember(ratings) { ratings.associate { it.entrantId to it.stars } }
+    val (reviews, ratings, authorNames, ownRating, ownReview, eligibilityMessage, message, submitting) = state
+    val ratingsByEntrant = remember(ratings) { ratings.associateBy { it.entrantId } }
+    val reviewsByEntrant = remember(reviews) { reviews.associateBy { it.entrantId } }
+    val canModerate = onEditFeedback != null
+    val entrants = if (canModerate) reviewsByEntrant.keys + ratingsByEntrant.keys else reviewsByEntrant.keys
+    var editing by remember { mutableStateOf<FeedbackEditTarget?>(null) }
+    var replyingTo by remember { mutableStateOf<Review?>(null) }
 
     var selectedStars by remember(ownRating?.stars) { mutableStateOf(ownRating?.stars ?: 0) }
-    var draft by remember(ownReview?.id, ownReview?.updatedAt) { mutableStateOf(ownReview?.text.orEmpty()) }
+    val savedText = ownReview?.text.orEmpty()
+    var draft by remember(savedText) { mutableStateOf(savedText) }
 
     Column(
         modifier = Modifier
@@ -87,7 +102,7 @@ internal fun CampsiteFeedbackSection(
         val average = if (ratings.isEmpty()) 0.0 else ratings.map { it.stars }.average()
         Text(
             text = if (ratings.isEmpty()) "No ratings yet"
-            else "%.1f / 5 from %d rating%s".format(average, ratings.size, if (ratings.size == 1) "" else "s"),
+            else "${formatCampsiteRating(average)} from ${ratings.size} ${if (ratings.size == 1) "rating" else "ratings"}",
             modifier = Modifier.testTag("ratingSummary")
         )
 
@@ -100,27 +115,20 @@ internal fun CampsiteFeedbackSection(
             )
         }
 
-        if (onSubmitRating != null && onSubmitReview != null) {
+        if (onSubmitFeedback != null) {
             Spacer(Modifier.height(12.dp))
             Text(if (ownRating == null) "Rate your stay" else "Your rating", fontWeight = FontWeight.Bold)
 
-            StarPicker(selected = selectedStars, onSelect = { selectedStars = it })
-
-            Button(
-                enabled = selectedStars > 0 && selectedStars != ownRating?.stars,
-                onClick = { onSubmitRating(selectedStars) },
-                modifier = Modifier.testTag("submitRatingButton")
-            ) {
-                Text(if (ownRating == null) "Submit rating" else "Update rating")
-            }
+            StarPicker(selected = selectedStars, onSelect = { selectedStars = it }, enabled = !submitting)
 
             Spacer(Modifier.height(12.dp))
-            Text(if (ownReview == null) "Write a review" else "Your review", fontWeight = FontWeight.Bold)
 
             OutlinedTextField(
                 value = draft,
                 onValueChange = { if (it.length <= Review.MAX_LENGTH) draft = it },
+                label = { Text("Review text (optional)") },
                 placeholder = { Text("What was your stay like?") },
+                enabled = !submitting,
                 minLines = 3,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -128,16 +136,21 @@ internal fun CampsiteFeedbackSection(
             )
 
             Button(
-                enabled = draft.isNotBlank() && draft.trim() != ownReview?.text,
-                onClick = { onSubmitReview(draft) },
-                modifier = Modifier.testTag("submitReviewButton")
+                enabled = !submitting && Rating.isValidStars(selectedStars) &&
+                    (selectedStars != ownRating?.stars || draft.trim() != savedText),
+                onClick = { onSubmitFeedback(selectedStars, draft.trim()) },
+                modifier = Modifier.testTag("submitFeedbackButton")
             ) {
-                Text(if (ownReview == null) "Post review" else "Update review")
+                Text(when {
+                    submitting -> "Saving…"
+                    ownRating != null || ownReview != null -> "Update review"
+                    else -> "Post review"
+                })
             }
-        } else if (showStayRequired) {
+        } else if (eligibilityMessage != null) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "You can rate and review this campsite once your stay here has started.",
+                text = eligibilityMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("feedbackNotEligible")
@@ -145,47 +158,45 @@ internal fun CampsiteFeedbackSection(
         }
 
         Spacer(Modifier.height(16.dp))
-        Text("Reviews", fontWeight = FontWeight.Bold)
+        if (!canModerate) Text("Reviews", fontWeight = FontWeight.Bold)
 
-        if (reviews.isEmpty()) {
+        if (entrants.isEmpty()) {
             Text("No reviews yet.", modifier = Modifier.testTag("noReviews"))
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                reviews.forEach { review ->
-                    ReviewCard(
-                        review = review,
-                        name = authorNames[review.entrantId] ?: "Former user",
-                        stars = starsByEntrant[review.entrantId],
-                        onRemove = onRemoveReview?.let { remove -> { remove(review.id) } }
-                    )
-                }
-            }
-        }
-
-        if (onRemoveRating != null && ratings.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Text("All ratings", fontWeight = FontWeight.Bold)
-
-            ratings.forEach { rating ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("adminRatingRow")
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(authorNames[rating.entrantId] ?: "Former user")
-                        Text(starText(rating.stars), color = MaterialTheme.colorScheme.primary)
-                    }
-                    TextButton(
-                        onClick = { onRemoveRating(rating.id) },
-                        modifier = Modifier.testTag("removeRatingButton")
-                    ) {
-                        Text("Remove rating")
+                entrants.forEach { entrantId ->
+                    val review = reviewsByEntrant[entrantId]
+                    val rating = ratingsByEntrant[entrantId]
+                    key(entrantId) {
+                        ReviewCard(
+                            review = review,
+                            rating = rating,
+                            authorNames = authorNames,
+                            viewerId = viewerId,
+                            onSetLike = onSetReviewLike,
+                            onReply = onSaveReviewReply?.let { { reviewToReply -> replyingTo = reviewToReply } },
+                            onEdit = onEditFeedback?.let { { editing = FeedbackEditTarget(rating, review) } }
+                        )
                     }
                 }
             }
         }
+    }
+    val target = editing
+    if (onEditFeedback != null && target != null) {
+        EditFeedbackDialog(
+            target = target,
+            onSave = { stars, text, result -> onEditFeedback(target.rating, target.review, stars, text, result) },
+            onDismiss = { editing = null }
+        )
+    }
+    val reviewToReply = replyingTo
+    if (onSaveReviewReply != null && reviewToReply != null && viewerId != null) {
+        ReviewReplyDialog(
+            existingText = reviewToReply.replies[viewerId]?.text.orEmpty(),
+            onSave = { text, result -> onSaveReviewReply(reviewToReply.id, text, result) },
+            onDismiss = { replyingTo = null }
+        )
     }
 }
 
@@ -193,7 +204,12 @@ internal fun CampsiteFeedbackSection(
  * Five tappable stars. Tapping the third star selects 3.
  */
 @Composable
-private fun StarPicker(selected: Int, onSelect: (Int) -> Unit) {
+private fun StarPicker(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    tagPrefix: String = "star",
+    enabled: Boolean = true
+) {
     Row {
         for (star in Rating.MIN_STARS..Rating.MAX_STARS) {
             Text(
@@ -201,59 +217,243 @@ private fun StarPicker(selected: Int, onSelect: (Int) -> Unit) {
                 fontSize = 32.sp,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clickable { onSelect(star) }
+                    .clickable(enabled = enabled) { onSelect(star) }
                     .padding(4.dp)
-                    .testTag("star_$star")
+                    .testTag("${tagPrefix}_$star")
             )
         }
     }
 }
 
-/**
- * One review, with the reviewer's stars if they also rated,
- * and a remove button for admins.
- */
+/** Shows one review and its interactions, or a stars-only entry in the admin list. */
 @Composable
 private fun ReviewCard(
-    review: Review,
-    name: String,
-    stars: Int?,
-    onRemove: (() -> Unit)?
+    review: Review?,
+    rating: Rating?,
+    authorNames: Map<String, String>,
+    viewerId: String?,
+    onSetLike: ((String, Boolean, (String?) -> Unit) -> Unit)?,
+    onReply: ((Review) -> Unit)?,
+    onEdit: (() -> Unit)?
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("reviewCard")
-    ) {
+    val entrantId = review?.entrantId ?: rating?.entrantId
+    var liking by remember(review?.createdAt) { mutableStateOf(false) }
+    var likeError by remember(review?.createdAt) { mutableStateOf<String?>(null) }
+    Card(Modifier.fillMaxWidth().testTag("reviewCard")) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (stars != null) {
-                    Text(starText(stars), color = MaterialTheme.colorScheme.primary)
+                Text(authorNames[entrantId] ?: "Former user", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (rating != null) {
+                    Text(starText(rating.stars), color = MaterialTheme.colorScheme.primary)
                 }
             }
-
-            Text(review.text)
-
-            val date = Instant.ofEpochMilli(review.updatedAt).atZone(AlbertaTime.zone).format(reviewDateFormat)
-            Text(
-                text = if (review.edited) "$date (edited)" else date,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (onRemove != null) {
-                TextButton(
-                    onClick = onRemove,
-                    modifier = Modifier.testTag("removeReviewButton")
-                ) {
-                    Text("Remove review")
+            review?.let { Text(it.text) }
+            val updatedAt = review?.updatedAt ?: rating?.updatedAt
+            if (updatedAt != null) {
+                val date = Instant.ofEpochMilli(updatedAt).atZone(AlbertaTime.zone).format(reviewDateFormat)
+                Text(
+                    text = if (review?.edited == true) "$date (edited)" else date,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (review != null) {
+                    val likes = review.likes.size
+                    if (onSetLike == null) {
+                        Text(
+                            text = if (likes == 1) "1 like" else "$likes likes",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    } else {
+                        val liked = viewerId in review.likes
+                        FilterChip(
+                            selected = liked,
+                            enabled = !liking,
+                            onClick = {
+                                if (!liking) {
+                                    liking = true
+                                    likeError = null
+                                    onSetLike(review.id, !liked) { error ->
+                                        liking = false
+                                        likeError = error
+                                    }
+                                }
+                            },
+                            label = { Text(if (liked) "Liked · $likes" else "Like · $likes") },
+                            modifier = Modifier.testTag("likeReview_${review.id}")
+                        )
+                    }
+                    if (onReply != null) {
+                        TextButton(
+                            onClick = { onReply(review) },
+                            modifier = Modifier.testTag("replyToReview_${review.id}")
+                        ) {
+                            Text(if (viewerId in review.replies) "Edit reply" else "Reply")
+                        }
+                    }
                 }
+                if (onEdit != null) {
+                    TextButton(onClick = onEdit, modifier = Modifier.testTag("editReviewButton")) {
+                        Text("Edit review")
+                    }
+                }
+            }
+            likeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+            review?.replies?.entries?.sortedWith(compareBy({ it.value.updatedAt }, { it.key }))?.forEach { (id, reply) ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                val role = if (reply.authorRole == "admin") "Admin" else "Campsite owner"
+                val author = authorNames[id]
+                Text(if (author == null) "$role reply" else "$author · $role", style = MaterialTheme.typography.labelMedium)
+                Text(reply.text, modifier = Modifier.testTag("reviewReply"))
             }
         }
     }
+}
+
+@Composable
+private fun ReviewReplyDialog(
+    existingText: String,
+    onSave: (String, (String?) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var draft by remember { mutableStateOf(existingText) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val body = draft.trim()
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (existingText.isEmpty()) "Reply to review" else "Edit reply") },
+        text = {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = {
+                    if (it.length <= Review.MAX_LENGTH) {
+                        draft = it
+                        error = null
+                    }
+                },
+                label = { Text("Reply") },
+                enabled = !saving,
+                minLines = 3,
+                isError = error != null,
+                supportingText = error?.let { message -> { Text(message) } },
+                modifier = Modifier.fillMaxWidth().testTag("reviewReplyInput")
+            )
+        },
+        confirmButton = {
+            Button(
+                enabled = !saving && body.isNotEmpty() && body != existingText,
+                onClick = {
+                    if (saving) return@Button
+                    saving = true
+                    onSave(body) { result ->
+                        saving = false
+                        if (result == null) onDismiss() else error = result
+                    }
+                },
+                modifier = Modifier.testTag("saveReviewReply")
+            ) {
+                Text(when {
+                    saving -> "Saving…"
+                    existingText.isEmpty() -> "Post reply"
+                    else -> "Save reply"
+                })
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+private data class FeedbackEditTarget(val rating: Rating?, val review: Review?)
+
+@Composable
+private fun EditFeedbackDialog(
+    target: FeedbackEditTarget,
+    onSave: (Int?, String, (String?) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val savedStars = target.rating?.stars
+    val savedText = target.review?.text.orEmpty()
+    var stars by remember { mutableStateOf(savedStars) }
+    var draft by remember { mutableStateOf(savedText) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val body = draft.trim()
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Edit review") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (target.rating != null) {
+                    Text("Rating", style = MaterialTheme.typography.titleSmall)
+                    StarPicker(
+                        selected = stars ?: 0,
+                        onSelect = {
+                            stars = it
+                            error = null
+                        },
+                        tagPrefix = "adminRatingStar",
+                        enabled = !saving
+                    )
+                    TextButton(
+                        enabled = !saving && stars != null,
+                        onClick = {
+                            stars = null
+                            error = null
+                        }
+                    ) { Text("Remove rating") }
+                }
+                if (target.review != null) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = {
+                            if (it.length <= Review.MAX_LENGTH) {
+                                draft = it
+                                error = null
+                            }
+                        },
+                        label = { Text("Review text") },
+                        supportingText = { Text("Clear the text to remove it.") },
+                        enabled = !saving,
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("adminReviewInput")
+                    )
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !saving && (stars != savedStars || body != savedText),
+                modifier = Modifier.testTag("saveReviewEdit"),
+                onClick = {
+                    if (saving) return@Button
+                    saving = true
+                    error = null
+                    onSave(stars, body) { result ->
+                        saving = false
+                        if (result == null) onDismiss() else error = result
+                    }
+                }
+            ) { Text(if (saving) "Saving…" else "Save changes") }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 /** Renders a rating as filled and empty stars within the supported rating range. */
 private fun starText(stars: Int): String =
     "★".repeat(stars.coerceIn(0, Rating.MAX_STARS)) + "☆".repeat(Rating.MAX_STARS - stars.coerceIn(0, Rating.MAX_STARS))
+
+internal fun formatCampsiteRating(average: Double): String =
+    "%.1f / %.1f".format(average, Rating.MAX_STARS.toDouble())

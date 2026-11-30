@@ -1,118 +1,264 @@
 package com.example.myapplication.frontEnd.screens.ReservationBookingViews
 
-import com.example.myapplication.features.campsite.Campsite
-import com.example.myapplication.features.lottery.Lottery
-import com.example.myapplication.features.lottery.Registration
-import com.example.myapplication.features.booking.BookingSchedule.Booking
-
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.booking.BookingSchedule
+import com.example.myapplication.features.booking.BookingSchedule.Booking
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.LotteryViews.BookingPeriodFields
+import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 
 /**
  * Lets an admin or an owner of every participating campsite edit a lottery's default and per-campsite
- * booking periods. It requires a loaded schedule and displays validation or save errors in the dialog.
+ * booking periods. Loads the selected lottery's schedule before showing its editable fields.
  */
 @Composable
-internal fun ManageBookingPeriodsDialog(
+internal fun ManageBookingPeriodsScreen(
     user: User,
     campsites: Map<String, Campsite>,
     repository: LotteryRepository,
-    onDismiss: () -> Unit
+    scheduleRepository: BookingScheduleRepository,
+    onSaved: (() -> Unit)? = null,
+    onBack: () -> Unit
 ) {
-    // Guard the dialog itself as well as the button that opens it.
     val role = user.userType.trim().lowercase()
     if (role !in setOf("admin", "campsite owner")) return
     val admin = role == "admin"
-    val lotteries = campsites.values.flatMap { it.lotteryCollection.orEmpty() }.distinctBy { it.id }
-        .filter { lottery -> lottery.campsiteIds.all { id -> admin || campsites[id]?.ownerID == user.deviceID } }
-    var selectedId by remember { mutableStateOf<String?>(null) }
+    val lotteries = repository.allLotteries.values
+        .filter { lottery ->
+            lottery.campsiteIds.isNotEmpty() && lottery.campsiteIds.all { id -> admin || campsites[id]?.ownerID == user.deviceID }
+        }
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var savedMessage by remember { mutableStateOf<String?>(null) }
     val lottery = lotteries.firstOrNull { it.id == selectedId }
-    val schedule = campsites.values.flatMap { it.bookingSchedules.orEmpty() }
-        .firstOrNull { (it.registration as? Lottery)?.id == selectedId }
+    var retry by remember(selectedId) { mutableIntStateOf(0) }
+    var loading by remember(selectedId, retry) { mutableStateOf(lottery != null) }
+    var schedule by remember(selectedId, retry) { mutableStateOf<BookingSchedule<Lottery>?>(null) }
+    if (lottery != null) {
+        DisposableEffect(lottery.id, retry, scheduleRepository) {
+            var active = true
+            scheduleRepository.getSchedule(lottery.id) { result ->
+                if (active) {
+                    schedule = result
+                    loading = false
+                }
+            }
+            onDispose { active = false }
+        }
+    }
     var start by remember(selectedId, schedule != null) { mutableStateOf(schedule?.bookingStart?.toString().orEmpty()) }
     var end by remember(selectedId, schedule != null) { mutableStateOf(schedule?.bookingEnd?.toString().orEmpty()) }
     var custom by remember(selectedId, schedule != null) { mutableStateOf(schedule?.campsitePeriods?.isNotEmpty() == true) }
     var starts by remember(selectedId, schedule != null) { mutableStateOf(schedule?.campsitePeriods.orEmpty().mapValues { it.value.startDate.toString() }) }
     var ends by remember(selectedId, schedule != null) { mutableStateOf(schedule?.campsitePeriods.orEmpty().mapValues { it.value.endDate.toString() }) }
 
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Manage booking periods") },
-        text = {
+    val goBack = {
+        if (selectedId != null) {
+            selectedId = null
+            error = null
+        } else onBack()
+    }
+    BackHandler { if (!saving) goBack() }
+    val focusManager = LocalFocusManager.current
+    val scrollState = key(selectedId) { rememberScrollState() }
+    AdaptiveContent(maxWidth = AppLayout.FormWidth) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(AppLayout.Medium).testTag("bookingPeriodsScreen"),
+            verticalArrangement = Arrangement.spacedBy(AppLayout.Medium)
+        ) {
+            Text("Manage booking periods", style = MaterialTheme.typography.headlineSmall)
             Column(
-                Modifier.verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
             ) {
                 if (lottery == null) {
-                    Text("Choose a lottery by its campsites.")
-                    if (lotteries.isEmpty()) Text("No manageable lotteries loaded. Check your connection and try again.")
+                    savedMessage?.let { Text(it, modifier = Modifier.testTag("bookingPeriodsSaved")) }
+                    when {
+                        lotteries.isNotEmpty() -> Text("Choose a lottery to edit its booking window.")
+                        repository.listenerError != null -> {
+                            Text("Couldn't load lotteries.")
+                            TextButton(onClick = { repository.startListening() }) { Text("Retry") }
+                        }
+                        !repository.lotteriesLoaded -> Text("Loading lotteries…")
+                        else -> Text("No lotteries available to edit.")
+                    }
                     lotteries.forEach { item ->
-                        TextButton(onClick = { selectedId = item.id; error = null },
-                            modifier = Modifier.testTag("manageLottery_${item.id}")) {
-                            Column {
-                                Text(item.campsiteIds.joinToString())
+                        OutlinedButton(
+                            onClick = {
+                                selectedId = item.id
+                                error = null
+                                savedMessage = null
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("manageLottery_${item.id}")
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(item.campsiteIds.joinToString(), style = MaterialTheme.typography.titleMedium)
                                 Text("${if (item.drawn) "Drawn" else "Registration"}: ${item.period.registrationStart.toLocalDate()} to ${item.period.registrationEnd.toLocalDate()}")
                             }
                         }
                     }
+                } else if (loading) {
+                    Text("Loading booking periods for ${lottery.campsiteIds.joinToString()}…")
                 } else if (schedule == null) {
-                    Text("The booking schedule has not loaded. Check your connection and try again.")
+                    Text("Couldn't load the selected booking schedule.")
+                    TextButton(onClick = { retry++ }) { Text("Retry") }
                 } else {
                     Text(lottery.campsiteIds.joinToString())
-                    Text("Existing reservations must remain inside their campsite's booking period.")
+                    val registrationEnd = lottery.period.registrationEnd
+                    val registrationCloses = registrationEnd.format(registrationEndFormat)
+                    if (admin) {
+                        Text("Registration closes on $registrationCloses Alberta time.")
+                        val bookingStarts = listOf(start) + if (custom) lottery.campsiteIds.map { starts[it] ?: start } else emptyList()
+                        if (bookingStarts.any { value ->
+                                runCatching { LocalDateTime.parse(value) }.getOrNull()?.isBefore(registrationEnd) == true
+                            }
+                        ) {
+                            Text(
+                                "A booking period starts before registration closes. You can still save.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("earlyBookingPeriodNotice")
+                            )
+                        }
+                    } else {
+                        Text("Booking can start at or after registration closes on $registrationCloses Alberta time.")
+                        Text("Existing reservations must remain inside their campsite's booking period.")
+                    }
                     BookingPeriodFields(lottery.campsiteIds, start, end, custom, starts, ends, !saving,
                         { start = it; error = null }, { end = it; error = null }, { custom = it; error = null },
                         { id, value -> starts = starts + (id to value); error = null },
-                        { id, value -> ends = ends + (id to value); error = null })
+                        { id, value -> ends = ends + (id to value); error = null },
+                        dateTimeField = { label, value, onChange, tag, enabled ->
+                            BookingDateTimeInputs(label, value, onChange, tag, enabled)
+                        })
                 }
-                error?.let { Text(it, modifier = Modifier.testTag("bookingPeriodEditError")) }
             }
-        },
-        confirmButton = {
-            if (lottery != null && schedule != null) Button(
-                enabled = !saving,
-                modifier = Modifier.testTag("saveBookingPeriods"),
-                onClick = {
-                    val parsed = runCatching {
-                        val default = Booking(startDate = LocalDateTime.parse(start), endDate = LocalDateTime.parse(end))
-                        val overrides = if (custom) lottery.campsiteIds.associateWith { id ->
-                            Booking(campsiteId = id, startDate = LocalDateTime.parse(starts[id] ?: start),
-                                endDate = LocalDateTime.parse(ends[id] ?: end))
-                        } else emptyMap()
-                        require(default.validationError(lottery.period.registrationEnd) == null) { "Select a valid default period after registration with at least one full night." }
-                        overrides.forEach { (id, period) -> require(period.validationError(lottery.period.registrationEnd) == null) { "$id: Select a valid booking period." } }
-                        default to overrides
-                    }
-                    parsed.onFailure { error = it.message ?: "Select valid dates." }.onSuccess { (default, overrides) ->
-                        saving = true
-                        repository.updateBookingPeriods(user, lottery.campsiteIds.first(), default.startDate, default.endDate, overrides,
-                            lotteryId = lottery.id)
-                            .addOnSuccessListener {
-                                // CampsiteRepository's Firestore listener loads the saved schedule.
-                                // TODO(notifications): Notify affected owners and entrants after booking periods change.
-                                saving = false
-                                onDismiss()
-                            }.addOnFailureListener { saving = false; error = it.message ?: "Could not save booking periods." }
-                    }
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("bookingPeriodEditError"))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
+                TextButton(onClick = goBack, enabled = !saving, modifier = Modifier.testTag("bookingPeriodsBack")) {
+                    Text("Back")
                 }
-            ) { Text(if (saving) "Saving..." else "Save booking periods") }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Close") } }
-    )
+                if (lottery != null && schedule != null) {
+                    Button(
+                        enabled = !saving,
+                        modifier = Modifier.testTag("saveBookingPeriods"),
+                        onClick = {
+                            focusManager.clearFocus()
+                            val parsed = runCatching {
+                                val requiredRegistrationEnd = lottery.period.registrationEnd.takeUnless { admin }
+                                val default = parseBookingPeriod(start, end, requiredRegistrationEnd)
+                                val overrides = if (custom) lottery.campsiteIds.associateWith { id ->
+                                    parseBookingPeriod(starts[id] ?: start, ends[id] ?: end, requiredRegistrationEnd, id)
+                                } else emptyMap()
+                                default to overrides
+                            }
+                            parsed.onFailure { error = it.message ?: "Select valid dates." }
+                                .onSuccess { (default, overrides) ->
+                                    saving = true
+                                    repository.updateBookingPeriods(
+                                        user, lottery.campsiteIds.first(), default.startDate, default.endDate, overrides,
+                                        lotteryId = lottery.id
+                                    ).addOnSuccessListener {
+                                        // CampsiteRepository's Firestore listener loads the saved schedule.
+                                        // TODO(notifications): Notify affected owners and entrants after booking periods change.
+                                        saving = false
+                                        if (onSaved != null) onSaved()
+                                        else {
+                                            selectedId = null
+                                            savedMessage = "Booking periods updated."
+                                        }
+                                    }.addOnFailureListener {
+                                        saving = false
+                                        error = it.message ?: "Could not save booking periods."
+                                    }
+                                }
+                        }
+                    ) { Text(if (saving) "Saving…" else "Save booking periods") }
+                }
+            }
+        }
+    }
+}
+
+private val registrationEndFormat = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm")
+
+private fun parseBookingPeriod(
+    start: String,
+    end: String,
+    registrationEnd: LocalDateTime?,
+    campsiteId: String = ""
+): Booking {
+    val label = campsiteId.ifBlank { "Default booking period" }
+    val dates = try {
+        LocalDateTime.parse(start) to LocalDateTime.parse(end)
+    } catch (_: DateTimeParseException) {
+        throw IllegalArgumentException("$label. Enter dates as YYYY-MM-DD and times as HH:mm in 24-hour format.")
+    }
+    Booking.validationError(dates.first, dates.second, registrationEnd)
+        ?.let { throw IllegalArgumentException("$label. $it") }
+    return Booking(campsiteId = campsiteId, startDate = dates.first, endDate = dates.second)
+}
+
+@Composable
+private fun BookingDateTimeInputs(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    tag: String,
+    enabled: Boolean
+) {
+    val date = value.substringBefore('T')
+    val time = value.substringAfter('T', "")
+    Text(label, style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
+        OutlinedTextField(
+            value = date,
+            onValueChange = { onChange("${it}T$time") },
+            label = { Text("Date (YYYY-MM-DD)") },
+            enabled = enabled,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            modifier = Modifier.weight(1.3f).testTag("${tag}DateInput")
+        )
+        OutlinedTextField(
+            value = time,
+            onValueChange = { onChange("${date}T$it") },
+            label = { Text("Time (HH:mm)") },
+            enabled = enabled,
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("${tag}TimeInput")
+        )
+    }
 }

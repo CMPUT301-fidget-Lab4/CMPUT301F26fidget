@@ -109,7 +109,8 @@ data class Reservation(
         start: LocalDateTime,
         end: LocalDateTime,
         occupancy: Int,
-        now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
+        now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone),
+        otherBookings: List<BookingSchedule.Booking> = emptyList()
     ): Boolean {
 
         // Entrant cancellation preserves the lottery win for rebooking.
@@ -135,11 +136,29 @@ data class Reservation(
 
         // Adds the booking only if the dates fit and there's room
         val booking = BookingSchedule.Booking(entrantId, campsiteId, start, end)
-        if (!schedule.addBooking(booking, occupancy)) {
+        if (!schedule.addBooking(booking, occupancy, otherBookings)) {
             return false
         }
 
         this.campsiteId = campsiteId
+        bookingStart = start.toString()
+        bookingEnd = end.toString()
+        moveTo(ReservationStatus.RESERVED)
+        return true
+    }
+
+    /** Moves a confirmed stay and its matching schedule entry to the new dates. */
+    internal fun reschedule(
+        schedule: BookingSchedule<Lottery>,
+        start: LocalDateTime,
+        end: LocalDateTime,
+        occupancy: Int,
+        otherBookings: List<BookingSchedule.Booking>
+    ): Boolean {
+        if (status != ReservationStatus.RESERVED) return false
+        val previous = matchingBooking(schedule) ?: return false
+        if (!schedule.rescheduleBooking(previous, start, end, occupancy, otherBookings)) return false
+
         bookingStart = start.toString()
         bookingEnd = end.toString()
         moveTo(ReservationStatus.RESERVED)
@@ -212,14 +231,16 @@ data class Reservation(
 
     /** Frees capacity only when the schedule, entrant, campsite and both dates match this reservation. */
     private fun releaseBooking(schedule: BookingSchedule<Lottery>): Boolean {
-        if (schedule.registration.id != lotteryId) return false
-        val booked = schedule.getBookings().singleOrNull { it.entrantId == entrantId } ?: return false
-        if (booked.campsiteId != campsiteId ||
-            booked.startDate != bookingStartDate || booked.endDate != bookingEndDate
-        ) return false
+        if (matchingBooking(schedule) == null) return false
         return schedule.removeBooking(entrantId)
     }
 
+    private fun matchingBooking(schedule: BookingSchedule<Lottery>): BookingSchedule.Booking? {
+        if (schedule.registration.id != lotteryId) return null
+        return schedule.getBookings().singleOrNull { it.entrantId == entrantId }?.takeIf {
+            it.campsiteId == campsiteId && it.startDate == bookingStartDate && it.endDate == bookingEndDate
+        }
+    }
 
     /**
      * Whether this invitation or entrant-cancelled reservation can accept new dates.

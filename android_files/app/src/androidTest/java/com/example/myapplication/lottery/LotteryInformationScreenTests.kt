@@ -1,9 +1,18 @@
 package com.example.myapplication.lottery
 
+import android.app.Activity
+import android.content.Intent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.lottery.Registration
@@ -23,6 +32,8 @@ import androidx.compose.runtime.remember
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 import io.mockk.*
 import com.google.firebase.firestore.*
+import com.google.zxing.client.android.Intents
+import com.journeyapps.barcodescanner.ScanContract
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -165,6 +176,37 @@ class LotteryInformationScreenTests {
         node("editCampsiteButton").assertDoesNotExist()
         node("returnFromCampsiteDetails").performScrollTo().performClick()
         compose.onNodeWithText("Displaying 2 campsites").assertExists()
+    }
+
+    @Test fun entrantScansACampsiteCodeAndCanViewItsQrCode() {
+        val name = "Pine Ridge + 2"
+        val campsite = Campsite(name = name, ownerID = owner.deviceID, occupancy = 4)
+        val scanner = object : ActivityResultRegistry(), ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry get() = this
+
+            override fun <I, O> onLaunch(
+                requestCode: Int,
+                contract: ActivityResultContract<I, O>,
+                input: I,
+                options: ActivityOptionsCompat?
+            ) {
+                assertEquals(ScanContract::class.java, contract.javaClass)
+                val result = Intent().putExtra(Intents.Scan.RESULT, CampsiteQrLink.forCampsite(name))
+                dispatchResult(requestCode, Activity.RESULT_OK, result)
+            }
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides scanner) {
+                app(entrant, emptyList(), sites = mapOf(name to campsite))
+            }
+        }
+
+        node("scanCampsiteButton").assertIsDisplayed().performClick()
+        node("campsiteDetailsName").assertTextEquals(name)
+        node("campsiteQrCode").performScrollTo().assertIsDisplayed()
+        node("editCampsiteButton").assertDoesNotExist()
+        node("returnFromCampsiteDetails").performScrollTo().performClick()
+        node("scanCampsiteButton").assertIsDisplayed()
     }
 
     @Test fun mainScreenLotteryButtonNavigatesToInformation() {

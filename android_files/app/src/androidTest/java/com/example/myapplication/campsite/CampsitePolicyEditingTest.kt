@@ -1,5 +1,6 @@
 package com.example.myapplication.campsite
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,6 +9,7 @@ import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
+import com.example.myapplication.frontEnd.viewcontroller.CampsiteDetailsStep
 import com.example.myapplication.frontEnd.viewcontroller.EditCampsiteStep
 import com.google.android.gms.tasks.Tasks
 import io.mockk.every
@@ -50,6 +52,48 @@ class CampsitePolicyEditingTest {
                 repository.updateCampsiteDetails("Pine", CampsiteLocation("Existing address"), "Forest", 5, tags, policies)
             }
             assertEquals(1, backCount)
+        }
+    }
+
+    @Test fun adminCanOpenAndSaveEditsToAnotherOwnersCampsite() {
+        val location = CampsiteLocation("Existing address")
+        val campsite = Campsite(
+            name = "Pine", location = location, description = "Old description",
+            occupancy = 5, ownerID = "owner"
+        )
+        val admin = User(userType = "admin", deviceID = "admin")
+        val repository = mockk<CampsiteRepository>()
+        var savedCampsite = campsite
+        every { repository.findCampsite(campsite.name) } answers { savedCampsite }
+        every {
+            repository.updateCampsiteDetails(campsite.name, location, "Updated amenities", 5, emptyList(), "No fires.")
+        } answers {
+            savedCampsite = Campsite(
+                name = campsite.name, location = location, description = "Updated amenities",
+                occupancy = 5, ownerID = campsite.ownerID, termsAndConditions = "No fires."
+            )
+            Tasks.forResult(null)
+        }
+        val controller = CampsiteController(campsiteRepository = repository, geocoder = mockk())
+        val editing = mutableStateOf(false)
+        compose.setContent {
+            if (editing.value) {
+                EditCampsiteStep(campsite.name, admin, controller, onBack = { editing.value = false })
+            } else {
+                CampsiteDetailsStep(campsite.name, admin, controller, onBack = {}, onEditCampsite = { editing.value = true })
+            }
+        }
+
+        compose.onNodeWithTag("choosePhoto").assertExists()
+        compose.onNodeWithTag("editCampsiteButton").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("editCampsiteDescription").performScrollTo().performTextReplacement("Updated amenities")
+        compose.onNodeWithTag("editCampsitePolicies").performScrollTo().performTextReplacement("No fires.")
+        compose.onNodeWithTag("saveCampsiteEdits").performScrollTo().performClick()
+        compose.onNodeWithTag("campsiteDetailsDescription").assertTextEquals("Updated amenities")
+        compose.runOnIdle {
+            verify(exactly = 1) {
+                repository.updateCampsiteDetails(campsite.name, location, "Updated amenities", 5, emptyList(), "No fires.")
+            }
         }
     }
 }
