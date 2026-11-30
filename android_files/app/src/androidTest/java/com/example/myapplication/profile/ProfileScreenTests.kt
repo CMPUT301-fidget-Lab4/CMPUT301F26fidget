@@ -20,6 +20,7 @@ import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.mainViews.HomeScreen
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
+import com.example.myapplication.frontEnd.screens.profileViews.AppPolicyScreen
 import com.example.myapplication.frontEnd.screens.profileViews.ProfileScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert
@@ -85,6 +86,10 @@ class ProfileScreenTests {
                             com.google.android.gms.tasks.Tasks.forResult<Void>(null)
                         }
                     )
+                }
+
+                 composable("ProfileScreen/AppPolicy") {
+                    AppPolicyScreen(navController = navController)
                 }
 
                 composable("HomeScreen") {
@@ -233,6 +238,20 @@ class ProfileScreenTests {
             Assert.assertNull(currentUser)
         }
         composeTestRule.onNodeWithTag("welcomeSignUpButton").assertExists()
+    }
+
+    /**  Confirming that user can view app policy and return*/
+    @Test
+    fun go_to_app_policy_and_back(){
+        openProfile()
+
+        composeTestRule.onNodeWithTag("guidelinesScreen").performClick()
+        composeTestRule.onNodeWithText("App Policy & Guidelines").assertExists()
+        composeTestRule
+            .onNodeWithTag("PolicyMenuBack")
+            .performClick()
+        composeTestRule.onNodeWithText("User Profile").assertExists()
+
     }
 
     /** Cancelling deletion closes the dialog without deleting the user. */
