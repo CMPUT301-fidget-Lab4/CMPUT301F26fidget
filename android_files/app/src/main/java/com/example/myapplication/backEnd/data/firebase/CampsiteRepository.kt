@@ -2,11 +2,6 @@ package com.example.myapplication.data.firebase
 
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
@@ -14,21 +9,17 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
+import java.util.Collections
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Loads, saves and deletes campsites in Firestore, and keeps a live list of them.
  *
- * Campsites are stored at campsites/{name}. A snapshot listener keeps [campsites] and
- * [campsitesMap] up to date, and each campsite's lotteries and booking schedules are
- * attached from [LotteryRepository] and [BookingScheduleRepository].
- *
- * Campsite is a plain model, so this repository tells screens about changes: every
- * change bumps a revision counter and hands out new copies of the list and map.
- *
- * Outstanding issues:
- * - This repository still uses Compose state to notify screens; ideally a
- *   controller/ViewModel would own that state.
- * - Campsite names are used as document IDs, so a campsite can't be renamed safely.
+ * Campsites are stored at campsites/{name}. [snapshots] exposes the loaded sites with
+ * their latest lotteries and booking schedules from the corresponding listeners.
  *
  * @param sharedLotteryRepository Supplies the same lottery records used by other features.
  * @param onOwnershipSnapshot Receives campsite document IDs grouped by their stored owner
@@ -39,62 +30,39 @@ class CampsiteRepository(
     sharedLotteryRepository: LotteryRepository? = null,
     onOwnershipSnapshot: (Map<String, List<String>>) -> Unit = {}
 ) {
+    /** The display records and the availability catalog that was used to attach their schedules. */
+    data class Snapshot(
+        val campsitesMap: Map<String, Campsite> = emptyMap(),
+        val bookingSchedules: BookingScheduleRepository.Catalog = BookingScheduleRepository.Catalog()
+    )
+
     private val campsiteRef = db.collection("campsites")
+    private val currentSnapshot = MutableStateFlow(Snapshot())
+    val snapshots: StateFlow<Snapshot> = currentSnapshot.asStateFlow()
 
-    private val _campsites = mutableStateListOf<Campsite>()
+    // The lottery index resolves references to these document objects. Published snapshots
+    // hold separate campsite instances so attaching newer relations cannot change an older view.
+    @Volatile private var campsiteRecords: Map<String, Campsite> = emptyMap()
 
-    private val _campsitesMap = mutableStateMapOf<String, Campsite>()
+    /** The current document records for synchronous lookups. Observe [snapshots] for updates. */
+    val campsitesMap: Map<String, Campsite> get() = campsiteRecords
+    val campsites: List<Campsite> get() = campsiteRecords.values.toList()
+    val bookingSchedules: BookingScheduleRepository.Catalog get() = snapshots.value.bookingSchedules
 
-
-    /** Changes whenever campsites or their attached lotteries/schedules change. */
-    private var campsitesRevision by mutableStateOf(0)
-
-    /** Reading the revision makes screens that read campsites redraw when it changes. */
-    private fun readRelationsRevision(): Int = campsitesRevision
-
-    // Copies handed to screens; replaced whenever the revision changes.
-    private var exposedRevision = -1
-    private var exposedCampsites: List<Campsite> = emptyList()
-    private var exposedCampsitesMap: Map<String, Campsite> = emptyMap()
-
-    /** Rebuilds the list and document-ID lookup once per revision, including changes to attached lotteries and schedules. */
-    private fun refreshExposedCopies() {
-        val revision = readRelationsRevision()
-        if (revision != exposedRevision) {
-            exposedCampsites = _campsites.toList()
-            exposedCampsitesMap = _campsitesMap.toMap()
-            exposedRevision = revision
-        }
-    }
-
-    /** Latest list of loaded campsites with their attached lotteries and booking schedules. */
-    val campsites: List<Campsite>
-        get() {
-            refreshExposedCopies()
-            return exposedCampsites
-        }
-
-    /** Latest campsite records keyed by Firestore document ID for details and ownership lookups. */
-    val campsitesMap: Map<String, Campsite>
-        get() {
-            refreshExposedCopies()
-            return exposedCampsitesMap
-        }
-
-    /** Most recent availability catalog, including the loading or error state shown by the campsite list. */
-    var bookingSchedules by mutableStateOf(BookingScheduleRepository.Catalog())
-        private set
     private val scheduleRepository = BookingScheduleRepository(db)
-    private val lotteryRepository = sharedLotteryRepository ?: LotteryRepository(db, campsiteLookup = { _campsitesMap[it] })
-    private val lotteryCollectionListener = lotteryRepository.observeLotteries { populateCollections() }
+    private val lotteryRepository = sharedLotteryRepository ?: LotteryRepository(db, campsiteLookup = ::findCampsite)
+    private val lotteryCollectionListener = lotteryRepository.observeLotteries { publishSnapshot() }
 
-    /** Attaches the matching lotteries and booking schedules to each loaded campsite and advances the revision. */
-    private fun populateCollections() {
-        _campsitesMap.forEach { (id, campsite) ->
-            campsite.lotteryCollection = lotteryRepository.allLotteries.values.filter { id in it.campsites }
-            campsite.bookingSchedules = bookingSchedules.byCampsite?.get(id).orEmpty()
+    private fun publishSnapshot(catalog: BookingScheduleRepository.Catalog = bookingSchedules) {
+        val lotteries = lotteryRepository.allLotteries.values
+        val sites = campsiteRecords.mapValues { (id, campsite) ->
+            val siteLotteries = lotteries.filter { id in it.campsites }
+            val siteSchedules = catalog.byCampsite?.get(id).orEmpty()
+            campsite.lotteryCollection = siteLotteries
+            campsite.bookingSchedules = siteSchedules
+            campsite.copyWithRelations(siteLotteries, siteSchedules)
         }
-        campsitesRevision++
+        currentSnapshot.value = Snapshot(Collections.unmodifiableMap(sites), catalog)
     }
 
     private var scheduleListener: ListenerRegistration? = null
@@ -120,17 +88,18 @@ class CampsiteRepository(
         if (closed) return
         val generation = ++scheduleGeneration
         scheduleListener?.remove()
-        bookingSchedules = bookingSchedules.copy(checking = true, error = null)
+        currentSnapshot.update { it.copy(bookingSchedules = it.bookingSchedules.copy(checking = true, error = null)) }
         scheduleListener = scheduleRepository.observeSchedules(
             onError = { error ->
                 if (generation == scheduleGeneration) {
-                    bookingSchedules = bookingSchedules.copy(checking = false, error = error)
+                    currentSnapshot.update {
+                        it.copy(bookingSchedules = it.bookingSchedules.copy(checking = false, error = error))
+                    }
                 }
             },
             onChange = { catalog ->
                 if (generation == scheduleGeneration) {
-                    bookingSchedules = catalog
-                    populateCollections()
+                    publishSnapshot(catalog)
                 }
             }
         )
@@ -140,29 +109,26 @@ class CampsiteRepository(
         lotteryRepository.startListening()
         retryBookingSchedules()
         campsiteListener = campsiteRef.addSnapshotListener { snapshot, error ->
-            if (error != null || snapshot == null) {
+            if (closed || error != null || snapshot == null) {
                 return@addSnapshotListener
             }
 
-            _campsites.clear()
-            _campsitesMap.clear()
-
+            val records = mutableMapOf<String, Campsite>()
             val campsiteIdsByOwner = mutableMapOf<String, MutableList<String>>()
             snapshot.documents.forEach { document ->
                 val campsite = document.toObject(Campsite::class.java)
                 if (campsite != null) {
-                    _campsites.add(campsite)
-                    _campsitesMap[document.id] = campsite
+                    records[document.id] = campsite
                     if (campsite.ownerID.isNotBlank()) {
                         campsiteIdsByOwner.getOrPut(campsite.ownerID) { mutableListOf() }.add(document.id)
                     }
                 }
             }
 
-            campsitesRevision++   // campsites changed: make the exposed copies refresh
+            campsiteRecords = Collections.unmodifiableMap(records)
             onOwnershipSnapshot(campsiteIdsByOwner)
             lotteryRepository.refreshReferences()
-            populateCollections()
+            publishSnapshot()
         }
     }
 

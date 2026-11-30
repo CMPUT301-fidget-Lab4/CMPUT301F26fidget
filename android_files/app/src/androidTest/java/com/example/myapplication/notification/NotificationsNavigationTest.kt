@@ -308,12 +308,16 @@ class NotificationsNavigationTest {
                 authState = auth,
                 campsiteRepository = remember {
                     mockk<CampsiteRepository>().also { repository ->
-                        every { repository.campsitesMap } returns emptyMap()
+                        every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot())
                     }
                 },
                 reservationRepository = remember { mockk<ReservationRepository>(relaxed = true) },
                 scheduleRepository = remember { mockk<BookingScheduleRepository>(relaxed = true) },
-                lotteryRepository = remember { mockk<LotteryRepository>(relaxed = true) },
+                lotteryRepository = remember {
+                    mockk<LotteryRepository>(relaxed = true).also { repository ->
+                        every { repository.snapshots } returns MutableStateFlow(LotteryRepository.Snapshot())
+                    }
+                },
                 notificationRepository = notificationRepository,
                 messageRepository = remember { mockk<MessageRepository>(relaxed = true) }
             )

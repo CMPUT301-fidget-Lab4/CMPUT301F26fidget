@@ -2,10 +2,6 @@ package com.example.myapplication.data.firebase
 
 import android.annotation.SuppressLint
 import android.util.Log
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.referentialEqualityPolicy
-import androidx.compose.runtime.setValue
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.google.firebase.firestore.MetadataChanges
@@ -19,7 +15,6 @@ import com.google.android.gms.tasks.Tasks
 import android.content.Context
 
 import android.provider.Settings.Secure
-import androidx.compose.runtime.mutableStateOf
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.feedback.Rating
 import com.example.myapplication.features.feedback.Review
@@ -32,11 +27,24 @@ import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.features.profile.ProfileDeletionPlan
 import com.example.myapplication.features.profile.User
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
 private const val PROFILE_CLEANUP_LIMIT = 450
 private const val PROFILE_CLEANUP_LIMIT_MESSAGE =
     "Profile cleanup exceeds the client transaction limit. Server cleanup is required."
+
+/** A newly loaded profile index, including the profile for this device. */
+class UserSnapshot internal constructor(
+    internal val usersByDeviceId: Map<String, User>,
+    currentDeviceID: String
+) {
+    val users: List<User> = usersByDeviceId.values.toList()
+    val currentUser: User? = findUser(currentDeviceID)
+
+    fun findUser(deviceID: String): User? = usersByDeviceId[deviceID]
+}
 
 /**
  * Keeps user profiles indexed by Firestore document ID, which is the user's Android device ID.
@@ -48,20 +56,23 @@ private const val PROFILE_CLEANUP_LIMIT_MESSAGE =
 class UserRepository(private val currentDeviceID: String, private val db: FirebaseFirestore = Firebase.firestore) {
 
     private val userDataBase = db.collection("users")
+    private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
     /** Sign-in state for this device, updated when the user listener receives a server snapshot or fails. */
-    val authState = MutableStateFlow<AuthState>(AuthState.Loading)
+    val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
     private var serverProfiles: List<User> = emptyList()
     private var campsiteIdsByOwner: Map<String, List<String>> = emptyMap()
-    private var usersByDeviceId by mutableStateOf<Map<String, User>>(emptyMap(), referentialEqualityPolicy())
+    private val _userSnapshots = MutableStateFlow(UserSnapshot(emptyMap(), currentDeviceID))
+    /** Latest accepted profile index, including replacements with equal profile values. */
+    val userSnapshots: StateFlow<UserSnapshot> = _userSnapshots.asStateFlow()
 
     /** Profiles from the same device-ID index used by [findUser], exposed as a list for browsing. */
-    val users: List<User> by derivedStateOf { usersByDeviceId.values.toList() }
+    val users: List<User> get() = userSnapshots.value.users
     /** Profile indexed under this device's ID, or null when the index contains no matching user. */
-    val currentUser: User? get() = findUser(currentDeviceID)
+    val currentUser: User? get() = userSnapshots.value.currentUser
 
     /** Looks up [deviceID] in memory in O(1) average time. Returns null for an unknown or deleted profile. */
-    fun findUser(deviceID: String): User? = usersByDeviceId[deviceID]
+    fun findUser(deviceID: String): User? = userSnapshots.value.findUser(deviceID)
 
     /**
      * Receives the latest campsite document IDs grouped by owner from [CampsiteRepository].
@@ -72,8 +83,8 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         if (idsByOwner == campsiteIdsByOwner) return
         campsiteIdsByOwner = idsByOwner
         rebuildUserIndex()
-        if (authState.value is AuthState.LoggedIn) {
-            currentUser?.let { authState.value = AuthState.LoggedIn(it) }
+        if (_authState.value is AuthState.LoggedIn) {
+            currentUser?.let { _authState.value = AuthState.LoggedIn(it) }
         }
     }
 
@@ -83,7 +94,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      * updates the in-memory view returned by [findUser] without writing to Firestore.
      */
     private fun rebuildUserIndex() {
-        usersByDeviceId = serverProfiles.associate { profile ->
+        val usersByDeviceId = serverProfiles.associate { profile ->
             val observedIds = campsiteIdsByOwner[profile.deviceID].orEmpty()
             val indexedProfile = if (observedIds.isEmpty()) profile else {
                 val ids = profile.campsiteIds.toMutableSet()
@@ -91,6 +102,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             }
             profile.deviceID to indexedProfile
         }
+        _userSnapshots.value = UserSnapshot(usersByDeviceId, currentDeviceID)
     }
 
     /**
@@ -99,8 +111,11 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      * LotteryRepository maintains joinedLotteries in its join/leave transactions.
      * Resolve IDs against live lottery records without another Firestore read.
      */
-    fun getJoinedLotteries(lotteries: Map<String, Lottery>): List<Lottery> {
-        val user = currentUser ?: return emptyList()
+    fun getJoinedLotteries(
+        lotteries: Map<String, Lottery>,
+        snapshot: UserSnapshot = userSnapshots.value
+    ): List<Lottery> {
+        val user = snapshot.currentUser ?: return emptyList()
         if (user.userType.trim().lowercase() !in setOf("entrant", "admin", "campsite owner")) return emptyList()
         return user.joinedLotteries.mapNotNull { lotteries[it.lotteryId] }
             .distinctBy { it.id }
@@ -108,11 +123,14 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     }
 
     /** Admin-only overview, including each active lottery's campsites and current member profiles. */
-    fun getAllActiveLotteryWaitlists(lotteries: Map<String, Lottery>): List<Lottery> {
-        if (currentUser?.userType?.trim()?.equals("admin", true) != true) return emptyList()
+    fun getAllActiveLotteryWaitlists(
+        lotteries: Map<String, Lottery>,
+        snapshot: UserSnapshot = userSnapshots.value
+    ): List<Lottery> {
+        if (snapshot.currentUser?.userType?.trim()?.equals("admin", true) != true) return emptyList()
         return lotteries.values.filterNot { it.drawn }.distinctBy { it.id }
             .sortedByDescending { it.period.registrationStart }
-            .map { lottery -> lottery.copy(waitlist = lottery.waitlist.keys.associateWith(::findUser)) }
+            .map { lottery -> lottery.copy(waitlist = lottery.waitlist.keys.associateWith(snapshot::findUser)) }
     }
 
     /**
@@ -120,9 +138,13 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      * Missing profiles remain null so membership counts stay accurate. Embedded
      * profile copies are never used as a fallback for removed or changed users.
      */
-    fun getLotteryWaitlist(lottery: Lottery?, campsites: Map<String, Campsite>): Lottery? {
-        if (lottery == null || !LotteryRepository.canViewLotteryWaitlist(currentUser, lottery, campsites)) return null
-        return lottery.copy(waitlist = lottery.waitlist.keys.associateWith(::findUser))
+    fun getLotteryWaitlist(
+        lottery: Lottery?,
+        campsites: Map<String, Campsite>,
+        snapshot: UserSnapshot = userSnapshots.value
+    ): Lottery? {
+        if (lottery == null || !LotteryRepository.canViewLotteryWaitlist(snapshot.currentUser, lottery, campsites)) return null
+        return lottery.copy(waitlist = lottery.waitlist.keys.associateWith(snapshot::findUser))
     }
 
     /**
@@ -169,9 +191,9 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
                 }
             }.addOnSuccessListener {
                 serverProfiles = serverProfiles.filterNot { it.deviceID == userId }
-                usersByDeviceId = usersByDeviceId - userId
+                _userSnapshots.value = UserSnapshot(userSnapshots.value.usersByDeviceId - userId, currentDeviceID)
                 if (currentDeviceID == userId) {
-                    authState.value = AuthState.NotRegistered
+                    _authState.value = AuthState.NotRegistered
                 }
             }
     }
@@ -357,7 +379,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      */
     private val userListener = userDataBase.addSnapshotListener(MetadataChanges.INCLUDE) { snapshots, error ->
         if (error != null) {
-            authState.value = AuthState.Error
+            _authState.value = AuthState.Error
             return@addSnapshotListener
         }
 
@@ -373,6 +395,6 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             }
         }
         rebuildUserIndex()
-        authState.value = currentUser?.let { AuthState.LoggedIn(it) } ?: AuthState.NotRegistered
+        _authState.value = currentUser?.let { AuthState.LoggedIn(it) } ?: AuthState.NotRegistered
     }
 }

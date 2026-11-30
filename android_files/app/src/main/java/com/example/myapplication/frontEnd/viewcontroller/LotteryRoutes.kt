@@ -3,6 +3,7 @@ package com.example.myapplication.frontEnd.viewcontroller
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,10 +44,12 @@ internal fun LotteryInformationRoute(
     onViewWaitlist: (String) -> Unit,
     onEditLottery: (String) -> Unit
 ) {
+    val lotterySnapshot by lotteryRepository.snapshots.collectAsState()
+    val profiles by userRepository.userSnapshots.collectAsState()
     val lotteries = when (view) {
-        LotteryInformationView.JOINED -> userRepository.getJoinedLotteries(lotteryRepository.allLotteries)
-        LotteryInformationView.OWNED -> lotteryRepository.getOwnedLotteries(user, campsites)
-        LotteryInformationView.ACTIVE -> userRepository.getAllActiveLotteryWaitlists(lotteryRepository.allLotteries)
+        LotteryInformationView.JOINED -> userRepository.getJoinedLotteries(lotterySnapshot.allLotteries, profiles)
+        LotteryInformationView.OWNED -> lotteryRepository.getOwnedLotteries(user, campsites, lotterySnapshot)
+        LotteryInformationView.ACTIVE -> userRepository.getAllActiveLotteryWaitlists(lotterySnapshot.allLotteries, profiles)
     }
     LotteryInformationScreen(
         user = user,
@@ -54,7 +57,7 @@ internal fun LotteryInformationRoute(
         campsites = campsites,
         onViewWaitlist = onViewWaitlist,
         onBack = onBack,
-        loadError = lotteryRepository.listenerError?.let { "Could not refresh lottery information. Check your connection." },
+        loadError = lotterySnapshot.listenerError?.let { "Could not refresh lottery information. Check your connection." },
         onEditLottery = onEditLottery,
         onLeaveLottery = if (view == LotteryInformationView.JOINED) {
             { lottery, complete ->
@@ -87,7 +90,8 @@ internal fun EditLotteryRoute(
     scheduleRepository: BookingScheduleRepository,
     onBack: () -> Unit
 ) {
-    val lottery = lotteryRepository.allLotteries[lotteryId]
+    val lotterySnapshot by lotteryRepository.snapshots.collectAsState()
+    val lottery = lotterySnapshot.allLotteries[lotteryId]
     val canEdit = lottery != null && LotteryRepository.canEditLotteryListing(user, lottery, campsites)
     val scheduleId = lottery?.bookingSchedule?.id?.takeIf { canEdit }
     var schedule by remember(scheduleRepository, scheduleId) { mutableStateOf<BookingSchedule<Lottery>?>(null) }
@@ -132,7 +136,9 @@ internal fun LotteryWaitlistRoute(
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit
 ) {
-    val lottery = userRepository.getLotteryWaitlist(lotteryRepository.allLotteries[lotteryId], campsites)
+    val lotterySnapshot by lotteryRepository.snapshots.collectAsState()
+    val profiles by userRepository.userSnapshots.collectAsState()
+    val lottery = userRepository.getLotteryWaitlist(lotterySnapshot.allLotteries[lotteryId], campsites, profiles)
     val ownerId = user?.takeIf { it.userType.trim().equals("campsite owner", ignoreCase = true) }
         ?.deviceID?.takeIf { it.isNotBlank() }
     val drawnLotteryId = lottery?.takeIf { it.drawn && it.winners.isNotEmpty() }?.id
@@ -154,7 +160,7 @@ internal fun LotteryWaitlistRoute(
         lottery = lottery,
         campsites = campsites,
         onBack = onBack,
-        loadError = lotteryRepository.listenerError?.let { "Could not refresh the waitlist. Check your connection." },
+        loadError = lotterySnapshot.listenerError?.let { "Could not refresh the waitlist. Check your connection." },
         winnerReservations = winnerReservations,
         onOpenConversation = onOpenConversation,
         onSendNotification = if (user != null && lottery != null) {

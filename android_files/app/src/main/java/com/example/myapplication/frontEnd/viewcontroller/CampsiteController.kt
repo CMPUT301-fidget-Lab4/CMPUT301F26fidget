@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.myapplication.core.datetime.AlbertaTime
+import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.data.firebase.LotteryRepository
@@ -33,12 +34,32 @@ internal class CampsiteController(
     private val feedbackRepository: FeedbackRepository? = null,
     private val findUser: (String) -> User? = { null }
 ) {
+    val snapshots get() = campsiteRepository.snapshots
+    val lotterySnapshots get() = lotteryRepository?.snapshots
+
+    data class ListState(
+        val campsites: Map<String, Campsite>,
+        val bookingSchedules: BookingScheduleRepository.Catalog
+    )
+
+    data class DetailsState(
+        val campsite: Campsite?,
+        val waitlist: CampsiteWaitlistState?,
+        val canEdit: Boolean
+    )
+
     /**
      * Search starts with all campsites. The owned list looks up each ID in the user's
      * [User.campsiteIds] and skips any campsite that is missing or now has another owner.
      */
-    fun visibleCampsites(user: User?, ownedOnly: Boolean): Map<String, Campsite> {
-        val campsites = campsiteRepository.campsitesMap
+    fun listState(snapshot: CampsiteRepository.Snapshot, user: User?, ownedOnly: Boolean): ListState =
+        ListState(visibleCampsites(snapshot.campsitesMap, user, ownedOnly), snapshot.bookingSchedules)
+
+    private fun visibleCampsites(
+        campsites: Map<String, Campsite>,
+        user: User?,
+        ownedOnly: Boolean
+    ): Map<String, Campsite> {
         if (!ownedOnly) return campsites
         if (user == null) return emptyMap()
 
@@ -50,8 +71,15 @@ internal class CampsiteController(
         }
     }
 
-    /** Supplies the list's date filter with the latest availability catalog. */
-    val bookingSchedules get() = campsiteRepository.bookingSchedules
+    fun detailsState(
+        snapshot: CampsiteRepository.Snapshot,
+        lotterySnapshot: LotteryRepository.Snapshot?,
+        name: String,
+        user: User?
+    ): DetailsState {
+        val campsite = snapshot.campsitesMap[name]
+        return DetailsState(campsite, waitlistState(campsite, user, lotterySnapshot), canManageCampsite(campsite, user))
+    }
 
     /** Requests a fresh availability catalog after a load failure. */
     fun retryBookingSchedules() = campsiteRepository.retryBookingSchedules()
@@ -185,7 +213,11 @@ internal class CampsiteController(
      * The displayed lottery ID travels with the button so a tap always identifies the listing
      * the user actually saw. A missing lottery can mean loading, a load failure or no listing.
      */
-    fun waitlistState(campsite: Campsite?, user: User?): CampsiteWaitlistState? {
+    fun waitlistState(
+        campsite: Campsite?,
+        user: User?,
+        lotterySnapshot: LotteryRepository.Snapshot? = null
+    ): CampsiteWaitlistState? {
         if (user == null || !LotteryRepository.canEnterLottery(user.userType)) return null
 
         val lottery = displayedLottery(campsite)
@@ -194,11 +226,13 @@ internal class CampsiteController(
         val committedMembership = listingOperation?.committedMembership
         val listenerHasMember = lottery != null && user.deviceID in lottery.waitlist
         val awaitingListener = committedMembership != null && committedMembership != listenerHasMember
-        val refreshFailed = lotteryRepository?.listenerError != null
+        val refreshFailed = if (lotterySnapshot != null) lotterySnapshot.listenerError != null
+            else lotteryRepository?.listenerError != null
+        val loaded = lotterySnapshot?.lotteriesLoaded ?: lotteryRepository?.lotteriesLoaded
         val canChangeMembership = lotteryRepository != null && user.deviceID.isNotBlank()
         val status = when {
             refreshFailed && lottery == null -> CampsiteWaitlistStatus.LOAD_FAILED
-            lotteryRepository?.lotteriesLoaded == false -> CampsiteWaitlistStatus.LOADING
+            loaded == false -> CampsiteWaitlistStatus.LOADING
             lottery == null -> CampsiteWaitlistStatus.UNAVAILABLE
             lottery.drawn -> CampsiteWaitlistStatus.DRAWN
             committedMembership ?: listenerHasMember -> CampsiteWaitlistStatus.JOINED
@@ -341,7 +375,7 @@ internal class CampsiteController(
         val canModerate = isAdmin(user)
 
         /** The current campsite owner and admins may reply to reviews. */
-        val canReply: Boolean
+        private val canReply: Boolean
             get() = canManageCampsite(findCampsite(campsiteName), user)
 
         val state: CampsiteFeedbackState

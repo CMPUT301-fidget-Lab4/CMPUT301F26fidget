@@ -87,6 +87,24 @@ class UserRepositoryTests {
         assertNull(repo.findUser("other"))
     }
 
+    @Test fun equalServerProfilesReplaceTheSnapshotAndKeepItsLookupsConsistent() {
+        val repo = repository()
+        val first = User(deviceID = "current", name = "Alex")
+        emit(false, first)
+        val previous = repo.userSnapshots.value
+        val replacement = first.copy()
+
+        emit(false, replacement)
+
+        val current = repo.userSnapshots.value
+        assertNotSame(previous, current)
+        assertSame(first, previous.currentUser)
+        assertSame(replacement, current.currentUser)
+        assertSame(replacement, current.users.single())
+        assertSame(replacement, current.findUser("current"))
+        assertSame(replacement, repo.findUser("current"))
+    }
+
     @Test fun olderProfilesGetMissingCampsiteIdsAsOwnershipSnapshotsChange() {
         val repo = repository()
         repo.updateCampsiteOwnership(mapOf("current" to listOf("Pine", "Birch")))

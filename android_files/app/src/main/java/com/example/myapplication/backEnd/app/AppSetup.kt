@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -55,8 +54,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -171,7 +172,7 @@ private fun setupRepositories(activity: ComponentActivity, profileId: String): A
     // The lottery looks up campsites when it reads data. Both repositories are available by then.
     lateinit var campsiteRepository: CampsiteRepository
     val lotteryRepository = LotteryRepository(
-        campsiteLookup = { campsiteId -> campsiteRepository.campsitesMap[campsiteId] },
+        campsiteLookup = { campsiteId -> campsiteRepository.findCampsite(campsiteId) },
         userLookup = userRepository::findUser,
         sessionProfileId = profileId
     )
@@ -239,9 +240,9 @@ private class RepositoryLifecycle(
         }
         launch { notificationRepository.deliverLotteryResults() }
 
-        val profileAlerts = snapshotFlow {
-            repositories.userRepository.currentUser?.let { it.deviceID to it.lotteryAlertsEnabled }
-        }
+        val profileAlerts = repositories.userRepository.userSnapshots.map { snapshot ->
+            snapshot.currentUser?.let { it.deviceID to it.lotteryAlertsEnabled }
+        }.distinctUntilChanged()
         // An Android permission grant lets the inbox observer retry unread alerts.
         profileAlerts.combine(notificationPermissionGrants) { profile, _ -> profile }
             .collectLatest { profile ->
@@ -259,29 +260,28 @@ private class RepositoryLifecycle(
     /** Schedules draw checks while the activity is started. LotteryRepository commits each draw. */
     private suspend fun watchForDueLotteryDraws(): Unit = coroutineScope {
         val lotteryRepository = repositories.lotteryRepository
-        val activeCampsiteIds = {
-            repositories.campsiteRepository.campsitesMap.filterValues { it.inLottery }.keys.toSet()
-        }
+        val campsiteSnapshots = repositories.campsiteRepository.snapshots
+        fun activeCampsiteIds(snapshot: CampsiteRepository.Snapshot): Set<String> =
+            snapshot.campsitesMap.filterValues { it.inLottery }.keys
         launch {
-            snapshotFlow { repositories.userRepository.users.toList() }.collect {
+            repositories.userRepository.userSnapshots.collect {
                 lotteryRepository.refreshReferences()
             }
         }
 
         // One pending wake-up is enough because each check reads the latest data.
         val drawScheduleChanges = Channel<Unit>(Channel.CONFLATED)
-        val lotteryObserver = lotteryRepository.observeLotteries { drawScheduleChanges.trySend(Unit) }
-        val campsiteObserver = launch {
-            snapshotFlow { activeCampsiteIds() to lotteryRepository.listenerError }.collect {
-                drawScheduleChanges.trySend(Unit)
-            }
+        val drawObserver = launch {
+            campsiteSnapshots.map(::activeCampsiteIds).distinctUntilChanged()
+                .combine(lotteryRepository.snapshots) { _, _ -> Unit }
+                .collect { drawScheduleChanges.trySend(Unit) }
         }
 
         try {
             while (isActive) {
                 // Reuses the Firestore listener or restarts it if an error closed it.
                 lotteryRepository.startListening()
-                val activeCampsites = activeCampsiteIds()
+                val activeCampsites = activeCampsiteIds(campsiteSnapshots.value)
                 val delayUntilDraw = lotteryRepository.timeUntilNextDrawMillis(activeCampsites)
 
                 // Zero means a draw or campsite flag repair is due now.
@@ -310,8 +310,7 @@ private class RepositoryLifecycle(
                 }
             }
         } finally {
-            lotteryObserver.remove()
-            campsiteObserver.cancel()
+            drawObserver.cancel()
             drawScheduleChanges.close()
         }
     }

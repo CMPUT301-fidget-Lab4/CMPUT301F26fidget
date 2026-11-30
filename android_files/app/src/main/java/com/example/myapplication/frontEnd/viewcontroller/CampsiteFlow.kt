@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -58,13 +59,14 @@ internal fun CampsiteRoute(
     initialCampsiteName: String? = null
 ) {
     val context = LocalContext.current
+    val profiles = if (feedbackRepository != null) userRepository.userSnapshots.collectAsState() else null
     val controller = remember(context, user?.deviceID, campsiteRepository, lotteryRepository, userRepository, feedbackRepository) {
         CampsiteController(
             campsiteRepository = campsiteRepository,
             geocoder = AndroidAddressGeocoder(context),
             lotteryRepository = lotteryRepository,
             feedbackRepository = feedbackRepository,
-            findUser = userRepository::findUser
+            findUser = { id -> profiles?.value?.findUser(id) }
         )
     }
     key(user?.deviceID) {
@@ -79,6 +81,7 @@ internal fun CampsiteRoute(
 /** Opens the existing campsite feedback section directly from a reservation. */
 @Composable
 private fun CampsiteReviewPage(campsiteName: String, user: User?, controller: CampsiteController, onBack: () -> Unit) {
+    val snapshot by controller.snapshots.collectAsState()
     AdaptiveContent(maxWidth = AppLayout.FormWidth) {
         Column(
             Modifier.fillMaxSize().padding(AppLayout.Medium),
@@ -86,8 +89,9 @@ private fun CampsiteReviewPage(campsiteName: String, user: User?, controller: Ca
         ) {
             Text(campsiteName, style = MaterialTheme.typography.headlineSmall)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                if (controller.findCampsite(campsiteName) != null && controller.hasFeedback) {
-                    CampsiteFeedbackStep(campsiteName, user, controller)
+                val campsite = snapshot.campsitesMap[campsiteName]
+                if (campsite != null && controller.hasFeedback) {
+                    CampsiteFeedbackStep(campsiteName, user, controller, controller.canManageCampsite(campsite, user))
                 } else {
                     Text("Campsite feedback is unavailable.")
                 }
@@ -141,10 +145,12 @@ private fun CampsiteFlow(
 
     when (step) {
         CampsiteStep.LIST -> screenState.SaveableStateProvider(CampsiteStep.LIST.name) {
+            val snapshot by controller.snapshots.collectAsState()
+            val list = controller.listState(snapshot, user, ownedOnly)
             CampsiteListScreen(
-                campsites = controller.visibleCampsites(user, ownedOnly),
+                campsites = list.campsites,
                 currentLottery = controller::currentLottery,
-                bookingSchedules = controller.bookingSchedules,
+                bookingSchedules = list.bookingSchedules,
                 onRetrySchedules = controller::retryBookingSchedules,
                 onOpenCampsite = { name ->
                     campsiteName = name
@@ -185,9 +191,9 @@ internal fun CampsiteDetailsStep(
     onBack: () -> Unit,
     onEditCampsite: (String) -> Unit = {}
 ) {
-    val campsite = controller.findCampsite(campsiteName)
-    val waitlist = controller.waitlistState(campsite, user)
-    val canEdit = controller.canManageCampsite(campsite, user)
+    val snapshot by controller.snapshots.collectAsState()
+    val lotterySnapshot = controller.lotterySnapshots?.collectAsState()?.value
+    val (campsite, waitlist, canEdit) = controller.detailsState(snapshot, lotterySnapshot, campsiteName, user)
     DisposableEffect(controller, campsiteName, user?.deviceID) {
         onDispose { controller.clearWaitlist() }
     }
@@ -201,7 +207,7 @@ internal fun CampsiteDetailsStep(
         onEdit = if (canEdit) { { onEditCampsite(campsiteName) } } else null,
         onPhotoChosen = if (canEdit) { { photo -> controller.updatePhoto(campsiteName, user, photo) } } else null,
         feedback = if (campsite != null && controller.hasFeedback) {
-            { CampsiteFeedbackStep(campsiteName, user, controller) }
+            { CampsiteFeedbackStep(campsiteName, user, controller, canEdit) }
         } else null
     )
 }
@@ -209,9 +215,10 @@ internal fun CampsiteDetailsStep(
 /** Sends editor input to the controller and returns to details after a successful save. */
 @Composable
 internal fun EditCampsiteStep(campsiteName: String, user: User?, controller: CampsiteController, onBack: () -> Unit) {
+    val snapshot by controller.snapshots.collectAsState()
     CampsiteFormSubmission("Could not save the campsite. Try again.", onBack) { isSaving, errorMessage, submit ->
         EditCampsiteScreen(
-            campsite = controller.editableCampsite(campsiteName, user),
+            campsite = snapshot.campsitesMap[campsiteName]?.takeIf { controller.canManageCampsite(it, user) },
             isSaving = isSaving,
             errorMessage = errorMessage,
             onSave = { address, description, occupancy, tags, policies ->
@@ -268,7 +275,7 @@ private fun CampsiteFormSubmission(
 
 /** Binds the feedback section and its draft fields to the campsite and viewer on screen. */
 @Composable
-private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: CampsiteController) {
+private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: CampsiteController, canReply: Boolean) {
     val feedback = remember(controller, campsiteName, user?.deviceID, user?.userType) {
         controller.feedbackFor(campsiteName, user)
     } ?: return
@@ -293,7 +300,7 @@ private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: 
             onSubmitFeedback = if (feedback.canSubmit) feedback::submitFeedback else null,
             onEditFeedback = if (feedback.canModerate) feedback::editFeedback else null,
             onSetReviewLike = if (user != null) feedback::setReviewLike else null,
-            onSaveReviewReply = if (feedback.canReply) feedback::saveReviewReply else null
+            onSaveReviewReply = if (canReply) feedback::saveReviewReply else null
         )
     }
 }

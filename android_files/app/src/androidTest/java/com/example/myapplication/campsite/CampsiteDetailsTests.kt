@@ -49,6 +49,7 @@ import java.net.URL
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -105,6 +106,7 @@ class CampsiteDetailsTests {
         lotteryRepository: LotteryRepository? = null
     ): CampsiteController {
         val repository = mockk<CampsiteRepository>()
+        every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(campsitesMap = sites))
         every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
         return CampsiteController(
             repository,
@@ -530,6 +532,7 @@ class CampsiteDetailsTests {
         campsite.lotteryCollection = listOf(waitlistLottery(campsite.name))
         val owner = User(userType = "campsite owner", deviceID = "unrelated-owner")
         val lotteries = mockk<LotteryRepository>()
+        every { lotteries.snapshots } returns MutableStateFlow(LotteryRepository.Snapshot(lotteriesLoaded = true))
         every { lotteries.lotteriesLoaded } returns true
         every { lotteries.listenerError } returns null
         every { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) } answers {
