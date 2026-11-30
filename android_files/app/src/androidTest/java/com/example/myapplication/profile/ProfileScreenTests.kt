@@ -249,6 +249,7 @@ class ProfileScreenTests {
         composeTestRule.onNodeWithText("App Policy & Guidelines").assertExists()
         composeTestRule
             .onNodeWithTag("PolicyMenuBack")
+            .performScrollTo()
             .performClick()
         composeTestRule.onNodeWithText("User Profile").assertExists()
 
