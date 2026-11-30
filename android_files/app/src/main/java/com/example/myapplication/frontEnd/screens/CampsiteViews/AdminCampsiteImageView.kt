@@ -1,4 +1,4 @@
-package com.example.myapplication.frontEnd.screens.CampsiteViews
+package com.example.myapplication.frontEnd.screens.campsiteViews
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background

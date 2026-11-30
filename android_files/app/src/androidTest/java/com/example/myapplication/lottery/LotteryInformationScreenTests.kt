@@ -127,7 +127,9 @@ class LotteryInformationScreenTests {
                 campsites = liveCampsites.value,
                 onOpenCampsite = {},
                 onBack = {},
-                currentLottery = { LotteryRepository.currentCampsiteLottery(it) }
+                currentLottery = { LotteryRepository.currentCampsiteLottery(it) },
+                onAdminImageView = { },
+                currentUser = entrant
             )
         }
         compose.onNodeWithTag("campsiteWaitlist_Pine", useUnmergedTree = true).assertTextEquals("Waitlist: 1 / 5 joined")

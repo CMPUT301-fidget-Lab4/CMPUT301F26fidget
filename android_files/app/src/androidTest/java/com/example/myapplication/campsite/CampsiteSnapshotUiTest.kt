@@ -61,7 +61,7 @@ class CampsiteSnapshotUiTest {
             val user = User(userType = "campsite owner", deviceID = OWNER_ID, campsiteIds = listOf(CAMPSITE_ID))
             val users = mockk<UserRepository>()
             compose.setContent {
-                CampsiteRoute(user, true, fixture.campsites, fixture.lotteries, users, null, onBack = {})
+                CampsiteRoute(user, true, fixture.campsites, fixture.lotteries, users, null, onBack = {}, onAdminImageView = {})
             }
 
             compose.runOnIdle { fixture.campsite(4) }

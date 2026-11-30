@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextInput
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteListScreen
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.profile.User
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +24,8 @@ class CampsiteListFilterUiTest {
 
     @get:Rule val composeRule = createComposeRule()
 
+    val testUser: User = User("entrant", "test user", "test@ualberta.ca", "1234567890")
+
     private val campsites = mapOf(
         "Alpha" to Campsite(name = "Alpha", location = CampsiteLocation(address = "1 Main St, Edmonton, AB"), occupancy = 10),
         "Beta" to Campsite(name = "Beta", location = CampsiteLocation(address = "2 Lake Rd, Calgary, AB"), occupancy = 4)
@@ -30,7 +33,7 @@ class CampsiteListFilterUiTest {
 
     @Before fun setUp() {
         composeRule.setContent {
-            CampsiteListScreen(campsites = campsites, onOpenCampsite = {}, onBack = {}, currentLottery = { null })
+            CampsiteListScreen(campsites = campsites, onOpenCampsite = {}, onBack = {}, currentLottery = { null }, onAdminImageView = { }, currentUser = testUser)
         }
     }
 
