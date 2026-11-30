@@ -11,7 +11,17 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.max
 
-/** Converts between a picker URI, a compact Base64 JPEG, and a display bitmap. */
+/** Converts between a picker URI, a compact Base64 JPEG, and a display bitmap.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.01.02 (provide campsite details including an optional image) | implements
+ * US 01.08.02 (add, update, or remove my profile image) | implements
+ * US 03.03.01 & 03.06.01 (admin browses and removes images) | major role
+ *
+ */
 internal object PhotoCodec {
     private const val JPEG_QUALITY = 70
     private const val MAX_ENCODED_LENGTH = 700_000 // well under Firestore's 1 MiB document limit

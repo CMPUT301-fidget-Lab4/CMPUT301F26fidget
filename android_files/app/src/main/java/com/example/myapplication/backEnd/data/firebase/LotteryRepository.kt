@@ -66,6 +66,26 @@ private data class ListingDetails(
  * The collection-group listener loads both current and historical records.
  *
  * @property db the Firestore instance to use
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.03.01 & 01.03.02 (win or lose notification) | major role
+ * US 01.01.06 (join an active lottery from details) | major role
+ * US 01.02.01 (join the waiting list) | implements
+ * US 01.02.02 (leave the waiting list) | implements
+ * US 02.01.03 (update campsite details) | major role
+ * US 02.04.01, 02.04.02, 02.04.08 (list one or several campsites including with other
+ * owners in a lottery) | implements
+ * US 02.04.03 (set a registration period) | implements
+ * US 02.04.04 (set a booking period) | implements
+ * US 02.04.05 (set number of winners) | implements
+ * US 02.04.06 (update lottery listing) | implements
+ * US 02.04.07 (optional waitlist capacity) | implements
+ * US 02.05.01 (automatic draw after registration ends) | implements
+ * US 02.09.01 (owner views waitlist entrants) | major role
+ *
+ *
  */
 class LotteryRepository(
     private val db: FirebaseFirestore = Firebase.firestore,

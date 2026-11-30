@@ -23,6 +23,15 @@ import com.google.firebase.firestore.firestore
  * a custom Firestore index.
  *
  * @property db The Firestore instance to use.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.14.01 (entrant messages owner about a reservation) | implements
+ * US 01.14.01 & 02.12.01 (conversation view and list) | major role
+ * US 02.12.01 (owner messages a user regarding a campsite) | implements
+ * US 03.12.01 (admin reviews logs of all owner to entrant messages) | implements
+ *
  */
 class MessageRepository(
     private val db: FirebaseFirestore = Firebase.firestore

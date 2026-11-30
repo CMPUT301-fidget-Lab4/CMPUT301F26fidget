@@ -9,6 +9,17 @@ import androidx.compose.runtime.getValue
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 
+/**
+ * Entry point for the campsite app.
+ *
+ * Collects the user repository's snapshot flow as Compose state, so the
+ * UI recomposes when the current user or user list changes.
+ *
+ * @param repositories the fully initialized repositories created by
+ * [AppSetup] including the device's profile ID used to identify the
+ * current user.
+ *
+ */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

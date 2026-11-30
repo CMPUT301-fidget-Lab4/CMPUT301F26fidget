@@ -40,6 +40,12 @@ private const val GEOCODING_TIMEOUT_MILLIS = 15_000L
  *
  * @param context Any context; only its application context is kept.
  * @param locale The language used to read addresses.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 02.01.02 (provide campsite details including location and map) | major role
+ *
  */
 class AndroidAddressGeocoder(
     context: Context,

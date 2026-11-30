@@ -41,6 +41,19 @@ import com.google.firebase.firestore.IgnoreExtraProperties
  * to identify the actual draw and check whether the signed-in user can join it.
  * @param ratingTotal Sum of all ratings' stars, used to update [rating].
  * @param ratingCount Number of ratings, used to update [rating].
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.01.02 (provide campsite details including name, location, description, maximum occupancy, optional image, and tags) | implements
+ * US 01.01.04 (see campsite summary: name, location, maximum occupancy, rating) | implements
+ * US 01.01.05 & 02.01.04 (view campsite details) | major role
+ * US 02.01.01 (register a campsite) | major role
+ * US 02.01.03 (update campsite details) | major role
+ * US 01.13.01 (give a rating) | major role
+ * US 02.11.01 (confirm campsite rules and policies) | major role
+ *
  */
 @IgnoreExtraProperties
 class Campsite(

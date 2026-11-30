@@ -52,7 +52,22 @@ private const val RETRY_DELAY_MS = 5_000L
 private const val RECIPIENTS_PER_TRANSACTION = 100
 private val WAITLIST_NOTIFICATION_ID = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
-/** Stores personalized waitlist updates and delivers notifications from the signed-in inbox. */
+/** Stores personalized waitlist updates and delivers notifications from the signed-in inbox.
+ *
+ * @property db The firestore instance to use.
+ * @property inbox Latest inbox for observed profile, shared by the dashboard and notifications
+ * screen.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.03, 01.05.01 & 01.07.02 (recieving notifications) | major role
+ * US 01.03.01 & 01.03.02 (win and lose notification) | implements
+ * US 02.10.01 (owner sends notifcations to waitlist entrants) | implements
+ * US 02.10.02 (owner sees all notifications sent) | implements
+ * US 03.08.01 (admin reviews logs of all notifications) | implements
+ *
+ */
 class NotificationRepository(
     private val db: FirebaseFirestore = Firebase.firestore
 ) {
@@ -456,6 +471,9 @@ class NotificationRepository(
         }.collect {}
     }
 
+    /** Listens to query as a flow. Skips cached or locally changed snapshots unless
+     * [showCachedSnapshots] is true.
+     */
     private fun observeQuerySnapshots(
         query: Query,
         showCachedSnapshots: Boolean,

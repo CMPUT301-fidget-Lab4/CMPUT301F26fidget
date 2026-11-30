@@ -21,6 +21,16 @@ import java.util.TreeMap
  * @param bookingStart Start of the period winners can book in.
  * @param bookingEnd End of the period winners can book in.
  * @param campsitePeriods Unassigned Bookings defining each campsite's stay window; absent entries use the default.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.04.01 (see avaliable dates to reserve) | implements
+ * US 01.04.02 (choose campsite and dates in multi-campsite lottery) | implements
+ * US 01.07.01 & 02.08.01 (cancel or reject a reservation) | major role
+ * US 02.04.04 (set a booking period) | implements
+ * US 02.06.01 (owner views booked dates) | implements
+ *
  */
 class BookingSchedule<RegistrationType : Any>(
     val registration: RegistrationType,

@@ -27,6 +27,14 @@ import java.time.LocalDateTime
  * winners from both taking the last spot on the same day.
  *
  * Dates are stored as LocalDateTime.toString(), like LotteryRepository does.
+ *
+ * major role - central part
+ * implementation - contains logic for story
+ * The user stories this file works with are:
+ * US 01.01.02 (filter campsites by date) | major role
+ * US 01.04.01 & 01.04.02 (winner sees dates & picks campsite) | major role
+ * US 02.04.04 (user sets a booking period) | major role
+ *
  */
 class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.firestore) {
     private val scheduleRef = db.collection("bookingSchedules")

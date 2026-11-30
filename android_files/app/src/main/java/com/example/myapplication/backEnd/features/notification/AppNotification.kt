@@ -11,7 +11,20 @@ internal const val WAITLIST_NOTIFICATION_TYPE = "WAITLIST_MESSAGE"
 internal const val MESSAGE_NOTIFICATION_TYPE = "RESERVATION_MESSAGE"
 internal const val MAX_WAITLIST_NOTIFICATION_LENGTH = 2000
 
-/** An inbox item for [userId], with a [type] for its title and a [message] for its details. */
+/** An inbox item for [userId], with a [type] for its title and a [message] for its details.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.03.01 & 01.03.02 (notified when I win or lose the campsite lottery) | implements
+ * US 01.05.01 (confirmation of my campsite reservation) | implements
+ * US 01.07.02 (confirmation of my campsite cancellation) | implements
+ * US 02.10.01 (owner sends notifications to waitlist entrants) | major role
+ * US 02.10.02 (owner views all notifications they sent) | major role
+ * US 03.08.01 (admin reviews logs of all notifications) | implements
+ *
+ */
 data class AppNotification(
     var id: String = "",
     var userId: String = "",

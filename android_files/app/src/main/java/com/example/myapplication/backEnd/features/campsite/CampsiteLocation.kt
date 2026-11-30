@@ -20,6 +20,15 @@ import com.google.firebase.firestore.GeoPoint
  *
  * @param address The address the owner entered.
  * @param geoPoint The address's latitude and longitude, or null if it hasn't been found.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.01.02 (provide campsite details including location and map location) | implements
+ * US 01.01.04 (see campsite summary including location) | major role
+ * US 01.01.02 (filter campsites by location) | major role
+ *
  */
 data class CampsiteLocation(
     var address: String = "",

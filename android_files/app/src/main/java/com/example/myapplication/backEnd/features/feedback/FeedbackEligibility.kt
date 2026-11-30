@@ -10,8 +10,13 @@ import java.time.LocalDateTime
  *
  * An entrant can give feedback once they have actually stayed there: they
  * need a RESERVED reservation at that campsite whose stay has started.
- * This covers "check the entrant actually won the lottery to stay at the
- * campsite" from US 01.13.01, since only winners get reservations.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.13.01 (give a rating for a campsite) | implements
+ * US 01.13.02 (post a review for a campsite) | implements
  */
 object FeedbackEligibility {
 

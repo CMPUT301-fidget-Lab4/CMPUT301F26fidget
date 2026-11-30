@@ -24,6 +24,17 @@ import kotlinx.coroutines.flow.update
  * @param sharedLotteryRepository Supplies the same lottery records used by other features.
  * @param onOwnershipSnapshot Receives campsite document IDs grouped by their stored owner
  * after each successful campsite snapshot. [UserRepository] uses these IDs for older profiles.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.01.01 - 01.01.04 (search, filter, list, summaries) | major role
+ * US 01.01.05 & 02.01.04 (view campsite details) | major role
+ * US 02.01.01 (register a campsite) | implements
+ * US 02.01.02 (provide campsite details, optional image) | implements
+ * US 02.01.03 (update campsite details) | implements
+ * US 03.01.01 (admin removes campsites) | implements
+ * US 03.04.01 (admin browses campsites) | major role
  */
 class CampsiteRepository(
     private val db: FirebaseFirestore = Firebase.firestore,

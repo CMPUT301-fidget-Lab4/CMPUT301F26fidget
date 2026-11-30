@@ -40,6 +40,18 @@ enum class ReservationStatus { INVITED, RESERVED, DECLINED, CANCELLED, REJECTED 
  * @param updatedAt When the status last changed, in milliseconds.
  * @param cancellationReason Stored reason for cancellation; PROFILE_DELETED permanently blocks booking.
  * @param lastMessageId Latest message document ID used to detect changes during profile cleanup.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.04.01 & 01.04.02 (choose campsite and dates after winning) | implements
+ * US 01.04.03 (decline a reservation) | implements
+ * US 01.06.01 & 01.06.02 (entrant's active and past reservations) | implements
+ * US 01.07.01 (cancel my reservation) | implements
+ * US 02.08.01 (owner rejects a reservation) | implements
+ * US 02.07.01 & 02.07.02 & 02.07.03 (owner's active, past, and cancelled reservations) | major role
+ *
  */
 data class Reservation(
     var id: String = "",

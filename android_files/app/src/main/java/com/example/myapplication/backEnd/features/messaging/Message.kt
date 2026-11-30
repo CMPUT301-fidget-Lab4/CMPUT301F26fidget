@@ -26,6 +26,15 @@ import com.example.myapplication.features.profile.User
  * @param text The message itself.
  * @param sentAt When it was sent, in milliseconds.
  * @param read true once the recipient has opened it.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.14.01 (entrant messages the campsite owner about a reservation) | implements
+ * US 02.12.01 (owner messages a user who is reserving their campsite) | implements
+ * US 03.12.01 (admin reviews logs of all owner-to-entrant messages) | major role
+ *
  */
 data class Message(
     var id: String = "",

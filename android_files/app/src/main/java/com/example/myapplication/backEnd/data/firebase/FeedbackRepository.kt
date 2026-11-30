@@ -38,6 +38,16 @@ import java.util.Locale
  * can show it directly (US 01.13.01 asks for an error if a rating can't be saved).
  *
  * @property db The Firestore instance to use.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.01.04 & 01.01.05 (see campsite rating and details) | major role
+ * US 01.13.01 (give a rating) | implements
+ * US 01.13.02 (post a review) | implements
+ * US 03.09.01 (admin removes ratings that violate policy) | implements
+ * US 03.10.01 (admin removes reviews that violate policy) | implements
+ *
  */
 class FeedbackRepository(
     private val db: FirebaseFirestore = Firebase.firestore
@@ -74,7 +84,7 @@ class FeedbackRepository(
             }
         }
     }
-
+    /** Builds the query for an entrant's reserved stays at one campsite. */
     private fun viewerStays(entrantId: String, campsiteId: String): Query =
         reservationsCollection.whereEqualTo("entrantId", entrantId)
             .whereEqualTo("campsiteId", campsiteId)
@@ -95,11 +105,15 @@ class FeedbackRepository(
             }
     }
 
+    /** Checks whether this reservation document is a stay that has already started
+     * for the given entrant and campsite.
+     */
     private fun DocumentSnapshot.hasEligibleStay(entrantId: String, campsiteId: String): Boolean {
         val reservation = readReservation()
         return reservation != null && FeedbackEligibility.hasStayStarted(listOf(reservation), entrantId, campsiteId)
     }
 
+    /** Converts this document to a [Reservation]. */
     private fun DocumentSnapshot.readReservation(): Reservation? =
         try {
             toObject(Reservation::class.java)

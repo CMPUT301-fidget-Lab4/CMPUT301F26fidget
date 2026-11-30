@@ -25,6 +25,14 @@ object QrCodeEncoder {
      * @param text The text to encode.
      * @param size Width and height of the result, in squares (pixels when drawn 1:1).
      * @throws IllegalArgumentException if the text is empty or the size isn't positive.
+     *
+     * major role - central part
+     * implements - contains logic for story
+     * The user stories this file works with are:
+     *
+     * US 02.02.01 (system generates a unique QR code that links to the campsite details) | implements
+     * US 01.12.01 (view campsite details by scanning the promotional QR code) | major role
+     *
      */
     fun encode(text: String, size: Int = 512): BitMatrix {
         require(text.isNotEmpty()) { "Nothing to encode." }

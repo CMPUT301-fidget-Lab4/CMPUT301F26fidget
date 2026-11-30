@@ -52,6 +52,19 @@ class UserSnapshot internal constructor(
  * for older listings. Screens and other repositories share these records through [findUser].
  *
  * @param currentDeviceID Identifies the profile exposed as [currentUser].
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.07.03 (update personal information) | implements
+ * US 01.08.01 (delete my profile) | implements
+ * US 01.08.02 (add, update or remove profile image) | implements
+ * US 01.09.01 (identified by device) | implements
+ * US 01.10.01 (opt out of notifications) | major role
+ * US 03.02.01 (admin removes profiles) | implements
+ * US 03.05.01 (admin browses profile) | major role
+ * US 03.07.01 (admin removes owners who violate policy) | implements
+ *
  */
 class UserRepository(private val currentDeviceID: String, private val db: FirebaseFirestore = Firebase.firestore) {
 
@@ -214,6 +227,9 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /** Re-reads the records from the discovery queries inside a transaction, verifies they haven't
+     * changed, then applies the deletion plan and writes cleanup notices to surviving users.
+     */
     private fun commitProfileDeletion(userId: String, discovered: Map<String, DocumentSnapshot>): Task<Void> {
         val fields = discovered.mapValues { it.value.data.orEmpty() }
         val target = userDataBase.document(userId)
@@ -309,6 +325,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /** Finds the inbox result documents (win/lose notices) for everyone tied to the removed lotteries. */
     private fun removedLotteryResultPaths(
         removedLotteryIds: Set<String>,
         docs: Map<String, Map<String, Any?>>
@@ -323,9 +340,11 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /** Returns the named field as a list, or an empty list if missing or not a list. */
     private fun Map<String, Any?>.listField(field: String): List<*> =
         (get(field) as? List<*>).orEmpty()
 
+    /** Returns this value if it is a nonblank string with no '/', otherwise null. */
     private fun Any?.asDocumentId(): String? =
         (this as? String)?.takeIf { it.isNotBlank() && '/' !in it }
 

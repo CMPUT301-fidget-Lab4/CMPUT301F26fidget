@@ -9,6 +9,13 @@ package com.example.myapplication.features.campsite
  * web API) could be swapped in without changing the models or screens.
  *
  * Citation: written with help from Claude (Anthropic), November 2026.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.01.02 (provide campsite details including map location) | major role
+ *
  */
 interface AddressGeocoder {
 

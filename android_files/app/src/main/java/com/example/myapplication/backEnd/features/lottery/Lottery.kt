@@ -23,6 +23,19 @@ data class BookingScheduleReference(val id: String)
  * @property winners Device IDs selected by the draw.
  * @property drawn Whether the draw has taken place, including a draw with no winners.
  * @property bookingSchedule Reference used to load the dates winners can book.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.04.01 & 02.04.02 & 02.04.08 (list one or several campsites, including with other owners, in a lottery) | major role
+ * US 02.04.03 (set a registration period) | major role
+ * US 02.04.05 (set the number of lottery winners) | major role
+ * US 02.04.07 (optionally set a waitlist capacity) | major role
+ * US 02.05.01 (automatically draw winners after registration ends) | major role
+ * US 01.02.01 & 01.02.02 (join and leave the waiting list) | major role
+ * US 02.09.01 (owner views entrants on the waitlist) | major role
+ *
  */
 data class Lottery(
     var id: String = "",

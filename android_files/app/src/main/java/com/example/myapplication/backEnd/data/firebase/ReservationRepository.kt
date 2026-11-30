@@ -33,6 +33,21 @@ import java.util.concurrent.TimeUnit
  * overfilled.
  *
  * @param scheduleRepository Used to find and rebuild booking schedules.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ * US 01.04.01 & 01.04.02 (choose campsite & dates after winning) | implements
+ * US 01.04.03 (decline a reservation) | implements
+ * US 01.05.01 (confirmation of reservation) | implements
+ * US 01.06.01 & 01.06.02 (entrant's active & past reservations) | major role
+ * US 01.07.01 (cancel a reservation) | implements
+ * US 01.07.02 (confirmation of cancellation) | implements
+ * US 02.06.01 (owner views booked dates) | major role
+ * US 02.07.01 - 02.07.03 (owner's active, past and cancelled reservations) | major role
+ * US 02.08.01 (owner rejects a reservation) | implements
+ *
+ *
  */
  class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
@@ -275,6 +290,7 @@ import java.util.concurrent.TimeUnit
             onResult(saved)
         }.addOnFailureListener { onResult(false) }
     }
+
 
     private fun updateTask(
         reservationId: String,

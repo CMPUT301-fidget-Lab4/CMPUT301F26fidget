@@ -25,6 +25,18 @@ data class JoinedLottery(
  * Each lottery keeps its entrant IDs on its own waitlist.
  * @property lotteryAlertsEnabled Whether to post lottery results as device alerts
  * @property profileImage The compressed Base64 profile image, or an empty string when absent
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.07.03 (update my name, email, and phone number) | major role
+ * US 01.08.02 (add, update, or remove my profile image) | major role
+ * US 01.09.01 (identified by my device, with no username or password) | implements
+ * US 01.10.01 (opt out of receiving notifications) | major role
+ * US 03.11.01 (admin can also be an owner or entrant) | major role
+ * US 03.05.01 (admin browses profiles) | major role
+ *
  */
 data class User(
     val userType: String = "",

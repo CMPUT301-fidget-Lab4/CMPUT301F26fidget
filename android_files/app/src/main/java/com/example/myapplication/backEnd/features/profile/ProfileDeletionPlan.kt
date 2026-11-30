@@ -4,7 +4,20 @@ import com.example.myapplication.features.feedback.RatingTotals
 import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
 import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 
-/** Plans the Firestore cleanup and inbox notices for profile removal. */
+/** Plans the Firestore cleanup and inbox notices for profile removal.\
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.08.01 (delete my profile) | implements
+ * US 03.02.01 (admin removes profiles) | implements
+ * US 03.07.01 (admin removes campsite owners that violate app policy) | implements
+ * US 03.01.01 (admin removes registered campsites) | major role
+ * US 01.07.01 & 02.08.01 (cancel or reject a reservation) | major role
+ * US 01.03.01 & 01.03.02 (win or lose notifications) | major role
+ *
+ */
 internal object ProfileDeletionPlan {
     data class Discovery(val paths: Set<String>, val structuralLotteryPaths: Set<String>)
 

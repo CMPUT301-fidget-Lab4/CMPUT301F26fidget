@@ -14,7 +14,18 @@ import com.example.myapplication.R
 private const val LOTTERY_RESULTS_CHANNEL_ID = "lottery_results"
 private const val MESSAGES_CHANNEL_ID = "reservation_messages"
 
-/** Posts inbox alerts to Android's notification tray when the selected channel allows them. */
+/** Posts inbox alerts to Android's notification tray when the selected channel allows them.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 01.03.01 & 01.03.02 (notified when I win or lose the campsite lottery) | implements
+ * US 01.10.01 (opt out of receiving notifications) | major role
+ * US 01.14.01 (entrant messages the owner about a reservation) | major role
+ * US 02.12.01 (owner messages a user reserving their campsite) | major role
+ *
+ */
 internal class AndroidLotteryNotificationPresenter(
     private val manager: NotificationManager,
     private val canPost: () -> Boolean,

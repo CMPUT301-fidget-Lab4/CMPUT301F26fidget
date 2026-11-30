@@ -5,8 +5,8 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
- * The text stored in a campsite's QR code, and how to read it back
- * (US 02.02.01, US 01.12.01).
+ * The text stored in a campsite's QR code, and how to read it back.
+ *
  *
  * A code holds a link like "fidget://campsite/Pine%20Ridge". Campsite names are
  * unique (they are the campsites' document IDs), so every campsite gets a unique code.
@@ -17,6 +17,14 @@ import java.net.URLEncoder
  * IDs, as the TA suggested, printed codes would need to be regenerated.
  *
  * Citation: written with help from Claude (Anthropic), November 2026.
+ *
+ * major role - central part
+ * implements - contains logic for story
+ * The user stories this file works with are:
+ *
+ * US 02.02.01 (system generates a unique QR code that links to the campsite details) | implements
+ * US 01.12.01 (view campsite details by scanning the promotional QR code) | implements
+ *
  */
 object CampsiteQrLink {
 
