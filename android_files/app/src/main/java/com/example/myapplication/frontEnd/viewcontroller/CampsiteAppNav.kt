@@ -2,6 +2,7 @@ package com.example.myapplication.frontEnd.viewcontroller
 
 import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,6 +48,7 @@ import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScree
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
 import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.frontEnd.screens.campsiteViews.AdminCampsiteImageView
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservedDatesScreen
 import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationLogScreen
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
@@ -220,6 +222,14 @@ fun CampsiteApp(
             } else {
                 AdminReservationAccessDenied(goBack)
             }
+        }
+        composable("Reservations/Dates") {
+            ReservedDatesScreen(
+                navController,
+                user = currentProfile,
+                reservationRepository = reservationRepository,
+                users = users
+            )
         }
 
         for ((destination, view) in listOf(

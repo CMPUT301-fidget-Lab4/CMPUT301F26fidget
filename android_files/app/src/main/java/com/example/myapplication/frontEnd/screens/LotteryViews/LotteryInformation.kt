@@ -9,7 +9,8 @@ internal fun waitlistSummary(lottery: Lottery): String {
     return if (lottery.waitlistCapacity > 0) {
         "Waitlist: $count / ${lottery.waitlistCapacity} joined" +
             if (count >= lottery.waitlistCapacity) " (full)" else ""
-    } else "Waitlist: $count joined (no limit)"
+    } else if(lottery.waitlistCapacity == 0){ "Waitlist: $count joined (no limit)"
+    }else{"Lottery Waitlist is invalid" }
 }
 
 /** Registration status is independent of the capacity count and the parent campsite's active flag. */
