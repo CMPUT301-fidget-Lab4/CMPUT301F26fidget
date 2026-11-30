@@ -33,6 +33,7 @@ import com.example.myapplication.features.lottery.Registration
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteDetailsStep
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -77,6 +78,10 @@ class CampsiteDetailsTests {
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    private val adminTestUser = User(userType = "admin", deviceID = "admin")
+
+    private var deleted: Campsite? = null
+
     private fun makeCampsite(
         photo: String = "",
         tags: List<String> = listOf("hiking", "lake"),
@@ -108,6 +113,9 @@ class CampsiteDetailsTests {
         val repository = mockk<CampsiteRepository>()
         every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(campsitesMap = sites))
         every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
+        every { repository.deleteCampsite(any()) } answers { deleted = firstArg()
+            Tasks.forResult(null)
+        }
         return CampsiteController(
             repository,
             geocoder = mockk(),
@@ -565,6 +573,33 @@ class CampsiteDetailsTests {
             )
         }
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertDoesNotExist()
+    }
+
+    @Test
+    fun delete_Campsite() {
+        showScreen(makeCampsite(), adminTestUser)
+
+        composeTestRule.onNodeWithTag("deleteCampsiteButton").performClick()
+
+        composeTestRule.onNodeWithTag("confirmDeleteCampsite").performClick()
+
+        composeTestRule.runOnIdle { assertEquals("Pine Ridge", deleted?.name) }
+
+        composeTestRule.onNodeWithTag("confirmDeleteCampsite").assertDoesNotExist()
+    }
+
+    @Test
+    fun cancel_campsite_delete(){
+
+        showScreen(makeCampsite(), adminTestUser)
+
+        composeTestRule.onNodeWithTag("deleteCampsiteButton").performClick()
+
+        composeTestRule.onNodeWithTag("cancelCampsiteDelete").performClick()
+
+        composeTestRule.onNodeWithTag("campsiteDetailsName").assertExists()
+
+        composeTestRule.onNodeWithTag("confirmDeleteCampsite").assertDoesNotExist()
     }
 }
 
