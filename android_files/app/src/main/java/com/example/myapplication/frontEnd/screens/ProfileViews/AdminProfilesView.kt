@@ -73,6 +73,13 @@ fun AdminProfilesView(
             }
 
             Button(
+                onClick = { navController.navigate("AdminImageView") { launchSingleTop = true } },
+                modifier = Modifier.testTag("adminImageViewNav")
+            ) {
+                Text("Browse Profile Images")
+            }
+
+            Button(
                 onClick = { navController.popBackStack() },
                 modifier = Modifier.testTag("profilesViewBack")
             ) {

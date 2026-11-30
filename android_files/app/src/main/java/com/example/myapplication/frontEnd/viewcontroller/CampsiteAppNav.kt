@@ -39,6 +39,7 @@ import com.example.myapplication.frontEnd.screens.ReservationBookingViews.Reserv
 import com.example.myapplication.frontEnd.screens.mainViews.HomeScreen
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
 import com.example.myapplication.frontEnd.screens.mainViews.Signup
+import com.example.myapplication.frontEnd.screens.profileViews.AdminImageView
 import com.example.myapplication.frontEnd.screens.profileViews.AdminProfilesView
 import com.example.myapplication.frontEnd.screens.profileViews.ProfileScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationListScreen
@@ -114,6 +115,11 @@ fun CampsiteApp(
             MainScreen(navController, currentProfile, notificationPreviews.unseen(inbox))
         }
         composable("AdminProfilesView") { AdminProfilesView(navController, currentUsers.value, onDeleteUser) }
+        composable("AdminImageView") {
+            AdminImageView(navController, currentUsers.value) { user ->
+                onUpdateUser(user.copy(profileImage = ""), user)
+            }
+        }
         composable("ProfileScreen") {
             ProfileScreen(
                 navController,
