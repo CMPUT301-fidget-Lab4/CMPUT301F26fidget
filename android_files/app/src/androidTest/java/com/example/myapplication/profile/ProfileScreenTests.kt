@@ -245,12 +245,9 @@ class ProfileScreenTests {
     fun go_to_app_policy_and_back(){
         openProfile()
 
-        composeTestRule.onNodeWithTag("guidelinesScreen").performClick()
-        composeTestRule.onNodeWithText("App Policy & Guidelines").assertExists()
-        composeTestRule
-            .onNodeWithTag("PolicyMenuBack")
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithTag("guidelinesScreen").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("1) Introduction").assertExists()
+        composeTestRule.onNodeWithTag("PolicyMenuBack").performScrollTo().performClick()
         composeTestRule.onNodeWithText("User Profile").assertExists()
 
     }
