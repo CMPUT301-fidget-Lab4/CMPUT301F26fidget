@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
  *
  * @param scheduleRepository Used to find and rebuild booking schedules.
  */
-class ReservationRepository(
+ class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
     private val db: FirebaseFirestore = Firebase.firestore,
     notificationSender: NotificationRepository? = null,
@@ -94,7 +94,7 @@ class ReservationRepository(
      * @param onChange Receives the current list, newest first.
      * @return Call remove() on this to stop listening.
      */
-    fun listenForOwner(
+     fun listenForOwner(
         ownerId: String,
         onError: (Exception) -> Unit = {},
         onCacheStatus: (Boolean) -> Unit = {},

@@ -62,6 +62,9 @@ fun ReservationMenuScreen(navController: NavController, adminManagement: Boolean
                         modifier = Modifier.fillMaxWidth().testTag("manageBookingPeriods")
                     ) { Text("Manage booking periods") }
                 }
+                Button(onClick = { navController.navigate("Reservations/Dates"){ launchSingleTop = true } }, modifier = Modifier.testTag("reservedDatesButton")) {
+                    Text("View Reserved Dates")
+                }
                 Button(onClick = { navController.popBackStack() }, modifier = Modifier.testTag("reservationMenuBack")) {
                     Text("Back")
                 }
