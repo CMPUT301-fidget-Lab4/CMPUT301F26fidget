@@ -13,12 +13,12 @@ import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import android.content.Context
 import android.net.Uri
+import com.google.firebase.firestore.SetOptions
 
 import android.provider.Settings.Secure
 import androidx.compose.runtime.mutableStateOf
 import com.example.myapplication.backEnd.featureModels.Image
 import com.example.myapplication.backEnd.userModels.User
-import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -52,7 +52,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     /**
      * Adds a user to Firestore.
      *
-     * @param newUser The user to save. [com.example.myapplication.Back.deviceID] is used as the document ID.
+     * @param newUser The user to save. [deviceID] is used as the document ID.
      */
     fun addUser(newUser: User, pickedUri: Uri?): Task<Void> {
         if (pickedUri == null) return userDataBase.document(newUser.deviceID).set(newUser)
@@ -159,7 +159,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      * @param newUser The user object replacing the existing document in Firestore.
      */
     fun updateUser(newUser: User, oldUser: User) {
-        userDataBase.document(oldUser.deviceID).set(newUser)
+        userDataBase.document(oldUser.deviceID).set(newUser, SetOptions.merge())
     }
 
     /**
