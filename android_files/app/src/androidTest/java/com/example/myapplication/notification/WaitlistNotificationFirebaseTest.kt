@@ -46,6 +46,7 @@ class WaitlistNotificationFirebaseTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** A cancelled draft leaves no recipient record, while a committed send persists unread metadata and sender history across sessions. */
     @Test
     fun cancellingWritesNothingAndSendingReachesAReopenedRecipientInbox() {
         val arguments = InstrumentationRegistry.getArguments()
@@ -156,6 +157,7 @@ class WaitlistNotificationFirebaseTest {
         }
     }
 
+    /** Owns a named Firebase app with memory-only Firestore state, allowing a separate fresh recipient client. */
     private class LocalClient(host: String) {
         private val app = FirebaseApp.initializeApp(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -171,6 +173,7 @@ class WaitlistNotificationFirebaseTest {
         }
         val notifications = NotificationRepository(db)
 
+        /** Reads committed waitlist notices addressed to one recipient directly from the emulator. */
         suspend fun inbox(recipientId: String) =
             db.collection(WAITLIST_NOTIFICATIONS).whereEqualTo("userId", recipientId).get(Source.SERVER).await()
 

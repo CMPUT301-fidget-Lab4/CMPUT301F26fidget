@@ -43,14 +43,21 @@ import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
+/** Height below which the composer uses compact controls. */
 private val ShortConversationHeight = 320.dp
+/** Minimum width for placing Back beside Send in a compact viewport. */
 private val InlineConversationActionsWidth = 360.dp
 
 /**
- * Opens the thread identified by [reservationId] and displays its messages while the listener is active.
- * The reservation identifies its participants and campsite even when the conversation is empty.
- * Incoming unread messages for [user] are marked as read. Sending uses the reservation to identify
- * the participants. Send failures appear alongside the draft, and leaving the screen releases the listener.
+ * Observes messages and reservation details for a reservation conversation.
+ *
+ * The reservation supplies its participants even before the first message. The header can
+ * fall back to a lottery or schedule for campsite names. Incoming unread messages are
+ * marked as read, and leaving composition detaches both listeners. Send failures keep the draft.
+ *
+ * @param reservationId Firestore reservation ID shared by the thread and its messages.
+ * @param findUser Resolves participant names by application profile ID.
+ * @param findLottery Supplies the current lottery record for an unconfirmed reservation's campsite list.
  */
 @Composable
 fun ConversationScreen(

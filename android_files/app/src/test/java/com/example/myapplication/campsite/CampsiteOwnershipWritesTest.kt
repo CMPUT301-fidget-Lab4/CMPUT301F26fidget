@@ -35,6 +35,7 @@ class CampsiteOwnershipWritesTest {
         }.`when`(db).runTransaction<Void>(any())
     }
 
+    /** The initial campsite fields include tags, and the same transaction adds its ID to the owner profile. */
     @Test fun registrationCreatesTheSiteAndAddsItsIdInOneTransaction() {
         val addId = mock(FieldValue::class.java)
         mockStatic(FieldValue::class.java).use { fields ->
@@ -47,6 +48,7 @@ class CampsiteOwnershipWritesTest {
         }
     }
 
+    /** An existing campsite aborts registration after the transactional read. */
     @Test fun duplicateNameDoesNotOverwriteTheSiteOrAssignItToAnotherOwner() {
         `when`(transaction.get(site).exists()).thenReturn(true)
         clearInvocations(transaction)
@@ -69,6 +71,7 @@ class CampsiteOwnershipWritesTest {
         ))
     }
 
+    /** The profile loses the campsite reference in the same operation that deletes the campsite document. */
     @Test fun deletionRemovesTheSiteAndItsIdInOneTransaction() {
         `when`(transaction.get(site).exists()).thenReturn(true)
         `when`(transaction.get(site).getString("ownerID")).thenReturn(campsite.ownerID)

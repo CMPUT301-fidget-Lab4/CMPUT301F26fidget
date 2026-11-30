@@ -114,6 +114,7 @@ class ProfileScreenTests {
         openProfile()
     }
 
+    /** Turning off lottery alerts updates the active profile and remains reflected after revisiting the screen. */
     @Test
     fun alertPreferencePersistsAfterLeavingAndReturningToProfile() {
         openProfile()

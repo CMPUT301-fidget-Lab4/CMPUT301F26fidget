@@ -44,9 +44,11 @@ import java.time.LocalDateTime
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
+/** Exercises draw scheduling, transactional retries, copy repair, and capacity with mocked Firestore records. */
 class LotteryDrawRepositoryTest {
     private lateinit var taskMethods: MockedStatic<Tasks>
 
+    /** Runs Play services task aggregation on the supplied executor so the JVM cases need no Android looper. */
     @Before
     fun replaceMainLooperTaskAggregation() {
         taskMethods = mockStatic(Tasks::class.java)
@@ -68,11 +70,13 @@ class LotteryDrawRepositoryTest {
         }
     }
 
+    /** Removes static task stubs before the next test. */
     @After
     fun restorePlayServicesTasks() {
         taskMethods.close()
     }
 
+    /** At closure, one commit updates all lottery copies, creates the winning invitation, and queues result delivery. */
     @Test
     fun registrationClosingInstantCommitsTheSharedResultAndInvitationTogether() {
         val fixture = Fixture()
@@ -116,6 +120,7 @@ class LotteryDrawRepositoryTest {
         assertTrue(fixture.saved.keys.none { it.startsWith("$SYSTEM_NOTIFICATIONS/") })
     }
 
+    /** Neither an open current registration nor a closed historical copy starts a draw. */
     @Test
     fun beforeClosingInstantAndWithOnlyHistoricalCopiesNoDrawRuns() {
         val open = Fixture(now = Fixture.registrationEnd.minusNanos(1))
@@ -127,6 +132,7 @@ class LotteryDrawRepositoryTest {
         assertTrue(archived.pending.isEmpty())
     }
 
+    /** A draw with no entrants still finalizes the current copies and clears the active flags. */
     @Test
     fun emptyWaitlistStillClosesTheLotteryWithoutInvitationsOrResultDelivery() {
         val fixture = Fixture(waitlist = emptyList())
@@ -144,6 +150,7 @@ class LotteryDrawRepositoryTest {
         })
     }
 
+    /** A repair clears obsolete campsite flags while preserving the published winners and delivery progress. */
     @Test
     fun alreadyDrawnCopiesOnlyRepairStaleFlagsAndLeaveExistingDeliveryAlone() {
         val fixture = Fixture(drawn = true)
@@ -162,6 +169,7 @@ class LotteryDrawRepositoryTest {
         assertTrue(fixture.saved.keys.none { it.startsWith("reservations/") })
     }
 
+    /** A retried draw follows the repair path when it rereads a committed winner. */
     @Test
     fun transactionRetryAfterAnotherDeviceDrawsDoesNotOverwriteTheCommittedResult() {
         val fixture = Fixture()
@@ -183,6 +191,7 @@ class LotteryDrawRepositoryTest {
         assertTrue(fixture.saved.keys.none { it.startsWith("reservations/") })
     }
 
+    /** Draws are skipped when a transaction detects a replacement lottery or inconsistent copies. */
     @Test
     fun staleSnapshotAndInconsistentCurrentCopiesCannotModifyLiveListings() {
         val replacement = Fixture()
@@ -206,6 +215,7 @@ class LotteryDrawRepositoryTest {
         assertEquals(inconsistentState, inconsistent.saved)
     }
 
+    /** A rejected commit leaves the source data eligible for the next draw attempt. */
     @Test
     fun failedCommitLeavesEveryDocumentUnchangedAndNextCheckCanDraw() {
         val fixture = Fixture()
@@ -237,6 +247,7 @@ class LotteryDrawRepositoryTest {
         assertInvitations(fixture, expectedWinners = 2)
     }
 
+    /** The retry recalculates eligible winner count from the latest capacity. */
     @Test
     fun aRetriedDrawCannotOverbookAfterCapacityDrops() {
         val fixture = Fixture(numWinners = 2)
@@ -266,6 +277,7 @@ class LotteryDrawRepositoryTest {
         assertEquals(before, fixture.saved)
     }
 
+    /** A new listing cannot free capacity while an archived draw still has an active stay window. */
     @Test
     fun archivedWinnersKeepCapacityUntilTheirStayWindowEnds() {
         for ((windowEnd, mayReduce) in listOf(
@@ -297,6 +309,12 @@ class LotteryDrawRepositoryTest {
         assertEquals(null, Fixture(publishCurrent = false).nextDrawDelay())
     }
 
+    /**
+     * Cross-checks distinct winners against their invitations, both lottery copies, and queued result recipients.
+     *
+     * @param fixture The simulated document store after commit.
+     * @param expectedWinners The number of selected entrants expected in every representation.
+     */
     private fun assertInvitations(fixture: Fixture, expectedWinners: Int) {
         val eligible = setOf("alice", "bonnie", "chris")
         val winners = (fixture.lottery("first")["winners"] as List<*>).filterIsInstance<String>()
@@ -312,6 +330,7 @@ class LotteryDrawRepositoryTest {
         assertEquals(eligible, (result["remainingEntrantIds"] as List<*>).toSet())
     }
 
+    /** Stores an authoritative document map and stages attempted writes separately until the simulated commit. */
     private class Fixture(
         now: LocalDateTime = registrationEnd,
         waitlist: List<String> = listOf("alice", "bonnie", "chris", "alice", "invalid/id", " "),
@@ -464,6 +483,7 @@ class LotteryDrawRepositoryTest {
 
         private fun serverMetadata() = mock(SnapshotMetadata::class.java)
 
+        /** Applies the captured transaction body against current documents and separates attempted writes from commit. */
         inner class PendingDraw(private val draw: Transaction.Function<Any?>) {
             private val completion = TaskCompletionSource<Any?>()
             val task: Task<Any?> = completion.task
@@ -471,6 +491,7 @@ class LotteryDrawRepositoryTest {
             private var attemptedResult: Any? = null
             private var attemptedFailure: Exception? = null
 
+            /** Rereads current records and discards all previously staged writes before invoking the draw body again. */
             fun attempt() {
                 writes.clear()
                 val tx = mock(Transaction::class.java)
@@ -506,6 +527,7 @@ class LotteryDrawRepositoryTest {
                 }
             }
 
+            /** Publishes the latest attempted writes and result, or propagates a transaction-body error. */
             fun commit() {
                 attemptedFailure?.let { completion.setException(it); return }
                 saved.putAll(writes)
@@ -515,6 +537,7 @@ class LotteryDrawRepositoryTest {
             fun fail() = completion.setException(IllegalStateException("Commit rejected"))
         }
 
+        /** Shared clock boundary for the fixture’s published registrations. */
         companion object {
             val registrationEnd: LocalDateTime = LocalDateTime.of(2035, 8, 1, 12, 0)
         }

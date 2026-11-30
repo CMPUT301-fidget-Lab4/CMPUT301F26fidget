@@ -40,9 +40,14 @@ import com.example.myapplication.frontEnd.viewcontroller.CAMPSITE_DETAILS_ROUTE
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
 /**
- * Builds the dashboard for [userProfile] and previews their latest received notification.
- * Search for campsites opens the full catalog. Owners and admins also see View my campsites,
- * which opens the listings they own. Selecting a row in either list leads to the same details screen.
+ * Builds the role-dependent dashboard and previews the profile's latest incoming notification.
+ *
+ * Search opens the public catalog. Owners and admins can also open their own catalog.
+ * The QR action routes directly to the scanned campsite's details.
+ *
+ * @param userProfile Profile used to select actions. A null profile leaves the destination empty.
+ * @param notifications Incoming preview candidates in display order.
+ * @param findCampsite Optional catalog lookup used to verify scanned campsite names before opening details.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

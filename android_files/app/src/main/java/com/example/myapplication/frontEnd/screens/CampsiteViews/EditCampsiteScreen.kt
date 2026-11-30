@@ -21,6 +21,7 @@ import com.example.myapplication.features.campsite.normalizeCampsiteTags
  * Edits a campsite using drafts initialized from [campsite]. A null campsite shows
  * the access message. Save passes the address, description, occupancy text, tags and policies
  * to [onSave]. The route supplies [errorMessage] and [isSaving] as the request progresses.
+ * The name stays fixed because it identifies the campsite in Firestore.
  */
 @Composable
 internal fun EditCampsiteScreen(

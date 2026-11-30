@@ -18,6 +18,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
+/** Checks the campsite list’s apply and reset flow and result count using local data. */
 @OptIn(ExperimentalTestApi::class)
 class CampsiteListFilterUiTest {
 
@@ -40,6 +41,7 @@ class CampsiteListFilterUiTest {
         scrollToTag("campsiteRow_Beta").assertExists()
     }
 
+    /** Entering a filter leaves the existing list intact until Apply is pressed. */
     @Test fun typingDoesNotFilterUntilButtonPressed() {
         scrollToTag("filterLocation").performTextInput("Calgary")
         displayCount(2)
@@ -60,6 +62,7 @@ class CampsiteListFilterUiTest {
         scrollToTag("campsiteRow_Alpha").assertExists()
     }
 
+    /** All active filters apply together, and the result count reflects an empty list. */
     @Test fun combinedFilterWithNoMatchesShowsZero() {
         scrollToTag("filterLocation").performTextInput("Edmonton")
         scrollToTag("filterCapacity").performTextInput("11")

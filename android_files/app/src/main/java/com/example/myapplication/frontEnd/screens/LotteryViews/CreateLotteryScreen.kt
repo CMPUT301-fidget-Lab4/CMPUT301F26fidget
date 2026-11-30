@@ -39,9 +39,13 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 
 /**
- * First creation step: collects campsite, lottery, and registration options.
- * [onNext] asks the controller to validate the values before opening booking periods.
- * Each input reports its value through a callback.
+ * Presents the first lottery creation step with the primary campsite, optional additional
+ * campsites, winner and waitlist counts, and the registration window.
+ *
+ * @param campsiteNames Eligible campsite choices prepared by the controller.
+ * @param registrationStart Registration start as an Alberta-local ISO date-time string.
+ * @param registrationEnd Registration end as an Alberta-local ISO date-time string.
+ * @param onNext Requests validation in the parent flow before it opens the booking step.
  */
 @Composable
 fun CreateLotteryScreen(

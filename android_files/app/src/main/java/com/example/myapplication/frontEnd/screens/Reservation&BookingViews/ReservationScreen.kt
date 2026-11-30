@@ -68,22 +68,27 @@ import java.time.temporal.ChronoUnit
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
 private val stayDateTimeFormat = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a")
 
+/**
+ * Tracks the selected admin edit and the optional check-in prefill.
+ *
+ * @property initialCheckIn A quick action's suggested check-in, or null to use the saved check-in.
+ */
 private data class StayTimeEdit(val reservation: Reservation, val initialCheckIn: LocalDateTime?)
 
 /**
- * Listens for the signed-in user's reservations and groups them by invitation, stay, or cancellation.
- * Entrants can respond to invitations and manage their stays. Owners see their hosted and personal
- * reservations. Admins use a separate management view for all reservations.
+ * Observes reservations for the signed-in profile or the administrator's global feed.
  *
- * @param category Optional category selected from the reservations menu.
- * @param campsites Catalog used for occupancy, available campsites and their policies.
- * @param reservationRepository Supplies live reservations and commits status changes.
- * @param scheduleRepository Loads the schedule for an invitation so the winner can choose available dates.
+ * Owners see both their hosted and personal reservations. This screen groups the records by
+ * status, scopes actions to the acting profile, and delegates writes to [ReservationRepository].
+ * It releases the live listener when the screen leaves composition.
+ *
+ * @param campsites Catalog used for occupancy, availability, and policies.
+ * @param scheduleRepository Supplies the schedule used to choose dates for an invitation.
  * @param users Loaded profiles used to identify entrants.
- * @param lotteryRepository Enables the booking-period editor for owners and admins when provided.
- * @param adminManagement Opens the global reservation feed and admin actions for a signed-in admin.
+ * @param lotteryRepository Enables the inline booking-period editor for managers when supplied.
+ * @param category Optional status and time category selected from [ReservationMenuScreen].
+ * @param adminManagement Requests the global feed and admin actions for a signed-in admin.
  * @param onReviewCampsite Opens feedback for the campsite in a confirmed personal reservation.
- * @param navController Opens a reservation conversation or returns to the previous screen.
  */
 @Composable
 fun ReservationScreen(
@@ -114,6 +119,7 @@ fun ReservationScreen(
     }
     val isOwner = user.userType.trim().equals("campsite owner", ignoreCase = true)
     val canManage = isOwner || isAdmin
+    /** Separates hosted or administrator actions from the viewer's own entrant actions. */
     fun manages(reservation: Reservation): Boolean =
         reservation.entrantId != user.deviceID && (isAdmin || (isOwner && reservation.ownerId == user.deviceID))
 
@@ -130,7 +136,6 @@ fun ReservationScreen(
     var notice by remember(user.deviceID, user.userType) { mutableStateOf<Pair<String, String>?>(null) }
     var editingStay by remember(user.deviceID, user.userType) { mutableStateOf<StayTimeEdit?>(null) }
 
-    // Listen while the screen is open
     DisposableEffect(user.deviceID, user.userType, isAdmin, reservationRepository, retryCount) {
         loading = true
         loadError = null
@@ -428,7 +433,10 @@ fun ReservationScreen(
 }
 
 /**
- * One reservation, with the buttons allowed for this user and status.
+ * Displays a reservation and the actions available for its current status and viewer.
+ *
+ * An older invitation can use its schedule to resolve participating campsites. The card
+ * offers messaging only while the reservation remains active.
  */
 @Composable
 private fun ReservationCard(
@@ -580,9 +588,14 @@ private fun ReservationCard(
 }
 
 /**
- * Lets a winner pick a campsite and a range of available dates.
+ * Lets a winner choose a campsite and one or more consecutive available nights.
  *
- * Tap the first night, then the last night. Tapping again starts over.
+ * The first tap starts a range, the second completes it, and the next tap starts a new one.
+ * Confirmation requires the selected site's policies to be accepted and the stay to fit
+ * the booking schedule and capacity.
+ *
+ * @param onConfirm Receives the campsite ID, inclusive check-in, exclusive checkout, and occupancy.
+ * @param saving Whether the parent is waiting for the reservation write.
  */
 @Composable
 private fun ReserveDialog(
@@ -777,7 +790,12 @@ private fun ReserveDialog(
 private fun statusLabel(status: ReservationStatus): String =
     status.name.lowercase().replaceFirstChar { it.uppercase() }
 
-/** Prefills the confirmed stay's dates and saves an admin edit as one reservation change. */
+/**
+ * Edits an existing confirmed stay's local check-in and checkout as one admin operation.
+ *
+ * Keeps the form open after a write error. The proposed check-in can come from a quick
+ * action, and checkout must be later than check-in.
+ */
 @Composable
 private fun EditReservationTimeDialog(
     reservation: Reservation,

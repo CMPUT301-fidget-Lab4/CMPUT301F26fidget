@@ -25,12 +25,11 @@ import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.google.zxing.common.BitMatrix
 
 /**
- * Shows the shareable campsite QR code (US 02.02.01).
+ * Renders the shareable campsite QR code locally for US 02.02.01.
  *
- * Entrants scan the code from the main screen to open this campsite's details
- * (see ScanCampsiteButton). The code is drawn on the device; no network is needed.
+ * [ScanCampsiteButton] opens details from that code.
  *
- * Citation: written with help from Claude (Anthropic), November 2026.
+ * Claude (Anthropic) assisted with implementing the campsite QR display in November 2026.
  *
  * @param campsiteName The campsite's name, which is also its document ID.
  */
@@ -73,7 +72,11 @@ fun CampsiteQrCode(campsiteName: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Draws a QR pattern as a black-and-white image. */
+/**
+ * Converts a QR grid to an opaque black-and-white bitmap for Compose.
+ *
+ * @receiver Encoded QR modules with any margin already included.
+ */
 private fun BitMatrix.toImageBitmap(): ImageBitmap {
     val black = android.graphics.Color.BLACK
     val white = android.graphics.Color.WHITE

@@ -32,12 +32,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
-/** Exercises the real launcher through Firebase startup, recreation, and retry. */
+/** Exercises launcher startup, retry, and the runtime notification prompt against the local Firebase emulators. */
 @RunWith(AndroidJUnit4::class)
 class MainActivityStartupTest {
     @get:Rule
     val compose = createEmptyComposeRule()
 
+    /** The welcome action is visible on the resumed activity before and after Android recreates it. */
     @Test
     fun firebaseStartupReachesWelcomeAndSurvivesRecreation() {
         withLocalFirebase {
@@ -49,6 +50,7 @@ class MainActivityStartupTest {
         }
     }
 
+    /** The activity remains resumed after a network error and its retry action reaches the welcome screen when networking returns. */
     @Test
     fun firebaseStartupCanRetryAfterConnectionFailure() {
         withLocalFirebase { firestore ->
@@ -69,6 +71,7 @@ class MainActivityStartupTest {
         }
     }
 
+    /** On Android 13 or later with permission ungranted, a confirmed profile triggers the OS prompt independently of the lottery alert setting. */
     @Test
     fun confirmedSignupPromptsForNotificationsEvenWithLotteryAlertsDisabled() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -120,6 +123,11 @@ class MainActivityStartupTest {
         }
     }
 
+    /**
+     * Installs a fresh default Firebase app for the test and restores the original configuration afterward.
+     *
+     * @param test The launcher scenario to run against the opted-in local Firestore emulator.
+     */
     private fun withLocalFirebase(test: (FirebaseFirestore) -> Unit) {
         val arguments = InstrumentationRegistry.getArguments()
         assumeTrue(arguments.getString("localWaitlistFirebase") == "true")

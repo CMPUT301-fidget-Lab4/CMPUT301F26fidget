@@ -22,7 +22,7 @@ class MessageTest {
     private val ownerId = "owner1"
     private val entrantId = "entrant1"
 
-    /** If User becomes abstract, change this to build the matching subclass. */
+    /** Creates the user identity used by the in-memory policy under test. */
     private fun user(id: String, type: String = "entrant") =
         User(userType = type, deviceID = id)
 
@@ -79,6 +79,7 @@ class MessageTest {
         assertNull(Message.create(reservation(), stranger, "Hi"))
     }
 
+    /** The administrator role confers no participation in an unrelated reservation conversation. */
     @Test
     fun adminWhoIsNotOnReservationCannotSend() {
         val admin = user("admin1", "admin")
@@ -86,6 +87,7 @@ class MessageTest {
         assertNull(Message.create(reservation(), admin, "Hi"))
     }
 
+    /** The message carries reservation, lottery, and campsite identifiers together with its send time and unread state. */
     @Test
     fun messageCopiesReservationDetails() {
         val message = Message.create(reservation(), entrant, "Hi", now = 12345L)!!
@@ -169,6 +171,7 @@ class MessageTest {
         }
     }
 
+    /** A message requires both participant identities and a stable reservation identifier. */
     @Test
     fun reservationMissingOwnerOrIdCannotBeMessaged() {
         assertNull(Message.create(reservation().copy(ownerId = ""), entrant, "Hi"))
@@ -230,6 +233,7 @@ class MessageTest {
         assertFalse(message.read)
     }
 
+    /** Read acknowledgment changes the message only once and preserves its read state on a repeat. */
     @Test
     fun markingReadTwiceReturnsFalse() {
         val message = Message.create(reservation(), entrant, "Hi")!!

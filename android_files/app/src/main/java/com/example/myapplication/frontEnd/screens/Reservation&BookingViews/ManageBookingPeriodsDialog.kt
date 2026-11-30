@@ -38,8 +38,14 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
 /**
- * Lets an admin or an owner of every participating campsite edit a lottery's default and per-campsite
- * booking periods. Loads the selected lottery's schedule before showing its editable fields.
+ * Loads and edits default and per-campsite booking periods for a selected lottery.
+ *
+ * Administrators can edit any listed lottery and may save a window that starts before
+ * registration closes. Owners must own every participating campsite, preserve existing stays,
+ * and start booking at or after registration closes.
+ *
+ * @param onSaved Optional action after the schedule saves. If absent, the form returns to selection.
+ * @param onBack Leaves the editor when the selection is closed.
  */
 @Composable
 internal fun ManageBookingPeriodsScreen(
@@ -215,6 +221,13 @@ internal fun ManageBookingPeriodsScreen(
 
 private val registrationEndFormat = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm")
 
+/**
+ * Parses a booking period and applies the shared booking date rules.
+ *
+ * @param registrationEnd Earliest permitted start for owner edits, or null for admin edits.
+ * @param campsiteId Campsite whose override is being parsed, or empty for the default period.
+ * @throws IllegalArgumentException If either input cannot be parsed or the resulting period is invalid.
+ */
 private fun parseBookingPeriod(
     start: String,
     end: String,
@@ -232,6 +245,11 @@ private fun parseBookingPeriod(
     return Booking(campsiteId = campsiteId, startDate = dates.first, endDate = dates.second)
 }
 
+/**
+ * Edits date and time separately while retaining a combined draft for save-time validation.
+ *
+ * @param onChange Receives an ISO-shaped draft, including incomplete input.
+ */
 @Composable
 private fun BookingDateTimeInputs(
     label: String,

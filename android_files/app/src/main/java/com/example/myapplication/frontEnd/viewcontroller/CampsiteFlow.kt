@@ -45,7 +45,14 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.LocalDateTime
 
-/** Opens the campsite flow and gives its screens a shared controller for this signed-in account. */
+/**
+ * Binds the campsite destination to a controller scoped to the current profile and repositories.
+ *
+ * @param ownedOnly Limits the ordinary catalog flow to campsites owned by the current profile.
+ * @param onBack Returns control to the parent navigation graph.
+ * @param reviewCampsiteName Opens only the feedback page when supplied.
+ * @param initialCampsiteName Starts the catalog flow at this campsite's details when supplied.
+ */
 @Composable
 internal fun CampsiteRoute(
     user: User?,
@@ -101,17 +108,19 @@ private fun CampsiteReviewPage(campsiteName: String, user: User?, controller: Ca
     }
 }
 
+/** In-feature screens remembered within a single campsite graph destination. */
 private enum class CampsiteStep { LIST, DETAILS, EDIT, REGISTER }
 
 /**
- * Connects the campsite screens. Both dashboard entries start at LIST. The public route enables
- * name search, shared filters, and a map. Selecting a campsite from a row or pin opens DETAILS.
- * Edit opens EDIT for that same campsite, and Register opens REGISTER from the list.
- * Back returns to the preceding screen, keeping the list's filters and scroll position.
- * Screen callbacks call [CampsiteController] for validation and repository work.
+ * Coordinates the catalog, details, and campsite forms within one navigation entry.
  *
- * @param ownedOnly True for “View my campsites”. False for “Search for campsites”.
- * @param onBack Returns from the list to the dashboard.
+ * The public catalog enables name search, shared filters, and a map. Opening a row or pin
+ * shows details. The saved state holder retains catalog filters and scroll position while
+ * the user visits details or the registration form. The screen callbacks delegate validation
+ * and repository work to [CampsiteController].
+ *
+ * @param ownedOnly Selects the owner's catalog when true and the public catalog when false.
+ * @param onBack Leaves the root graph entry from the catalog or from QR-opened details.
  * @param initialCampsiteName Opens details directly when supplied by the QR scanner.
  */
 @Composable
@@ -243,7 +252,13 @@ internal fun RegisterCampsiteStep(user: User?, controller: CampsiteController, o
     }
 }
 
-/** Keeps the active form's save button and error message in sync with its controller request. */
+/**
+ * Coordinates one active form write in a composition-scoped coroutine.
+ *
+ * @param fallback Message shown when a failed write supplies no error text.
+ * @param onSaved Invoked after the submitted write completes successfully.
+ * @param content Receives the saving flag, current error, and a guarded callback for a suspend write.
+ */
 @Composable
 private fun CampsiteFormSubmission(
     fallback: String,
@@ -273,7 +288,12 @@ private fun CampsiteFormSubmission(
     }
 }
 
-/** Binds the feedback section and its draft fields to the campsite and viewer on screen. */
+/**
+ * Binds live feedback and its actions to the campsite and viewer on screen.
+ *
+ * Disposes feedback listeners when the section leaves composition. While a future check-in
+ * is known, a coroutine reevaluates eligibility when that time arrives.
+ */
 @Composable
 private fun CampsiteFeedbackStep(campsiteName: String, user: User?, controller: CampsiteController, canReply: Boolean) {
     val feedback = remember(controller, campsiteName, user?.deviceID, user?.userType) {

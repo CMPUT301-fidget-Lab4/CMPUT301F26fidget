@@ -12,6 +12,7 @@ import org.mockito.Mockito.*
 
 /** Runs repository deletion logic; only Firestore and Google Task scheduling are simulated. */
 class UserRepositoryDeletionAuditTest {
+    /** The active profile and cache are available until commit, then authentication returns to the registration state. */
     @Test fun deletingSelfClearsLocalStateOnlyAfterSuccessfulCommit() = withDeletion("current") { repo, user, commit, tx, ref, _ ->
         val task = repo.deleteUser(user)
         assertEquals(user, repo.currentUser)
@@ -25,6 +26,7 @@ class UserRepositoryDeletionAuditTest {
         assertNotNull(task)
     }
 
+    /** The target disappears from lookups after commit while the admin session remains active. */
     @Test fun deletingAnotherUserDoesNotLogOutCurrentAdmin() = withDeletion("other") { repo, user, commit, tx, ref, _ ->
         repo.deleteUser(user)
         val admin = repo.currentUser
@@ -38,6 +40,7 @@ class UserRepositoryDeletionAuditTest {
         assertNotNull(repo.findUser("current"))
     }
 
+    /** A rejected delete preserves the current user and exposes the transaction failure. */
     @Test fun failedCommitDoesNotRemoveProfileOrChangeAuthentication() = withDeletion("current") { repo, user, _, tx, ref, returnedTask ->
         val failure = IllegalStateException("simulated commit rejection")
         `when`(returnedTask.isComplete).thenReturn(true)
@@ -55,6 +58,7 @@ class UserRepositoryDeletionAuditTest {
         assertSame(user, (repo.authState.value as AuthState.LoggedIn).user)
     }
 
+    /** Supplies a repository and controllable deletion task while keeping server discovery deterministic. */
     private fun withDeletion(targetId: String, check: (UserRepository, User, OnSuccessListener<Void>, Transaction, DocumentReference, Task<Void>) -> Unit) {
         val db = mock(FirebaseFirestore::class.java)
         val tx = mock(Transaction::class.java)

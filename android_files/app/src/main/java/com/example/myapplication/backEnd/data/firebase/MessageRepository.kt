@@ -39,7 +39,8 @@ class MessageRepository(
     /**
      * Sends a message about a reservation (US 02.12.01, US 01.14.01).
      *
-     * Checks the latest reservation and saves the message and recipient's notification together.
+     * Checks the latest reservation and saves the message, adding a notification when the sender
+     * and recipient differ.
      * Records the new message ID on the reservation so profile cleanup can detect a changed conversation.
      *
      * @param reservationId The reservation the message is about.
@@ -59,7 +60,8 @@ class MessageRepository(
         }
 
         val reservationDocument = reservationsCollection.document(reservationId)
-        val messageDocument = messagesCollection.document()   // new id
+        // Allocate the document ID once so transaction retries reuse it.
+        val messageDocument = messagesCollection.document()
 
         db.runTransaction { transaction ->
             val reservation = transaction.get(reservationDocument)
@@ -113,8 +115,8 @@ class MessageRepository(
      * Listens to every message a user sent or received, newest first.
      * Use this for the list of conversations.
      *
-     * Firestore can't match "sender OR recipient" in one simple query,
-     * so this listens to both and combines them.
+     * Separate listeners watch sent and received rows. A change from either source emits their
+     * deduplicated union, including while the other source is still loading.
      *
      * @param userId The user's device ID.
      * @param onChange Receives the current messages.
@@ -175,7 +177,8 @@ class MessageRepository(
 
     /**
      * Marks every unread message to this user in a conversation as read.
-     * Call this when the user opens the conversation.
+     * The conversation screen calls this on open. The update is independent of Android tray
+     * acknowledgment, which is stored on the corresponding notification.
      *
      * @param reservationId The conversation's reservation.
      * @param userId The user reading it.

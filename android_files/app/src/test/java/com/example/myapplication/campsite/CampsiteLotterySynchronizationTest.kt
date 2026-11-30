@@ -21,6 +21,7 @@ import org.mockito.Mockito.*
 
 /** Both real repositories react to simulated Firestore snapshots; no repository logic is mocked. */
 class CampsiteLotterySynchronizationTest {
+    /** Updated booking times reach list and detail consumers while captured earlier snapshots retain their prior contents. */
     @Test fun scheduleUpdatesReplaceTheDetailsRecordWithoutChangingTheEarlierSnapshot() = runBlocking {
         Fixture().use { f ->
             val controller = CampsiteController(f.campsites, mock(AddressGeocoder::class.java))
@@ -55,6 +56,7 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    /** Availability distinguishes loading, cached, verified, and failed states while retry releases its old listener. */
     @Test fun aScheduleFailureNeverLooksVerifiedAndRetryReplacesThePreviousListener() {
         Fixture().use { f ->
             assertTrue(f.campsites.bookingSchedules.checking)
@@ -84,6 +86,7 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    /** A removed lottery immediately leaves the campsite views while its booking schedule survives until it is separately removed. */
     @Test fun lotteryChangesAndRemovalRefreshListAndMapWhileRetainingSchedules() {
         Fixture().use { f ->
             f.emitCampsites("a", "b", "unrelated")
@@ -121,6 +124,7 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    /** Removing a site drops it from the catalog and leaves a resolvable shared lottery for surviving sites. */
     @Test fun campsiteDeletionRemovesBothRepresentationsAndRefreshesSurvivingLotteryReferences() {
         Fixture().use { f ->
             f.emitCampsites("a", "b", "unrelated")
@@ -156,6 +160,7 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    /** Tag changes replace the linked campsite in the lottery as well as the catalog. */
     @Test fun tagArraysLoadAndRefreshTheLinkedLotteryCampsite() {
         Fixture().use { f ->
             val initialTags = listOf("Forest", "Hiking", "Lake")
@@ -172,6 +177,7 @@ class CampsiteLotterySynchronizationTest {
         }
     }
 
+    /** Supplies controllable Firestore snapshots and registrations for each repository listener. */
     private class Fixture : AutoCloseable {
         private val db = mock(FirebaseFirestore::class.java)
         private val campsiteQuery = mock(CollectionReference::class.java)

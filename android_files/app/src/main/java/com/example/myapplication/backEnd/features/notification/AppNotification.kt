@@ -11,7 +11,16 @@ internal const val WAITLIST_NOTIFICATION_TYPE = "WAITLIST_MESSAGE"
 internal const val MESSAGE_NOTIFICATION_TYPE = "RESERVATION_MESSAGE"
 internal const val MAX_WAITLIST_NOTIFICATION_LENGTH = 2000
 
-/** An inbox item for [userId], with a [type] for its title and a [message] for its details. */
+/**
+ * Common inbox representation for system, waitlist, and reservation-message alerts.
+ *
+ * @property userId Profile receiving the alert.
+ * @property type Stored category code used by [displayTitle] and the inbox UI.
+ * @property read Whether a device alert has been acknowledged in Firestore.
+ * @property createdAt Epoch-millisecond sort key. Source-specific timestamps are normalized when read.
+ * @property reservationId Optional conversation target supplied by the message-alert adapter.
+ * @property campsiteName Optional campsite context supplied by the waitlist-alert adapter.
+ */
 data class AppNotification(
     var id: String = "",
     var userId: String = "",
@@ -23,6 +32,7 @@ data class AppNotification(
     @get:Exclude val reservationId: String? = null,
     @get:Exclude val campsiteName: String? = null
 ) {
+    /** Returns the title for this notification's type, with a generic title for lottery results. */
     internal fun displayTitle(): String = when (type) {
         "WIN" -> "You won!"
         PROFILE_CLEANUP_NOTIFICATION_TYPE -> "Campsite and lottery update"
@@ -34,7 +44,11 @@ data class AppNotification(
     }
 }
 
-/** Builds one WIN notification per winner and one LOSE per remaining entrant. */
+/**
+ * Builds result notifications with IDs derived from [lotteryId] and the recipient ID.
+ * Sends a win to every supplied winner and one loss to each distinct remaining waitlist member.
+ * The delivery repository uses those IDs to avoid duplicate writes when resuming a draw.
+ */
 fun buildResultNotifications(
     lotteryId: String,
     campsiteName: String,
@@ -53,7 +67,9 @@ fun buildResultNotifications(
 
 private val stayDateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.CANADA)
 
-/** Tells the entrant their reservation is booked, with the dates and the campsite's address. */
+/**
+ * Builds the booking confirmation for [entrantId], adding dates when both are present and an address when supplied.
+ */
 fun buildReservationConfirmation(
     entrantId: String,
     lotteryId: String,
@@ -74,7 +90,7 @@ fun buildReservationConfirmation(
     )
 }
 
-/** Tells the entrant their reservation was cancelled. */
+/** Builds the entrant’s cancellation notice, including the campsite and both stay dates when available. */
 fun buildReservationCancellation(
     entrantId: String,
     lotteryId: String,
@@ -107,7 +123,13 @@ data class LotteryNotificationInbox(
     val fromCache: Boolean = false
 )
 
-/** One persisted waitlist message in the sender's notification history. */
+/**
+ * One persisted waitlist message in the sender's history.
+ *
+ * @property recipientId Profile that received the message.
+ * @property recipientName Display name captured at send time, or `null` when absent from stored data.
+ * @property sentAt Server commit time in epoch milliseconds.
+ */
 data class SentWaitlistNotification(
     val id: String,
     val recipientId: String,
@@ -117,7 +139,11 @@ data class SentWaitlistNotification(
     val sentAt: Long
 )
 
-/** The result of loading waitlist notifications sent by the current profile. */
+/**
+ * Status of the sender's waitlist history query. A decoding failure can set [loadFailed]
+ * while [notifications] still contains successfully decoded rows. [fromCache] identifies a
+ * cached view after server access was established.
+ */
 data class SentNotificationHistory(
     val notifications: List<SentWaitlistNotification> = emptyList(),
     val loading: Boolean = true,
@@ -126,7 +152,6 @@ data class SentNotificationHistory(
 )
 
 /** Combines notification sources into one log, newest first, keeping at most [limit]. */
-/** this is really just for testing */
 fun mergeNotificationLogs(
     vararg sources: List<AppNotification>,
     limit: Int = 200

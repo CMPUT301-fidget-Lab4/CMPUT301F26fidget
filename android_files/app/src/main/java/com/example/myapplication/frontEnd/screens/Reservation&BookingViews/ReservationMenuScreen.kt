@@ -17,17 +17,31 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
 
+/** Base route for the signed-in profile's personal or hosted reservations. */
 internal const val RESERVATIONS_ROUTE = "Reservations"
+/** Base route for the administrator's global reservation categories. */
 internal const val ADMIN_RESERVATIONS_ROUTE = "AdminReservations"
+/** Administrator destination for managing default and per-campsite booking windows. */
 internal const val ADMIN_BOOKING_PERIODS_ROUTE = "AdminBookingPeriods"
 
-/** Named reservation groups shared by the menu, its navigation arguments, and the reservation list. */
+/**
+ * Reservation groups shared by the menu, navigation graph, and list filter.
+ *
+ * @property route Stable path segment used to select this category in the navigation graph.
+ * @property title Label shown for this category.
+ */
 enum class ReservationCategory(val route: String, val title: String) {
     CURRENT("current", "Current reservations"),
     PAST("past", "Past reservations"),
     CANCELLED("cancelled", "Cancelled reservations");
 
-    /** Tests whether a reservation belongs in this group at [now]. The cancelled group includes rejected and declined reservations. */
+    /**
+     * Returns whether [reservation] belongs in this group at the Alberta local time [now].
+     *
+     * Current includes pending invitations and reserved stays with a future or unspecified end.
+     * Past includes reserved stays ending at or before [now]. Cancelled groups cancellations,
+     * declines, and rejections regardless of date.
+     */
     fun includes(reservation: Reservation, now: LocalDateTime): Boolean = when (this) {
         CURRENT -> reservation.isActive(now)
         PAST -> reservation.isPast(now)
@@ -35,7 +49,16 @@ enum class ReservationCategory(val route: String, val title: String) {
     }
 }
 
-/** Opens the reservation list for the current, past, or cancelled category selected on the menu. */
+/**
+ * Shows the Current, Past, and Cancelled choices for My Reservations or admin management.
+ *
+ * Each choice opens the corresponding [ReservationScreen] with the selected category.
+ * Admin management also links to booking-period management. The navigation graph and
+ * reservation list enforce access to the admin destinations.
+ *
+ * @param navController Opens the selected destination and returns to the previous screen on Back.
+ * @param adminManagement Selects the all-reservations menu and shows Manage booking periods.
+ */
 @Composable
 fun ReservationMenuScreen(navController: NavController, adminManagement: Boolean = false) {
     val route = if (adminManagement) ADMIN_RESERVATIONS_ROUTE else RESERVATIONS_ROUTE
@@ -70,6 +93,7 @@ fun ReservationMenuScreen(navController: NavController, adminManagement: Boolean
     }
 }
 
+/** Explains the admin restriction and invokes [onBack] when the user chooses to leave. */
 @Composable
 internal fun AdminReservationAccessDenied(onBack: () -> Unit) {
     AdaptiveContent(maxWidth = AppLayout.FormWidth) {

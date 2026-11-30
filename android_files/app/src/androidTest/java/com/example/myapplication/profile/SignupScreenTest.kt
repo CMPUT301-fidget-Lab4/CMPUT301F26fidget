@@ -29,17 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * UI tests for account signup.
- *
- * Verifies:
- * 1. Empty fields prevent account creation.
- * 2. Valid information creates a user.
- * 3. Successful signup navigates to MainScreen.
- *
- * Uses in-memory state instead of Firebase.
- * No Mockito, MockK, or Espresso keyboard interaction.
- */
+/** Exercises required-field validation and successful signup navigation with an in-memory profile callback. */
 @RunWith(AndroidJUnit4::class)
 class SignupScreenTest {
 

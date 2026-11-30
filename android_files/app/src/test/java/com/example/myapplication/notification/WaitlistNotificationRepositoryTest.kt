@@ -33,7 +33,9 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import java.io.IOException
 
+/** Exercises waitlist sends around commit, replay, validation, and original-error delivery with fake Firestore writes. */
 class WaitlistNotificationRepositoryTest {
+    /** The send completes after its document write and uses server-populated timestamps. */
     @Test
     fun successWaitsForCommitAndWritesExactRecipientAndServerMetadata() = runBlocking {
         val commit = TaskCompletionSource<Unit>()
@@ -75,6 +77,7 @@ class WaitlistNotificationRepositoryTest {
         verify(fixture.db, never()).collection(WAITLIST_NOTIFICATIONS)
     }
 
+    /** An unsuccessful confirmation retains the original write exception. */
     @Test
     fun unavailableFirebaseWriteReturnsOriginalFailureWhenConfirmationAlsoFails() = runBlocking {
         val unavailable = IOException("Firestore unavailable")
@@ -85,6 +88,7 @@ class WaitlistNotificationRepositoryTest {
         assertEquals(expectedDraft, fixture.replays.single())
     }
 
+    /** Retries reuse the submission document even when the recipient display name supplied by the caller changes. */
     @Test
     fun retryUsesTheSameDocumentAndPreservesHistoryAfterRecipientRename() = runBlocking {
         val fixture = Fixture(
@@ -103,6 +107,7 @@ class WaitlistNotificationRepositoryTest {
         assertEquals(expectedDraft, fixture.replays.single())
     }
 
+    /** A valid recipient ID can be addressed without a historical display label. */
     @Test
     fun missingRecipientNameDoesNotPreventSending() = runBlocking {
         val fixture = Fixture(Tasks.forResult(Unit), recipientName = null)
@@ -112,6 +117,7 @@ class WaitlistNotificationRepositoryTest {
         assertFalse(fixture.creates.single().containsKey("recipientName"))
     }
 
+    /** The original failure remains primary, with the replay error attached for diagnosis. */
     @Test
     fun rejectedAuthorizationOrMembershipIsReportedWhenNoReplayCanCommit() = runBlocking {
         val denied = SecurityException("Send was not authorized")
@@ -125,6 +131,7 @@ class WaitlistNotificationRepositoryTest {
         assertEquals(expectedDraft, fixture.replays.single())
     }
 
+    /** Captures create and replay writes while controlling each simulated transaction result and the recipient profile name. */
     private class Fixture(vararg results: Task<Unit>, var recipientName: String? = "Alex Chen") {
         val db: FirebaseFirestore = mock(FirebaseFirestore::class.java)
         val waitlistNotifications: CollectionReference = mock(CollectionReference::class.java)
@@ -171,6 +178,7 @@ class WaitlistNotificationRepositoryTest {
         ) = repository.sendWaitlistNotification("owner", recipient, campsite, "lottery", message, id)
     }
 
+    /** Known draft data shared by send and replay assertions. */
     private companion object {
         const val submissionId = "5ae6ff40-5d01-4c35-a913-04a4757ad5d9"
         val expectedDraft = mapOf(

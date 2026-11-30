@@ -4,36 +4,27 @@ import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.GeoPoint
 
 /**
- * A campsite's address and, once it has been looked up, its coordinates.
+ * Stores the address and its optional Firestore coordinates. Registration and editing use
+ * [AddressGeocoder] to resolve new addresses and [withCoordinates] to attach the result.
  *
- * This class only holds location data. Finding coordinates for an address is
- * done by an [AddressGeocoder]. Registration looks up the new address, and the edit
- * route looks up an address when the owner changes it. Both use [withCoordinates] to
- * attach the result before asking the repository to save the listing.
+ * Claude (Anthropic) assisted with moving geocoding out of this model in November 2026.
  *
- * Outstanding issue: geoPoint uses Firestore's GeoPoint type so existing campsite
- * documents keep loading unchanged. Replacing it with [Coordinates] would remove
- * the last Firestore type here, but needs the repository to convert both ways.
- *
- * Citation: refactored with help from Claude (Anthropic), November 2026, to move
- * geocoding out of the model.
- *
- * @param address The address the owner entered.
- * @param geoPoint The address's latitude and longitude, or null if it hasn't been found.
+ * @property address The address entered on the campsite form.
+ * @property geoPoint Latitude and longitude in the persisted Firestore format, or `null` before resolution.
  */
 data class CampsiteLocation(
     var address: String = "",
     var geoPoint: GeoPoint? = null
 ) {
-    /** true once the address has coordinates. Calculated, so it isn't saved to Firestore. */
+    /** Indicates whether coordinates have been attached. This computed property is excluded from Firestore. */
     @get:Exclude
     val isValid: Boolean
         get() = geoPoint != null
 
     /**
-     * A copy of this location with the given coordinates.
+     * Returns a copy of this location with [coordinates] converted to its stored [GeoPoint] format.
      *
-     * @param coordinates The coordinates found for [address].
+     * @throws IllegalArgumentException if the latitude or longitude is outside the valid range for a [GeoPoint].
      */
     fun withCoordinates(coordinates: Coordinates): CampsiteLocation =
         copy(geoPoint = GeoPoint(coordinates.latitude, coordinates.longitude))

@@ -21,10 +21,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Exercises the campsite editor’s owner and admin paths using intercepted repository writes. */
 @RunWith(AndroidJUnit4::class)
 class CampsitePolicyEditingTest {
     @get:Rule val compose = createComposeRule()
 
+    /** Saving updated policies retains the current location and returns to the previous step. */
     @Test fun ownerCanEditRulesAndPolicyLinksWithoutChangingTheAddress() {
         val tags = listOf("Forest", "Quiet")
         val campsite = Campsite(name = "Pine", location = CampsiteLocation("Existing address"),
@@ -57,6 +59,7 @@ class CampsitePolicyEditingTest {
         }
     }
 
+    /** The admin editor can load and persist a change to a site with a different owner. */
     @Test fun adminCanOpenAndSaveEditsToAnotherOwnersCampsite() {
         val location = CampsiteLocation("Existing address")
         val campsite = Campsite(

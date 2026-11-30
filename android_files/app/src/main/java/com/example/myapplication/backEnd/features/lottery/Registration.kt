@@ -13,10 +13,7 @@ class Registration (
     var registrationEnd: LocalDateTime = LocalDateTime.now(AlbertaTime.zone),
 )
 {
-    /**
-     * Registration is open from the start time
-     * until, but not including, the end time.
-     */
+    /** Checks whether Alberta local time [now] falls in the start-inclusive, end-exclusive entry window. */
     fun registrationIsOpen(
         now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
     ): Boolean {

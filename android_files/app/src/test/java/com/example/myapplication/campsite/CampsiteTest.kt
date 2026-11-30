@@ -18,15 +18,11 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 /**
- * Local JUnit 4 tests for the Campsite model.
+ * Exercises [Campsite] defaults, tag normalization, mutable details, and Firestore getter annotations on the JVM.
  *
- * These test model defaults, stored information, mutable properties,
- * related lotteries/booking schedules, identity, and Firestore annotations.
- * They do not access Firebase or require an Android emulator.
- *
- * Updated in November 2026 for the refactored Campsite: related lotteries and
- * booking schedules are now plain non-null lists (empty by default) instead of
- * Compose state that could be null. Updated with help from Claude (Anthropic).
+ * Related lotteries and booking schedules are non-null lists and default to empty.
+ * Claude (Anthropic) assisted with updating these tests after the campsite model moved
+ * to non-null lists for related lotteries and booking schedules in November 2026.
  */
 class CampsiteTest {
 
@@ -129,6 +125,7 @@ class CampsiteTest {
         assertEquals(0.0, campsite.rating, 0.0001)
     }
 
+    /** Trimmed, case-insensitive duplicate tags preserve the spelling and order of their first occurrence. */
     @Test
     fun tagsKeepFirstSpellingAndOrder() {
         assertEquals(
@@ -220,6 +217,7 @@ class CampsiteTest {
         assertTrue(campsite.lotteryCollection.isEmpty())
     }
 
+    /** Attaching related lotteries is independent of the persisted current-lottery flag. */
     @Test
     fun changingLotteryCollection_doesNotAutomaticallyChangeInLottery() {
         campsite.lotteryCollection = listOf(makeLottery())
@@ -270,6 +268,7 @@ class CampsiteTest {
         assertTrue(campsite.bookingSchedules.isEmpty())
     }
 
+    /** The linked schedule retains the new booking after its dates are reserved. */
     @Test
     fun storedBookingSchedule_retainsBookings() {
         val schedule = makeSchedule()
@@ -322,12 +321,14 @@ class CampsiteTest {
 
     // -------------------- Firestore Annotations --------------------
 
+    /** Repository-assembled lottery relationships stay out of the serialized campsite document. */
     @Test
     fun lotteryCollection_getterIsExcludedFromFirestore() {
         val getter = Campsite::class.java.getMethod("getLotteryCollection")
         assertTrue(getter.isAnnotationPresent(Exclude::class.java))
     }
 
+    /** Related schedules have separate persistence and are excluded from campsite serialization. */
     @Test
     fun bookingSchedules_getterIsExcludedFromFirestore() {
         val getter = Campsite::class.java.getMethod("getBookingSchedules")
@@ -340,6 +341,7 @@ class CampsiteTest {
         assertFalse(getter.isAnnotationPresent(Exclude::class.java))
     }
 
+    /** The aggregate total and count remain serializable for later average updates. */
     @Test
     fun ratingTotals_areSavedToFirestore() {
         val total = Campsite::class.java.getMethod("getRatingTotal")

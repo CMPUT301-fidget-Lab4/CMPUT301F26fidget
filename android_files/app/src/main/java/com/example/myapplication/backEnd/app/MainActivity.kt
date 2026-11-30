@@ -9,7 +9,19 @@ import androidx.compose.runtime.getValue
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 
+/**
+ * Android launcher activity and host for the app's Compose navigation.
+ *
+ * Delegates Firebase session and repository setup to [AppSetup], which displays connection
+ * progress and a retry action on failure. Once setup succeeds, the activity passes the prepared
+ * repositories and current profile state to [CampsiteApp] inside [MyApplicationTheme].
+ */
 class MainActivity : ComponentActivity() {
+    /**
+     * Enables edge-to-edge display and starts Firebase setup before mounting the root graph.
+     *
+     * @param savedInstanceState Activity state used during permission prompt restoration.
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -17,6 +29,12 @@ class MainActivity : ComponentActivity() {
         AppSetup(this, savedInstanceState).start(::showApp)
     }
 
+    /**
+     * Mounts [CampsiteApp] with session repositories and the latest profile snapshot.
+     *
+     * The legacy ID callback supplies the resolved profile ID from [AppRepositories]. User
+     * writes are forwarded to [com.example.myapplication.data.firebase.UserRepository].
+     */
     private fun showApp(repositories: AppRepositories) {
         val userRepository = repositories.userRepository
         setContent {

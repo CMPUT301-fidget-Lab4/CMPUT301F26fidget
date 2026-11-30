@@ -19,6 +19,7 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+/** Display format for Alberta-local timestamps in lottery and waitlist screens. */
 internal val lotteryInfoDateFormat: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a")
 
 /**

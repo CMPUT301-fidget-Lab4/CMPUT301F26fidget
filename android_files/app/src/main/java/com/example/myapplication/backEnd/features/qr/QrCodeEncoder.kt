@@ -13,9 +13,10 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
  * so it has no Android dependency and can be unit-tested. The UI converts the matrix
  * into an image (see CampsiteQrCode).
  *
- * Citations:
- * - ZXing ("Zebra Crossing") library, Apache License 2.0, https://github.com/zxing/zxing
- * - Written with help from Claude (Anthropic), November 2026.
+ * Uses [ZXing Core 3.5.3](https://github.com/zxing/zxing/releases/tag/zxing-3.5.3) by the ZXing contributors,
+ * released January 31, 2024, under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+ *
+ * Claude (Anthropic) assisted with implementing the campsite QR encoder in November 2026.
  */
 object QrCodeEncoder {
 
@@ -23,7 +24,8 @@ object QrCodeEncoder {
      * Encodes text as a square QR code.
      *
      * @param text The text to encode.
-     * @param size Width and height of the result, in squares (pixels when drawn 1:1).
+     * @param size Requested width and height in pixels. ZXing can return a larger matrix if needed.
+     * @return A square matrix of dark and light modules, including a quiet border.
      * @throws IllegalArgumentException if the text is empty or the size isn't positive.
      */
     fun encode(text: String, size: Int = 512): BitMatrix {
@@ -32,7 +34,7 @@ object QrCodeEncoder {
 
         val hints = mapOf(
             EncodeHintType.CHARACTER_SET to "UTF-8",
-            // Medium error correction: still scans if a corner is slightly damaged
+            // Medium error correction lets the scanner recover from some data damage.
             EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
             // Quiet border around the code, in squares
             EncodeHintType.MARGIN to 2

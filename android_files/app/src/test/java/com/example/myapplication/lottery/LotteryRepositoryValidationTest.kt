@@ -226,10 +226,7 @@ class LotteryRepositoryValidationTest {
     // Lottery creation
     // ---------------------------------------------------------------
 
-    /**
-     * Cannot create a lottery if its campsite
-     * selection is empty.
-     */
+    /** Builds a listing creation request with one overridable input for each rejection case. */
     private fun createLotteryForValidation(
         lottery: Lottery,
         campsiteIds: List<String> = listOf("CampA")
@@ -309,9 +306,7 @@ class LotteryRepositoryValidationTest {
     // User joined lotteries
     // ---------------------------------------------------------------
 
-    /**
-     * Checks the new joinedLotteries list in User.
-     */
+    /** Keeps all joined lottery IDs and their campsite references in the local user record. */
     @Test
     fun userCanSeeJoinedLotteries() {
         val user = entrant("user123")
@@ -336,10 +331,7 @@ class LotteryRepositoryValidationTest {
         )
     }
 
-    /**
-     * Checks that a user can have a lottery removed
-     * from their local joinedLotteries list.
-     */
+    /** Removes the selected lottery locally while retaining other memberships. */
     @Test
     fun userJoinedLotteryCanBeRemovedLocally() {
         val user = entrant("user123")

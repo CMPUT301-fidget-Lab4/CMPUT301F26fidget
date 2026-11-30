@@ -26,8 +26,12 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 
 
 /**
- * Observes the account lookup for this device. A registered profile opens the dashboard, an
- * unregistered profile sees Sign up, and a pending or failed lookup shows its status.
+ * Observes the current Firebase-backed profile lookup before entering the app.
+ *
+ * A registered profile replaces welcome with the dashboard. An unregistered profile can
+ * open signup, and the remaining states display progress or a lookup error.
+ *
+ * @param authState State of the application profile lookup for the current session.
  */
 @Composable
 fun HomeScreen(

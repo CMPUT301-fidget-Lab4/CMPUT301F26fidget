@@ -98,6 +98,7 @@ class LeaveWaitlistScreenTests {
         verify(exactly = 1) { repository.leaveLotteryWaitlist("Pine", user, "lot", any()) }
     }
 
+    /** The callback updates the displayed membership immediately, while reversal waits for the matching repository snapshot. */
     @Test fun detailsShowsCommitBeforeListenerUpdatesAndWaitsBeforeReversingIt() {
         val repository = details(success = true, updateProjection = false)
 
@@ -122,6 +123,7 @@ class LeaveWaitlistScreenTests {
         verify(exactly = 1) { repository.joinLotteryWaitlist("Pine", user, "lot", any()) }
     }
 
+    /** After failure, the displayed join state remains and the user can attempt the same leave again. */
     @Test fun detailsFailureKeepsMembershipAndAllowsRetry() {
         details(false)
         node("leaveWaitlistButton").performScrollTo().performClick()
@@ -136,6 +138,7 @@ class LeaveWaitlistScreenTests {
         node("leaveWaitlistButton").assertDoesNotExist()
     }
 
+    /** A closed registration window does not disable the leave action before the draw. */
     @Test fun closedUndrawnLotteryCanStillBeLeft() {
         details(true, closed = true)
         node("leaveWaitlistButton").performScrollTo().performClick()
@@ -143,6 +146,7 @@ class LeaveWaitlistScreenTests {
         node("joinWaitlistButton").assertDoesNotExist()
     }
 
+    /** Completion feedback outlives the card removed by the successful leave. */
     @Test fun lotteryPageRetainsSuccessMessageAfterJoinedCardDisappears() {
         val live = mutableStateOf(listOf(lottery()))
         val liveUser = mutableStateOf(user)
@@ -159,6 +163,7 @@ class LeaveWaitlistScreenTests {
         node("lotteryInformationEmpty").assertExists()
     }
 
+    /** In-flight leave disables its button, and error completion re-enables it for retry. */
     @Test fun lotteryPagePreventsRepeatedClicksAndOffersRetryAfterFailure() {
         var result: ((Boolean) -> Unit)? = null
         var calls = 0

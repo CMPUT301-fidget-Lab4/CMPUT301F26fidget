@@ -42,15 +42,17 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
- * Displays the [campsites] supplied by either Search for campsites or View my campsites.
- * Tapping a row calls [onOpenCampsite] with the campsite's document ID.
+ * Displays the full search browser when enabled or a list of the supplied campsites.
  *
- * @param onRegisterCampsite Shows the registration button when the route supplies this action.
+ * Tapping a row opens its campsite by document ID. The list keeps draft filters separate
+ * from the applied criteria until the user chooses Apply or Reset.
+ *
+ * @param onRegisterCampsite Shows a registration action when supplied.
  * @param currentLottery Supplies each row's lottery summary.
- * @param bookingSchedules Loaded stay windows and the status of the latest availability check.
+ * @param bookingSchedules Supplies stay windows and the latest availability status.
  * @param onRetrySchedules Requests another availability check after a schedule load failure.
- * @param onBack Returns to the dashboard.
- * @param enableSearch Enables name search, shared filters, and a map for the public browse route.
+ * @param onBack Leaves this catalog destination.
+ * @param enableSearch Enables name search, shared filters, and a map for the public route.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -189,7 +191,12 @@ internal fun CampsiteListRow(
     }
 }
 
-/** Explains how loading, cached schedules or a refresh failure affect the date filter. Returns null for a current catalog. */
+/**
+ * Explains a loading, cached, or failed availability check when the date filter is active.
+ *
+ * @receiver The schedule catalog and its most recent load status.
+ * @return Status text, or null for a current catalog.
+ */
 internal fun BookingScheduleRepository.Catalog.availabilityMessage(): String? = when {
     error != null && schedules == null -> "Couldn't verify date availability. Showing matches without date filtering."
     error != null -> "Couldn't refresh date availability. Showing previously loaded matches."
@@ -218,7 +225,7 @@ private val CampsiteFilterSaver = listSaver<CampsiteFilter, String>(
     }
 )
 
-/** Every word typed must appear somewhere in the campsite's address. */
+/** Matches every nonblank, comma- or space-delimited query word against the address, ignoring case. */
 internal fun matchesLocation(campsite: Campsite, query: String): Boolean {
     val words = query.lowercase().split(Regex("[\\s,]+")).filter { it.isNotBlank() }
     if (words.isEmpty()) return true
@@ -226,7 +233,7 @@ internal fun matchesLocation(campsite: Campsite, query: String): Boolean {
     return words.all { it in address }
 }
 
-/** Campsite holds at least the requested number of people. */
+/** Applies the inclusive capacity minimum. A null minimum leaves capacity unrestricted. */
 internal fun matchesCapacity(campsite: Campsite, minimum: Int?): Boolean =
     minimum == null || campsite.occupancy >= minimum
 

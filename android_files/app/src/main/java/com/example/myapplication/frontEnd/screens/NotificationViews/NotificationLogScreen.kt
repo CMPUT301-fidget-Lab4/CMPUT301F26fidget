@@ -36,12 +36,13 @@ import java.util.Locale
 private val logTimeFormat = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a", Locale.CANADA)
 
 /**
- * Admin-only log of the most recent notifications in the app, newest first.
- * Each entry shows its title, message, recipient, time and whether it has been read.
+ * Observes the recent notification log for an administrator and releases the listener on exit.
  *
- * @param users Loaded profiles, used to show recipient names.
- * @param notificationRepository Source of the log.
- * @param onBack Called when Back is pressed.
+ * A listener error produces a retryable message. Retry starts a fresh query.
+ *
+ * @param users Loaded profiles used to display recipient names.
+ * @param notificationRepository Source of the newest-first notification log.
+ * @param onBack Returns to the previous destination.
  */
 @Composable
 fun NotificationLogScreen(

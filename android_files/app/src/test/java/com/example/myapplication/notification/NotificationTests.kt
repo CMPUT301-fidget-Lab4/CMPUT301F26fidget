@@ -5,6 +5,7 @@ import com.example.myapplication.features.notification.buildResultNotifications
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Checks lottery result notice generation and default unread state using in-memory models. */
 class NotificationTests {
 
     @Test
@@ -22,6 +23,7 @@ class NotificationTests {
         assertEquals(result.size, result.map { it.userId }.distinct().size)
     }
 
+    /** Rebuilding the same lottery outcome yields the same recipient document ID. */
     @Test
     fun idsAreDeterministic() {
         val first = buildResultNotifications("L1", "Camp", listOf("a"), listOf("a"))

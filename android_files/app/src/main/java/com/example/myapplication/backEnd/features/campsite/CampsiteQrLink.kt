@@ -5,29 +5,25 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 
 /**
- * The text stored in a campsite's QR code, and how to read it back
- * (US 02.02.01, US 01.12.01).
+ * Encodes and decodes the campsite ID path in a campsite QR payload (US 02.02.01, US 01.12.01).
  *
- * A code holds a link like "fidget://campsite/Pine%20Ridge". Campsite names are
- * unique (they are the campsites' document IDs), so every campsite gets a unique code.
+ * For example, `fidget://campsite/Pine%20Ridge` identifies the document named `Pine Ridge`.
+ * The scanner decodes the payload before passing the ID to [resolveCampsiteScan]. Existing
+ * printed codes therefore rely on the continued use of the campsite name as its document ID.
  *
- * Plain Kotlin with no Android, Firebase or UI dependencies, so it can be unit-tested.
- *
- * Outstanding issue: codes contain the campsite name. If campsites move to generated
- * IDs, as the TA suggested, printed codes would need to be regenerated.
- *
- * Citation: written with help from Claude (Anthropic), November 2026.
+ * Claude (Anthropic) assisted with implementing QR payload encoding and decoding in November 2026.
  */
 object CampsiteQrLink {
 
-    /** Every campsite code starts with this. */
+    /** Prefix that identifies the app-specific campsite QR format. */
     const val PREFIX = "fidget://campsite/"
 
     /**
      * The text to put in a campsite's QR code.
      *
      * @param campsiteName The campsite's name, which is also its document ID.
-     * @throws IllegalArgumentException if the name is blank or contains "/".
+     * @return A UTF-8 URL-encoded campsite link.
+     * @throws IllegalArgumentException if the name is blank or contains `/`.
      */
     fun forCampsite(campsiteName: String): String {
         require(campsiteName.isNotBlank() && '/' !in campsiteName) { "Invalid campsite name." }
@@ -71,10 +67,10 @@ sealed interface CampsiteScanResult {
     /** Something was scanned, but it isn't a campsite code. */
     data object NotACampsiteCode : CampsiteScanResult
 
-    /** A valid campsite code, but no campsite has that name any more. */
+    /** A valid code whose campsite was absent from the supplied lookup. */
     data class CampsiteMissing(val campsiteName: String) : CampsiteScanResult
 
-    /** A valid code for an existing campsite. */
+    /** A parsed campsite ID that passed the lookup, or was accepted without a lookup. */
     data class Found(val campsiteName: String) : CampsiteScanResult
 }
 
@@ -84,7 +80,8 @@ sealed interface CampsiteScanResult {
  * @param contents The scanned text, or null if nothing was scanned.
  * @param campsiteExists Checks whether a campsite with this name exists, or null to skip
  * the check (the details screen then shows its own "Campsite not found" message).
- * @param permissionDenied true if the scanner reported that camera permission was refused.
+ * @param permissionDenied Whether the scanner reported denied camera permission when no payload was returned.
+ * @return The scan outcome used to show feedback or open the campsite details.
  */
 fun resolveCampsiteScan(
     contents: String?,

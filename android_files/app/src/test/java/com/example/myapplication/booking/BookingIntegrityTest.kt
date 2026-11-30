@@ -25,10 +25,12 @@ import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.`when`
 import java.time.LocalDateTime
 
+/** Exercises schedule deserialization, night-by-night capacity, and reservation cancellation across lotteries. */
 class BookingIntegrityTest {
     private val start = LocalDateTime.of(2099, 7, 1, 0, 0)
     private val end = start.plusDays(1)
 
+    /** Cancelling a stay releases only its booking, even when another lottery has a schedule for the same campsite. */
     @Test
     fun cancellationCannotReleaseAnotherLotterysBooking() {
         val db = mock(FirebaseFirestore::class.java)
@@ -90,6 +92,7 @@ class BookingIntegrityTest {
         assertEquals(emptyList<Any>(), writtenSchedule["bookings"])
     }
 
+    /** Fails closed on malformed rows so dropping a row cannot create apparent capacity. */
     @Test
     fun malformedBookingEntryMakesScheduleUnreadable() {
         val snapshot = scheduleSnapshot("lottery", listOf(booking(), "invalid booking row"))
@@ -98,6 +101,7 @@ class BookingIntegrityTest {
             BookingScheduleRepository.fromSnapshot(snapshot))
     }
 
+    /** Distinguishes a legacy document without booking data from an explicitly corrupt booking field or document identity. */
     @Test
     fun omittedLegacyBookingsAreEmptyButNullOrMismatchedIdentityIsInvalid() {
         val legacy = scheduleSnapshot("lottery", bookings = null)
@@ -110,6 +114,7 @@ class BookingIntegrityTest {
         assertNull(BookingScheduleRepository.fromSnapshot(mismatched))
     }
 
+    /** An interior full night defeats an otherwise available date range, while its checkout boundary remains bookable. */
     @Test
     fun fullNightBetweenAvailableEndpointsBlocksTheWholeStay() {
         val campsite = "camp"

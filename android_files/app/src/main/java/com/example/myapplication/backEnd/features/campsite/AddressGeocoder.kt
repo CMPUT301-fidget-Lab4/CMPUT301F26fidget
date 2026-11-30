@@ -1,26 +1,20 @@
 package com.example.myapplication.features.campsite
 
 /**
- * Finds the coordinates of an address.
+ * Looks up the coordinates of a campsite address independently of the platform geocoder.
  *
- * This is the only thing the rest of the app knows about geocoding. The real
- * implementation (AndroidAddressGeocoder) uses Android's Geocoder; tests can use
- * a fake that returns fixed coordinates, and a different service (for example a
- * web API) could be swapped in without changing the models or screens.
+ * Registration and editing use this contract before attaching coordinates to [CampsiteLocation].
  *
- * Citation: written with help from Claude (Anthropic), November 2026.
+ * Claude (Anthropic) assisted with drafting the geocoding interface in November 2026.
+ *
+ * @see com.example.myapplication.data.geocoding.AndroidAddressGeocoder
  */
 interface AddressGeocoder {
 
     /**
-     * Looks up an address.
+     * Looks up the coordinates of [address], suspending while the lookup runs.
      *
-     * Suspends while the lookup runs, so call it from a coroutine (for example
-     * a controller's scope), never directly while drawing the UI.
-     *
-     * @param address The address to look up.
-     * @return The coordinates, or null if the address can't be found or the
-     * service is unavailable.
+     * @return Coordinates for the matching address, or `null` if it cannot be resolved.
      */
     suspend fun findCoordinates(address: String): Coordinates?
 }
@@ -28,8 +22,8 @@ interface AddressGeocoder {
 /**
  * A latitude and longitude, independent of any database or map library.
  *
- * @param latitude Degrees north (negative for south).
- * @param longitude Degrees east (negative for west).
+ * @property latitude Degrees north (negative for south).
+ * @property longitude Degrees east (negative for west).
  */
 data class Coordinates(
     val latitude: Double,

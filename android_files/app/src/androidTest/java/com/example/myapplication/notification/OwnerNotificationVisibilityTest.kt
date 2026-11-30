@@ -11,6 +11,7 @@ import com.example.myapplication.features.notification.WAITLIST_NOTIFICATION_TYP
 import org.junit.Rule
 import org.junit.Test
 
+/** Checks recipient inbox visibility for owner messages and administrator-only access to the combined log. */
 class OwnerNotificationVisibilityTest {
 
     @get:Rule val composeRule = createComposeRule()
@@ -85,6 +86,7 @@ class OwnerNotificationVisibilityTest {
         composeRule.onNodeWithText("Reservation confirmed").assertExists()
     }
 
+    /** Separate recipient records remain individually visible in the administrative log. */
     @Test fun admin_seesEachRecipientOfAWaitlistMessage() {
         showAdminLog(true, waitlistMessage, waitlistMessageForSecondEntrant)
         composeRule.onNodeWithText("To: entrant1").assertExists()

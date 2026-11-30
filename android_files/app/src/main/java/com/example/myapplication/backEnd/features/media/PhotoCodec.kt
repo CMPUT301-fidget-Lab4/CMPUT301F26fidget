@@ -11,12 +11,21 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlin.math.max
 
-/** Converts between a picker URI, a compact Base64 JPEG, and a display bitmap. */
+/** Encodes picked campsite and profile images for inline Firestore storage and decodes them for display. */
 internal object PhotoCodec {
     private const val JPEG_QUALITY = 70
-    private const val MAX_ENCODED_LENGTH = 700_000 // well under Firestore's 1 MiB document limit
+    /** Encoded size ceiling that leaves room for other fields in the Firestore document. */
+    private const val MAX_ENCODED_LENGTH = 700_000
 
-    /** Shrinks the picked image and returns it as a Base64 JPEG string, or null if it can't be used. */
+    /**
+     * Reads a picked image, downscales it, and applies any supported EXIF orientation before JPEG compression.
+     * Performs synchronous content I/O and decoding. Call it from a background dispatcher.
+     *
+     * @param context Context whose content resolver can open [uri].
+     * @param uri Picker URI to read.
+     * @param maxSide Positive maximum width or height in pixels. Smaller images retain their dimensions.
+     * @return Single-line Base64 JPEG, or `null` on read or encoding failure or if the result exceeds [MAX_ENCODED_LENGTH].
+     */
     fun encode(context: Context, uri: Uri, maxSide: Int): String? {
         return try {
             val resolver = context.contentResolver

@@ -1,5 +1,7 @@
 # Lottery and notification refactor
 
+This note records the original refactor and its verification. The current implementation uses `AppSetup` for foreground work and reacts to snapshot changes and registration deadlines. Firestore rules now live in the repository, and the delivery queue uses `notifications/system/pendingDraws`. [Current architecture](../android_files/app/src/main/java/com/example/myapplication/backEnd/app/AppSetup.kt) · [Firestore rules](../firestore.rules) · [Notification migration](../scripts/notification-migration.md)
+
 ## Original execution flow
 
 The root Compose tree installed `AppEffects` to request Android notification permission, subscribe to unread inbox documents, display alerts, refresh lottery references when profiles changed, and release repository listeners. That same composable started a minute-based loop that queried Firestore for active campsites and asked `LotteryRepository` to draw.
@@ -16,7 +18,7 @@ Owners initiate schedule creation and editing through lottery forms. Campsite re
 
 The refactor follows the booking design’s split between business decisions, storage, and lifecycle ownership. It also applies its transaction pattern to each draw and to each group of notification recipients. Existing booking issues include overlapping schedule listeners, read methods that collapse some storage and parsing failures, and a reservation transaction that can rewrite a schedule even when the booking list stays the same. Booking operations retain their existing entry points and data schema. [Firestore transaction behavior](https://firebase.google.com/docs/firestore/manage-data/transactions)
 
-## Updated execution flow
+## Execution flow at the refactor
 
 1. `MainActivity` starts the minute-based draw check and notification coroutines at Android lifecycle state `STARTED`. They are cancelled when the activity stops and recreated when it starts again. The activity also owns the permission prompt and repository teardown. A new permission grant refreshes the current profile’s unread subscription. [Android lifecycle behavior](https://developer.android.com/reference/androidx/lifecycle/RepeatOnLifecycleKt) · [Notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
 2. `LotteryRepository` uses its existing collection-group listener to identify current documents and group them by lottery ID. The check offers each due lottery one transaction per pass. Drawn lotteries with visible stale campsite flags are also checked. The transaction rereads the canonical copy, verifies the current IDs of participating copies, checks campsite flags and the Alberta registration deadline, and skips replaced, open, inactive or already-drawn lotteries. A previously drawn lottery can clear verified stale flags without writing new results.
@@ -49,7 +51,7 @@ Paths below are relative to the Android app source roots.
 - `:app:compileDebugAndroidTestKotlin` and `:app:assembleDebug` succeeded. Instrumentation tests were compiled. Android device/emulator tests and live Firestore integration were not run.
 - The new JVM tests exercise the production transaction bodies with simulated Firestore reads, staged writes and retries. Android alert acknowledgment is tested with an injected posting callback.
 
-## Remaining limits
+## Limits recorded at the refactor
 
 - Draw checks and delivery run on an active Android client and need Firestore connectivity. With all clients stopped, a due lottery waits for a client to reopen the app. Loaded listings are checked on the minute cycle. Initial snapshots arriving after the first check can add up to one interval. The client clock still determines eligibility.
 - Both delivery listeners wait for server-confirmed snapshots. A notification pending on the device waits for connectivity to resume. Android posting and Firestore acknowledgment are separate writes. A process death after posting and before acknowledgment can allow the alert to be shown again.

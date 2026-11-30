@@ -237,6 +237,7 @@ class RegisterCampsiteTests {
             .assertExists()
     }
 
+    /** Exercises add, remove, and duplicate handling before verifying the normalized tags on the saved campsite. */
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun ownerCanAddAndRemoveTagsBeforeRegistering() {

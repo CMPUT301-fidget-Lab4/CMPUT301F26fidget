@@ -31,10 +31,14 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import com.google.android.gms.tasks.Task
 
 /**
- * Shows the current user's profile image, role, contact details and lottery alert preference.
- * Saving sends the edited and original profiles to [onUpdateUser]. Confirming deletion calls
- * [onDeleteUser] and clears the back stack after the task succeeds. A missing [userProfile]
- * shows a link back to the dashboard.
+ * Shows the profile's saved contact details, image, role, and lottery alert preference.
+ *
+ * Editing starts from the latest profile. A successful save closes the editor, and a successful
+ * deletion clears the graph back stack and returns to welcome.
+ *
+ * @param userProfile Current profile. If absent, the screen offers a return to the dashboard.
+ * @param onUpdateUser Persists an edited profile against the original profile captured when editing began.
+ * @param onDeleteUser Returns the task for the confirmed profile deletion.
  */
 @Composable
 fun ProfileScreen(

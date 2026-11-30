@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Checks aggregate notification-log ordering, limits, and titles across system and owner notices. */
 class NotificationLogMergeTest {
 
     private fun n(id: String, at: Long, type: String = "LOSE") =

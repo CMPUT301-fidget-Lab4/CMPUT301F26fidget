@@ -48,21 +48,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Lists every conversation the user is part of, newest first.
+ * Observes the signed-in profile's messages and groups them by reservation, newest thread first.
  *
- * A conversation is all the messages about one reservation. Each row shows
- * the other person's name and photo, and the latest message from either participant.
- * Tapping a row opens [ConversationScreen].
+ * A row previews the latest message and highlights incoming unread messages. Selecting one
+ * opens [ConversationScreen]. The listener is removed when the list leaves composition,
+ * and administrators can open [MessageLogScreen].
  *
- * Admins also get a button to the owner message log ([MessageLogScreen]).
- *
- * New conversations are started from a reservation on the reservations screen,
- * since every message has to belong to a reservation.
- *
- * @param navController Used to open conversations and go back.
- * @param user The logged-in user.
- * @param findUser Looks up a user by device ID, for showing names and photos.
- * @param messageRepository Loads the user's messages.
+ * @param findUser Resolves the other participant's name and photo by application profile ID.
+ * @param messageRepository Message listener source for the current profile.
  */
 @Composable
 fun ConversationListScreen(
@@ -80,7 +73,6 @@ fun ConversationListScreen(
 
     var messages by remember(user.deviceID, messageRepository) { mutableStateOf<List<Message>>(emptyList()) }
 
-    // Listen while the screen is open
     DisposableEffect(user.deviceID, messageRepository) {
         val registration = messageRepository.listenToUserMessages(user.deviceID) { messages = it }
         onDispose { registration.remove() }
@@ -130,9 +122,7 @@ fun ConversationListScreen(
     }
 }
 
-/**
- * One conversation in the list.
- */
+/** Opens one reservation thread and emphasizes its title when it contains unread messages. */
 @Composable
 private fun ConversationRow(
     name: String,
@@ -173,6 +163,7 @@ private fun ConversationRow(
     }
 }
 
+/** Decodes the participant photo off the UI thread and uses a placeholder if decoding fails. */
 @Composable
 private fun ConversationAvatar(image: String) {
     val bitmap by key(image) {

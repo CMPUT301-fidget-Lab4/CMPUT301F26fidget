@@ -44,8 +44,13 @@ private val accountTypeOptions = listOf(
 )
 
 /**
- * Collects a role and contact details, then passes a [User] with this device's Android ID to
- * [onAddUser]. Submitting opens the dashboard and removes signup from the back stack.
+ * Collects a role and contact details for a new application profile.
+ *
+ * After the required fields are filled, submission calls [onAddUser] and opens the dashboard
+ * before the asynchronous write completes. Navigation clears welcome and signup from the stack.
+ *
+ * @param onAddUser Submits the assembled profile for persistence.
+ * @param getAndroidId Supplies the application's session profile ID for the new [User].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -127,7 +132,6 @@ fun Signup(
                     }
                     onAddUser(User(userType, userName, userEmail, userPhoneNumber, getAndroidId(context)))
                     navController.navigate("MainScreen") {
-                        // Completed signup must not remain reachable with Back.
                         popUpTo("HomeScreen") { inclusive = true }
                         launchSingleTop = true
                     }

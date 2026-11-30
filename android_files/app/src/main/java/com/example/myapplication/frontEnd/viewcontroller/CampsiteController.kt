@@ -34,14 +34,29 @@ internal class CampsiteController(
     private val feedbackRepository: FeedbackRepository? = null,
     private val findUser: (String) -> User? = { null }
 ) {
+    /** Observable campsite data and availability catalog for the current flow. */
     val snapshots get() = campsiteRepository.snapshots
+    /** Observable lottery data, when waitlist operations are configured for this flow. */
     val lotterySnapshots get() = lotteryRepository?.snapshots
 
+    /**
+     * Catalog state supplied to a public or owned list.
+     *
+     * @property campsites Visible records keyed by Firestore campsite ID.
+     * @property bookingSchedules Shared availability catalog used by date filters.
+     */
     data class ListState(
         val campsites: Map<String, Campsite>,
         val bookingSchedules: BookingScheduleRepository.Catalog
     )
 
+    /**
+     * Combines the campsite selection, waitlist presentation, and editing access for the route.
+     *
+     * @property campsite Selected record, or null when the snapshot does not contain the route ID.
+     * @property waitlist Waitlist presentation for the viewer, if they are eligible to enter lotteries.
+     * @property canEdit Whether to show campsite management controls.
+     */
     data class DetailsState(
         val campsite: Campsite?,
         val waitlist: CampsiteWaitlistState?,
@@ -55,6 +70,7 @@ internal class CampsiteController(
     fun listState(snapshot: CampsiteRepository.Snapshot, user: User?, ownedOnly: Boolean): ListState =
         ListState(visibleCampsites(snapshot.campsitesMap, user, ownedOnly), snapshot.bookingSchedules)
 
+    /** Resolves the owner index against the catalog and skips stale IDs or records with another owner. */
     private fun visibleCampsites(
         campsites: Map<String, Campsite>,
         user: User?,
@@ -71,6 +87,13 @@ internal class CampsiteController(
         }
     }
 
+    /**
+     * Builds the details state from the current catalog and lottery listener status.
+     *
+     * @param name The campsite name used as the Firestore document ID.
+     * @param lotterySnapshot Optional listener state for distinguishing loading and refresh failures.
+     * @return Display data for the details screen, including whether it can offer editing.
+     */
     fun detailsState(
         snapshot: CampsiteRepository.Snapshot,
         lotterySnapshot: LotteryRepository.Snapshot?,
@@ -93,13 +116,15 @@ internal class CampsiteController(
     /** Campsite owners and admins may register a new site. */
     fun canRegister(user: User?): Boolean = user?.userType == "campsite owner" || user?.userType == "admin"
 
+    /** Compares the campsite owner ID with the current application profile ID. */
     private fun isOwner(campsite: Campsite?, user: User?): Boolean =
         campsite != null && user != null && campsite.ownerID == user.deviceID
 
+    /** Accepts the admin role after trimming whitespace and ignoring case. */
     private fun isAdmin(user: User?): Boolean =
         user?.userType?.trim().equals("admin", ignoreCase = true)
 
-    /** Matches the owners and admins who can update this campsite in Firestore. */
+    /** Shows management actions for an existing campsite to admins and its campsite owner. */
     fun canManageCampsite(campsite: Campsite?, user: User?): Boolean =
         campsite != null && (isAdmin(user) ||
             (user?.userType?.trim().equals("campsite owner", ignoreCase = true) && isOwner(campsite, user)))
@@ -108,7 +133,7 @@ internal class CampsiteController(
     fun editableCampsite(name: String, user: User?): Campsite? =
         findCampsite(name)?.takeIf { canManageCampsite(it, user) }
 
-    /** Rechecks edit access before passing the encoded photo to the repository. */
+    /** Submits an encoded photo update only if the current record still permits editing. */
     fun updatePhoto(name: String, user: User?, photo: String) {
         if (editableCampsite(name, user) != null) campsiteRepository.updateCampsitePhoto(name, photo)
     }
@@ -128,9 +153,12 @@ internal class CampsiteController(
     )
 
     /**
-     * Validates the registering user's role and the draft, then resolves the street address.
+     * Validates the registering profile and draft, then resolves the street address.
+     *
      * The repository creates the campsite and records its ID on the owner's profile in one
-     * transaction. Returns after that write succeeds so the flow can safely close the form.
+     * transaction. This function suspends until the write completes so the flow can close on success.
+     *
+     * @throws IllegalArgumentException If the role, fields, occupancy, campsite name, or address is invalid.
      */
     suspend fun registerCampsite(user: User?, draft: RegistrationDraft) {
         require(user != null && canRegister(user)) { "Only campsite owners can register a campsite" }
@@ -162,9 +190,15 @@ internal class CampsiteController(
     }
 
     /**
-     * Checks that [user] can manage [campsiteName] and validates the editor's raw field values.
-     * Reuses the coordinates when the address is unchanged. A new address must resolve before
-     * the repository saves the details. Validation and write errors travel back to the form.
+     * Validates editor fields and waits for the updated details to be saved.
+     *
+     * Changing the address requires geocoding and a second access check before submitting the
+     * edit. Keeping the same address reuses the stored location.
+     *
+     * @param campsiteName Document ID of the campsite being edited.
+     * @param occupancy Raw input that must parse as a positive whole number.
+     * @param tags User-supplied tags, normalized before persistence.
+     * @throws IllegalArgumentException If editing is denied or the details or address are invalid.
      */
     suspend fun saveCampsiteEdits(
         campsiteName: String,
@@ -199,13 +233,18 @@ internal class CampsiteController(
         ).await()
     }
 
-    /** Both campsite forms accept a positive whole number for maximum occupancy. */
+    /**
+     * Parses the shared occupancy input of both campsite forms.
+     *
+     * @throws IllegalArgumentException If [text] does not contain a positive whole number.
+     */
     private fun positiveOccupancy(text: String): Int {
         val occupancy = text.trim().toIntOrNull()
         require(occupancy != null && occupancy > 0) { "Maximum occupancy must be a positive number" }
         return occupancy
     }
 
+    /** Tracks the current write and its confirmed membership until the listener catches up. */
     private var waitlistOperation by mutableStateOf<WaitlistOperation?>(null)
 
     /**
@@ -362,9 +401,12 @@ internal class CampsiteController(
         private var ratings by mutableStateOf(emptyList<Rating>())
         private var message by mutableStateOf<CampsiteFeedbackState.Message?>(null)
         private var submitting by mutableStateOf(false)
+        /** Separates a pending check-in lookup from a successful empty result or a listener failure. */
         private var checkInResult by mutableStateOf<Result<LocalDateTime?>?>(null)
+        /** Guards late Firestore callbacks after the feedback section has disposed its listeners. */
         private var active = false
 
+        /** Eligible reservation check-in in Alberta local time, when the listener has resolved one. */
         val checkIn: LocalDateTime? get() = checkInResult?.getOrNull()
 
         /** A reserved stay at this campsite must have started before the viewer can post. */
@@ -378,6 +420,7 @@ internal class CampsiteController(
         private val canReply: Boolean
             get() = canManageCampsite(findCampsite(campsiteName), user)
 
+        /** Combines live feedback, resolved author names, and the latest viewer eligibility and result. */
         val state: CampsiteFeedbackState
             get() {
                 val authorIds = reviews.flatMap { it.replies.keys + it.entrantId } + ratings.map { it.entrantId }
@@ -407,9 +450,9 @@ internal class CampsiteController(
             }
 
         /**
-         * Starts both Firestore listeners and checks the viewer's reservation. The flow calls
-         * the returned function when the section leaves composition, so later callbacks for
-         * this campsite or viewer cannot change the feedback shown on screen.
+         * Starts the feedback listeners and observes the viewer's reservation check-in when signed in.
+         *
+         * @return Cleanup callback that detaches the listeners and disables updates when the section leaves composition.
          */
         fun observe(): () -> Unit {
             active = true
@@ -431,6 +474,7 @@ internal class CampsiteController(
             }
         }
 
+        /** Reevaluates posting eligibility against Alberta local time while this feedback session is active. */
         fun refreshCheckIn() {
             if (active) canSubmit = checkIn?.let { !LocalDateTime.now(AlbertaTime.zone).isBefore(it) } == true
 
@@ -438,7 +482,7 @@ internal class CampsiteController(
 
 
 
-        /** Saves the viewer's stars and optional review after rechecking stay eligibility. */
+        /** Submits the viewer's stars and optional review while the latest eligibility state permits posting. */
         fun submitFeedback(stars: Int, draft: String) {
             if (!active || !canSubmit || user == null || submitting) return
             submitting = true
@@ -449,6 +493,12 @@ internal class CampsiteController(
             }
         }
 
+        /**
+         * Submits an administrator edit for the selected rating or review.
+         *
+         * @param stars Replacement rating, or null when no stars are supplied.
+         * @param onResult Receives an error message, or null when the repository saves the edit.
+         */
         fun editFeedback(rating: Rating?, review: Review?, stars: Int?, text: String, onResult: (String?) -> Unit) {
             if (!active || !canModerate || user == null) {
                 onResult("Only admins can edit another entrant's feedback.")
@@ -460,6 +510,11 @@ internal class CampsiteController(
             }
         }
 
+        /**
+         * Sets or clears the signed-in viewer's like on the selected review.
+         *
+         * @param onResult Receives an error message, or null on success.
+         */
         fun setReviewLike(reviewId: String, liked: Boolean, onResult: (String?) -> Unit) {
             if (!active || user == null) {
                 onResult("Sign in to like a review.")
@@ -468,6 +523,11 @@ internal class CampsiteController(
             repository.setReviewLike(user, reviewId, liked, onResult)
         }
 
+        /**
+         * Saves a review reply for the active campsite owner or an administrator.
+         *
+         * @param onResult Receives an error message, or null on success.
+         */
         fun saveReviewReply(reviewId: String, text: String, onResult: (String?) -> Unit) {
             if (!active || user == null || !canReply) {
                 onResult("Only the campsite owner or an admin can reply.")
@@ -476,6 +536,7 @@ internal class CampsiteController(
             repository.saveReviewReply(user, reviewId, text, onResult)
         }
 
+        /** Publishes a result message only while the feedback section is observing this campsite. */
         private fun showResult(error: String?, confirmation: String) {
             if (active) message = CampsiteFeedbackState.Message(error ?: confirmation, isError = error != null)
         }

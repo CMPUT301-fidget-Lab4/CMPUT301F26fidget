@@ -32,8 +32,8 @@ The app stores notifications and their delivery queue under `notifications`. Fir
 
 ## Local verification
 
-Point `FIRESTORE_EMULATOR_HOST` at `127.0.0.1:8190` and use a `demo-` project ID to run the migration against a local emulator. The migration test uses isolated demo records and verifies that conflicts keep the original documents intact.
+Point `FIRESTORE_EMULATOR_HOST` at `127.0.0.1:8190` and use a `demo-` project ID to run the migration script against a local emulator. The automated test supplies this setting to the script, creates isolated demo records, and verifies that conflicts keep the original documents intact. Run it with the Firestore emulator from the repository root.
 
 ```powershell
-node --test firebase-tests/notification-migration.test.mjs
+firebase emulators:exec --project demo-waitlist-notifications --only firestore 'node --test firebase-tests/notification-migration.test.mjs'
 ```

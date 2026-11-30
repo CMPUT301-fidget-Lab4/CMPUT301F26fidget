@@ -9,10 +9,9 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Tests for AlbertaTime.
+ * Verifies the fixed UTC−06:00 offset used by [AlbertaTime] for app decisions.
  *
- * Alberta uses a fixed UTC-06:00 offset all year, so these tests check the offset itself,
- * that it never changes in summer or winter, and that date and time conversions come out right.
+ * Date-boundary, DST-transition, and round-trip cases protect this application convention.
  */
 class AlbertaTimeTest {
 
@@ -24,7 +23,7 @@ class AlbertaTimeTest {
         assertEquals("-06:00", AlbertaTime.zone.id)
     }
 
-    /** Midnight UTC is 6 PM the day before in Alberta. */
+    /** Midnight UTC maps to 18:00 the previous day at the app offset. */
     @Test
     fun midnightUtcIsSixPmThePreviousDay() {
         val time = LocalDateTime.ofInstant(Instant.parse("2026-11-12T00:00:00Z"), AlbertaTime.zone)
@@ -32,7 +31,7 @@ class AlbertaTimeTest {
         assertEquals(LocalDateTime.of(2026, 11, 11, 18, 0), time)
     }
 
-    /** 06:00 UTC is exactly midnight in Alberta. */
+    /** 06:00 UTC is midnight at the app offset. */
     @Test
     fun sixAmUtcIsMidnightInAlberta() {
         val time = LocalDateTime.ofInstant(Instant.parse("2026-11-12T06:00:00Z"), AlbertaTime.zone)
@@ -48,7 +47,7 @@ class AlbertaTimeTest {
         assertEquals(LocalDateTime.of(2026, 11, 11, 23, 59), time)
     }
 
-    /** The clocks do not change in November, so the hour does not repeat or jump. */
+    /** The app’s fixed offset advances normally across Alberta’s November clock-change date. */
     @Test
     fun novemberDoesNotFallBackAnHour() {
         val before = LocalDateTime.ofInstant(Instant.parse("2026-11-01T07:30:00Z"), AlbertaTime.zone)
@@ -58,7 +57,7 @@ class AlbertaTimeTest {
         assertEquals(LocalDateTime.of(2026, 11, 1, 2, 30), after)
     }
 
-    /** The clocks do not change in March either, so there is no skipped hour. */
+    /** The app’s fixed offset includes the hour skipped by local daylight saving time in March. */
     @Test
     fun marchDoesNotSpringForwardAnHour() {
         val before = LocalDateTime.ofInstant(Instant.parse("2027-03-14T08:30:00Z"), AlbertaTime.zone)
@@ -101,7 +100,7 @@ class AlbertaTimeTest {
         assertEquals(local, backAgain)
     }
 
-    /** A local Alberta time converts to the right UTC instant. */
+    /** A local timestamp at the app offset converts to the expected UTC instant. */
     @Test
     fun localTimeConvertsToTheCorrectUtcInstant() {
         val local = LocalDateTime.of(2026, 11, 11, 18, 0)
@@ -109,7 +108,7 @@ class AlbertaTimeTest {
         assertEquals(Instant.parse("2026-11-12T00:00:00Z"), local.atZone(AlbertaTime.zone).toInstant())
     }
 
-    /** LocalDateTime.now with a fixed clock uses the Alberta offset. */
+    /** A fixed clock at the app offset gives a deterministic local date and time. */
     @Test
     fun nowUsesTheAlbertaOffsetWithAFixedClock() {
         val clock = Clock.fixed(Instant.parse("2027-02-03T03:15:00Z"), AlbertaTime.zone)

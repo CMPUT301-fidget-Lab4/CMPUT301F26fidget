@@ -65,13 +65,7 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 
-/**
- * Test class to verify the campsite details screen.
- *
- * Tests that every detail of a campsite is shown, that optional details (tags and rules) are only
- * shown when filled in, that the rating and lottery status read correctly, that a photo is shown
- * when there is one, and that a missing campsite shows an error message.
- */
+/** Exercises campsite detail rendering, current-lottery entry, feedback controls, and listener cleanup. */
 @RunWith(AndroidJUnit4::class)
 class CampsiteDetailsTests {
     @get:Rule
@@ -100,6 +94,14 @@ class CampsiteDetailsTests {
         return campsite
     }
 
+    /**
+     * Creates a campsite controller with a catalog shared by both lookup and snapshot reads.
+     *
+     * @param sites The fixture catalog keyed by campsite ID.
+     * @param feedbackRepository Optional feedback operations to observe.
+     * @param lotteryRepository Optional lottery operations to observe.
+     * @return A controller configured for the scenario.
+     */
     private fun controllerFor(
         sites: Map<String, Campsite>,
         feedbackRepository: FeedbackRepository? = null,
@@ -116,6 +118,12 @@ class CampsiteDetailsTests {
         )
     }
 
+    /**
+     * Mounts campsite details for the fixture ID, including the missing-site case.
+     *
+     * @param campsite The record to make available, or null for an absent campsite.
+     * @param user The signed-in viewer, if present.
+     */
     private fun showScreen(campsite: Campsite?, user: User? = null) {
         val sites = listOfNotNull(campsite).associateBy { it.name }
         val controller = controllerFor(sites)
@@ -124,6 +132,7 @@ class CampsiteDetailsTests {
         }
     }
 
+    /** A check-in snapshot enables rating and review writes, and leaving the screen releases all feedback listeners. */
     @Test
     fun feedbackOpensWhenCheckInMovesToAnActiveStayAndListenersCloseOnExit() {
         val campsite = makeCampsite()
@@ -204,6 +213,7 @@ class CampsiteDetailsTests {
         }
     }
 
+    /** The owner can update their like and reply from the review card. */
     @Test
     fun campsiteOwnerCanLikeAndReplyOnTheReviewCard() {
         val campsite = makeCampsite()
@@ -247,6 +257,7 @@ class CampsiteDetailsTests {
         reply.assertTextEquals("Edit reply")
     }
 
+    /** The admin edits review text and rating together through existing feedback controls. */
     @Test
     fun adminCanEditTextAndStarsFromTheSameFeedbackList() {
         val campsite = makeCampsite()
@@ -304,6 +315,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.0 / 5.0 from 1 rating")
     }
 
+    /** The active listing takes precedence over a stale campsite flag. */
     @Test
     fun matchingUndrawnLotteryShowsJoinEvenWhenCampsiteFlagIsFalse() {
         val campsite = makeCampsite(inLottery = false)
@@ -314,6 +326,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertExists()
     }
 
+    /** The displayed draw state prevents a stale campsite flag from offering entry. */
     @Test
     fun drawnLotteryBlocksJoiningEvenWhenCampsiteFlagIsTrue() {
         val campsite = makeCampsite(inLottery = true)
@@ -336,6 +349,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertDoesNotExist()
     }
 
+    /** Current details use the matching undrawn listing when a historical draw is also present. */
     @Test
     fun undrawnLotteryIsSelectedInsteadOfHistoricalDrawnLottery() {
         val campsite = makeCampsite(inLottery = false)
@@ -471,6 +485,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("campsiteDetailsNoPhoto").assertDoesNotExist()
     }
 
+    /** The asynchronously decoded 2:1 photo preserves its aspect ratio in the rendered image bounds. */
     @Test
     fun rectangularPhotoKeepsItsAspectRatio() {
         showScreen(makeCampsite(photo = makePhoto(width = 20, height = 10)))
@@ -480,6 +495,7 @@ class CampsiteDetailsTests {
         assertEquals(2f, (bounds.right - bounds.left) / (bounds.bottom - bounds.top), 0.02f)
     }
 
+    /** Unreadable image data resolves to the same placeholder used for a missing photo. */
     @Test
     fun invalidPhotoShowsNoPhoto() {
         showScreen(makeCampsite(photo = "not an image"))
@@ -488,6 +504,11 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("campsiteDetailsPhoto").assertDoesNotExist()
     }
 
+    /**
+     * Waits for the expected asynchronous image or placeholder semantics node.
+     *
+     * @param tag The tag that indicates the decode outcome.
+     */
     private fun waitForImageState(tag: String) {
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
@@ -513,6 +534,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("waitlistStatus").assertExists()
     }
 
+    /** The persisted creator restriction applies even when another profile owns the campsite. */
     @Test fun adminCreatorCannotJoinAnotherOwnersCampsiteLottery() {
         val campsite = makeCampsite()
         campsite.lotteryCollection = listOf(waitlistLottery(campsite.name).copy(createdById = "admin-creator"))
@@ -527,6 +549,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("joinWaitlistButton").assertExists()
     }
 
+    /** The join action passes the campsite, eligible owner, and inspected lottery ID to the repository. */
     @Test fun unrelatedCampsiteOwnerCanJoinFromDetails() {
         val campsite = makeCampsite()
         campsite.lotteryCollection = listOf(waitlistLottery(campsite.name))
@@ -549,6 +572,7 @@ class CampsiteDetailsTests {
         verify(exactly = 1) { lotteries.joinLotteryWaitlist(campsite.name, owner, "lottery-1", any()) }
     }
 
+    /** Ownership restrictions cover all participating sites, regardless of the entry screen. */
     @Test fun adminOwningSecondaryCampsiteCannotJoinSharedLotteryFromPrimary() {
         val campsite = makeCampsite()
         val secondary = Campsite(name = "Secondary", ownerID = "admin")
@@ -568,8 +592,10 @@ class CampsiteDetailsTests {
     }
 }
 
+/** Exercises persisted feedback and moderation with local emulators configured via `firebaseEmulatorHost`. */
 @RunWith(AndroidJUnit4::class)
 class FeedbackRepositoryFirebaseTest {
+    /** Entrant edits and admin moderation keep stars, text, and campsite aggregates in sync and reject a stale edit. */
     @Test
     fun entrantsAndAdminsCanSaveStarsAndTextTogether() = runBlocking {
         withEmulator { emulator, suffix, auth, db ->
@@ -644,6 +670,7 @@ class FeedbackRepositoryFirebaseTest {
         }
     }
 
+    /** Likes change live ranking of legacy reviews, while reply writes are restricted to the campsite owner or an admin. */
     @Test
     fun likesRankLegacyReviewsAndOnlyTheOwnerOrAnAdminCanReply() = runBlocking {
         withEmulator { emulator, suffix, auth, db ->
@@ -732,6 +759,7 @@ class FeedbackRepositoryFirebaseTest {
         }
     }
 
+    /** Sets up an isolated Firebase app for the case and closes its emulator clients afterward. */
     private suspend fun withEmulator(
         block: suspend (String, String, FirebaseAuth, FirebaseFirestore) -> Unit
     ) {
@@ -759,6 +787,7 @@ class FeedbackRepositoryFirebaseTest {
         }
     }
 
+    /** Seeds an administrator fixture directly in the local Firestore emulator for moderation cases. */
     private suspend fun seedAdminProfile(host: String, adminId: String) =
         seedDocument(host, "users", adminId, """{"fields":{"userType":{"stringValue":"admin"}}}""")
 

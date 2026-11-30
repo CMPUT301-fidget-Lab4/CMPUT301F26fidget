@@ -9,6 +9,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+/** Exercises the in-memory invitation lifecycle and the schedule changes associated with claiming and releasing dates. */
 class ReservationTest {
 
     private fun july(day: Int): LocalDateTime = LocalDate.of(2035, 7, day).atStartOfDay()
@@ -70,6 +71,7 @@ class ReservationTest {
         Assert.assertEquals("CampA", booking.campsiteId)
     }
 
+    /** The reservation retains its invitation when the schedule belongs to a different lottery. */
     @Test
     fun cannotReserveWithAnotherLotterysSchedule() {
         val other =
@@ -111,6 +113,7 @@ class ReservationTest {
         )
     }
 
+    /** A denied booking leaves the second reservation unassigned. */
     @Test
     fun cannotReserveFullDates() {
         val schedule = schedule()
@@ -178,6 +181,7 @@ class ReservationTest {
         Assert.assertTrue(schedule.getBookings().isEmpty())
     }
 
+    /** Cancellation after check-in leaves both the confirmed reservation and its booking in place. */
     @Test
     fun cannotCancelOnceStayStarted() {
         val schedule = schedule()
@@ -233,6 +237,7 @@ class ReservationTest {
     // Active vs past
     // ---------------------------------------------------------------
 
+    /** Check-out is the first moment when a confirmed reservation appears among past stays. */
     @Test
     fun reservedStayIsActiveUntilItEnds() {
         val reservation = reserved(schedule())

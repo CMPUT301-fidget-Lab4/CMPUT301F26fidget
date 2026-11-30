@@ -73,6 +73,7 @@ class WaitlistNotificationUiTest {
         waitlist = mapOf(alex.deviceID to alex, sam.deviceID to sam)
     )
 
+    /** The selected roster entry supplies the message recipient. */
     @Test
     fun ownerSendsToTheSelectedEntrantFromTheLotteryWaitlist() {
         val notifications = repository(owner)
@@ -108,6 +109,7 @@ class WaitlistNotificationUiTest {
         node("waitlistNotificationSuccess").assertTextEquals("Notification sent to Sam Entrant.")
     }
 
+    /** Blank drafts leave the action disabled, and cancelling discards entered text. */
     @Test
     fun emptyAndWhitespaceMessagesAreDisabledAndCancelDiscardsTheDraft() {
         val notifications = repository(owner)
@@ -129,6 +131,7 @@ class WaitlistNotificationUiTest {
         coVerify(exactly = 0) { notifications.sendWaitlistNotification(any(), any(), any(), any(), any(), any()) }
     }
 
+    /** Retry preserves both the message text and submission identity after a failed send. */
     @Test
     fun failedSendKeepsDraftAndRetryUsesTheSameSubmission() {
         val submissions = mutableListOf<Pair<String, String>>()
@@ -155,6 +158,7 @@ class WaitlistNotificationUiTest {
         }
     }
 
+    /** A live draw update dismisses an already-open waitlist draft. */
     @Test
     fun drawClosesTheOwnersOpenWaitlistComposer() {
         val record = mutableStateOf(lottery)
@@ -171,6 +175,7 @@ class WaitlistNotificationUiTest {
         node("waitlistEntrant_alex").assertIsDisplayed().assertHasNoClickAction()
     }
 
+    /** After the draw, the roster links to the winner’s reservation conversation. */
     @Test
     fun ownerCanMessageTheWinnerFromTheDrawnWaitlist() {
         val drawn = lottery.copy(ownerId = owner.deviceID, drawn = true, winners = listOf(sam.deviceID))
@@ -196,6 +201,7 @@ class WaitlistNotificationUiTest {
         coVerify(exactly = 0) { notifications.sendWaitlistNotification(any(), any(), any(), any(), any(), any()) }
     }
 
+    /** Persisted listing ownership alone grants no access after campsite ownership changes. */
     @Test
     fun staleLotteryOwnerCannotOpenWaitlistOrCompose() {
         val staleOwner = owner.copy(deviceID = "previous-owner")
@@ -210,6 +216,7 @@ class WaitlistNotificationUiTest {
         node("waitlistSendNotification").assertDoesNotExist()
     }
 
+    /** The admin can send from another owner’s participating site. */
     @Test
     fun administratorCanSendThroughAnAvailableCampsiteTheyDoNotOwn() {
         val admin = User(userType = "admin", name = "Administrator", deviceID = "admin")
@@ -238,6 +245,7 @@ class WaitlistNotificationUiTest {
         }
     }
 
+    /** The admin’s own participating site is selected when it is available. */
     @Test
     fun administratorPrefersSendingThroughTheirOwnParticipatingCampsite() {
         var submittedCampsite: String? = null

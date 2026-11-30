@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.time.Clock
 import java.time.LocalDateTime
 
-/** Delegates validation and persistence to the repository and tracks UI completion without navigation or view code. */
+/**
+ * Validates the creation draft through [LotteryRepository] and exposes the write result to the form.
+ *
+ * @param clock Time source for validating listing and booking inputs. Defaults to Alberta time.
+ */
 class CreateLotteryController(
     private val lotteryRepository: LotteryRepository,
     private val clock: Clock = Clock.system(AlbertaTime.zone)
@@ -29,7 +33,6 @@ class CreateLotteryController(
     )
 
 
-    /*The following models getters and setters in classes though in regards in composble functions */
     private val mutableCreationState = MutableStateFlow(CreationState())
     /** Observed by [CreateLotteryFlow] to disable controls during a write and handle completion. */
     val creationState: StateFlow<CreationState> = mutableCreationState.asStateFlow()
@@ -47,9 +50,15 @@ class CreateLotteryController(
         numWinnersInput, waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId, LocalDateTime.now(clock))
 
     /**
-     * Validates both steps through the repository, converts the valid form values,
-     * then calls its regular createLottery operation with all creation parameters.
-     * Firestore listeners synchronize campsite collections after persistence.
+     * Validates both form steps and submits one creation write at a time.
+     *
+     * Valid inputs are converted to registration and booking values. Missing bounds in a
+     * custom campsite entry fall back to the default booking period. The Firestore result
+     * is published through [creationState].
+     *
+     * @param lotteryId Saved draft ID shared by the form and its write result.
+     * @param campsiteBookingStarts Optional start overrides keyed by campsite ID.
+     * @param campsiteBookingEnds Optional end overrides keyed by campsite ID.
      */
     fun controllercreationLottery(
         user: User,
@@ -97,7 +106,11 @@ class CreateLotteryController(
         }
     }
 
-    /** Clears the pending result and returns it when [lotteryId] matches the completed request. */
+    /**
+     * Clears any stored completion when the form checks for a result.
+     *
+     * @return The completion when its request ID matches [lotteryId], or null otherwise.
+     */
     fun consumeCreationResult(lotteryId: String): Result<Unit>? {
         val state = mutableCreationState.value
         val result = state.result ?: return null

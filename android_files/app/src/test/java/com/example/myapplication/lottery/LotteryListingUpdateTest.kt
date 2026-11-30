@@ -53,6 +53,7 @@ class LotteryListingUpdateTest {
         assertNotNull(validate(end = now.plusDays(5).toString()))
     }
 
+    /** The validator uses the earliest relevant booking start and accepts a closing time exactly at that boundary. */
     @Test fun registrationMustCloseByTheEarliestDefaultOrCampsiteBookingStart() {
         val customStart = defaultStart.minusDays(1)
         val customWindow = BookingSchedule.Booking(campsiteId = "b", startDate = customStart, endDate = customStart.plusDays(2))
@@ -68,6 +69,7 @@ class LotteryListingUpdateTest {
         assertNotNull(validate(booking = null))
     }
 
+    /** The edit policy requires owners to control all participating campsites and excludes drawn lotteries. */
     @Test fun sharedLotteryRequiresEveryCampsiteUnlessAdmin() {
         val shared = campsites + ("b" to Campsite(ownerID = "other"))
         assertFalse(LotteryRepository.canEditLotteryListing(owner, lottery, shared))

@@ -12,12 +12,14 @@ import com.google.firebase.Timestamp
  *
  * Every field has a default so Firestore's toObject() works.
  *
- * @param id Firestore document id, see [idFor].
- * @param campsiteId The campsite being reviewed.
- * @param entrantId Device ID of the entrant who wrote it.
- * @param text The review.
- * @param createdAt When it was first posted, in milliseconds.
- * @param updatedAt When it was last edited, in milliseconds.
+ * @property id Firestore document id, see [idFor].
+ * @property campsiteId The campsite being reviewed.
+ * @property entrantId Device ID of the entrant who wrote it.
+ * @property text The review.
+ * @property createdAt When it was first posted, in milliseconds.
+ * @property updatedAt When the review text was last edited, in epoch milliseconds.
+ * @property likes Profiles that liked the review, keyed by profile ID.
+ * @property replies Replies by the campsite owner or administrators, keyed by author profile ID.
  */
 data class Review(
     var id: String = "",
@@ -33,6 +35,7 @@ data class Review(
     val edited: Boolean
         @com.google.firebase.firestore.Exclude get() = updatedAt > createdAt
 
+    /** Builds review records with their stable campsite and entrant document ID. */
     companion object {
         /** Longest review allowed, in characters. */
         const val MAX_LENGTH = 1000
@@ -45,7 +48,11 @@ data class Review(
          * Whether the entrant has stayed at the campsite is checked separately,
          * see [FeedbackEligibility].
          *
-         * @param createdAt Keep the original time when editing; null for a new review.
+         * @param campsiteId Document ID of the reviewed campsite.
+         * @param entrant Profile that authored the review.
+         * @param text Text to trim and validate against [MAX_LENGTH].
+         * @param now Modification timestamp in epoch milliseconds.
+         * @param createdAt Original timestamp when editing, or `null` for a new review.
          * @return The review, or null if the input is invalid.
          */
         fun create(
@@ -71,7 +78,13 @@ data class Review(
     }
 }
 
-/** One owner or admin reply. Its key in [Review.replies] is the author's profile ID. */
+/**
+ * A reply stored under its author's profile ID in [Review.replies].
+ *
+ * @property text The reply body.
+ * @property authorRole The role saved at the time of the reply.
+ * @property updatedAt The server timestamp, or `null` while unavailable.
+ */
 data class ReviewReply(
     var text: String = "",
     var authorRole: String = "",

@@ -7,13 +7,13 @@ import com.google.firebase.firestore.Exclude
 import java.time.LocalDateTime
 
 /**
- * Where a reservation is in its life.
+ * Booking lifecycle state persisted on a [Reservation].
  *
- * INVITED   - entrant won the lottery and hasn't answered yet
- * RESERVED  - entrant picked a campsite and dates
- * DECLINED  - entrant said no to the invitation
- * CANCELLED - entrant cancelled after reserving
- * REJECTED  - owner rejected the reservation
+ * - [ReservationStatus.INVITED] is an unanswered winner invitation.
+ * - [ReservationStatus.RESERVED] is a confirmed campsite and stay.
+ * - [ReservationStatus.DECLINED] is an invitation declined by the entrant.
+ * - [ReservationStatus.CANCELLED] is a confirmed stay the entrant cancelled.
+ * - [ReservationStatus.REJECTED] is an invitation or stay rejected by the owner or administrator.
  */
 enum class ReservationStatus { INVITED, RESERVED, DECLINED, CANCELLED, REJECTED }
 
@@ -28,18 +28,18 @@ enum class ReservationStatus { INVITED, RESERVED, DECLINED, CANCELLED, REJECTED 
  * stored as LocalDateTime.toString() because Firestore can't store
  * LocalDateTime directly.
  *
- * @param id Firestore document id.
- * @param lotteryId The lottery this came from.
- * @param ownerId Device ID of the campsite owner.
- * @param entrantId Device ID of the entrant.
- * @param campsiteId The campsite reserved, blank until reserved.
- * @param bookingStart Start of the stay, blank until reserved.
- * @param bookingEnd End of the stay, blank until reserved.
- * @param status Current status.
- * @param createdAt When the invitation was made, in milliseconds.
- * @param updatedAt When the status last changed, in milliseconds.
- * @param cancellationReason Stored reason for cancellation; PROFILE_DELETED permanently blocks booking.
- * @param lastMessageId Latest message document ID used to detect changes during profile cleanup.
+ * @property id Firestore document id.
+ * @property lotteryId The lottery this came from.
+ * @property ownerId Device ID of the campsite owner.
+ * @property entrantId Device ID of the entrant.
+ * @property campsiteId The selected campsite, blank before a stay is booked.
+ * @property bookingStart Local check-in as ISO text, blank before a stay is booked.
+ * @property bookingEnd Local checkout as ISO text, blank before a stay is booked.
+ * @property status Current status.
+ * @property createdAt When the invitation was made, in milliseconds.
+ * @property updatedAt When the status last changed, in milliseconds.
+ * @property cancellationReason Stored reason for cancellation; PROFILE_DELETED permanently blocks booking.
+ * @property lastMessageId Latest message document ID used to detect changes during profile cleanup.
  */
 data class Reservation(
     var id: String = "",
@@ -56,20 +56,25 @@ data class Reservation(
     var lastMessageId: String = ""
 ) {
 
-    /** Start of the stay as a date, or null if not reserved yet. */
+    /**
+     * Parses the stored check-in, or returns `null` for a blank value.
+     *
+     * @throws java.time.format.DateTimeParseException if [bookingStart] contains malformed date text.
+     */
     @get:Exclude
     val bookingStartDate: LocalDateTime?
         get() = if (bookingStart.isBlank()) null else LocalDateTime.parse(bookingStart)
 
-    /** End of the stay as a date, or null if not reserved yet. */
+    /**
+     * Parses the stored checkout, or returns `null` for a blank value.
+     *
+     * @throws java.time.format.DateTimeParseException if [bookingEnd] contains malformed date text.
+     */
     @get:Exclude
     val bookingEndDate: LocalDateTime?
         get() = if (bookingEnd.isBlank()) null else LocalDateTime.parse(bookingEnd)
 
-    /**
-     * Active means waiting for an answer, or reserved for a stay
-     * that hasn't ended yet.
-     */
+    /** Checks for an invitation or a confirmed stay whose checkout is after [now] or absent. */
     fun isActive(now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)): Boolean {
         return when (status) {
             ReservationStatus.INVITED -> true
@@ -78,7 +83,7 @@ data class Reservation(
         }
     }
 
-    /** Past means reserved for a stay that has already ended. */
+    /** Checks whether a confirmed stay has a known checkout at or before [now]. */
     fun isPast(now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)): Boolean {
         return status == ReservationStatus.RESERVED &&
                 bookingEndDate?.isAfter(now) == false
@@ -100,7 +105,8 @@ data class Reservation(
      * @param start Start of their stay.
      * @param end End of their stay.
      * @param occupancy Maximum number of people the campsite holds.
-     * @param now Current time; stays must start in the future.
+     * @param now Current time. Stays must start strictly after it.
+     * @param otherBookings Other lottery bookings that count toward campsite capacity.
      * @return true if the reservation was made.
      */
     fun reserve(
@@ -147,7 +153,12 @@ data class Reservation(
         return true
     }
 
-    /** Moves a confirmed stay and its matching schedule entry to the new dates. */
+    /**
+     * Moves a confirmed stay and its matching schedule entry within the same campsite. Capacity
+     * still applies to the new dates, including dates outside the original stay window.
+     *
+     * @return `true` if both records were updated, or `false` if the stay could not be matched or moved.
+     */
     internal fun reschedule(
         schedule: BookingSchedule<Lottery>,
         start: LocalDateTime,
@@ -235,6 +246,7 @@ data class Reservation(
         return schedule.removeBooking(entrantId)
     }
 
+    /** Finds the unique schedule row for this entrant and checks the campsite and original stay dates. */
     private fun matchingBooking(schedule: BookingSchedule<Lottery>): BookingSchedule.Booking? {
         if (schedule.registration.id != lotteryId) return null
         return schedule.getBookings().singleOrNull { it.entrantId == entrantId }?.takeIf {

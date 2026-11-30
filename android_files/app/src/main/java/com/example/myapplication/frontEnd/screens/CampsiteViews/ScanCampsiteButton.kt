@@ -20,23 +20,19 @@ import com.journeyapps.barcodescanner.ScanOptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 
 /**
- * A button that scans a campsite's QR code and opens its details (US 01.12.01).
+ * Opens the ZXing camera scanner and resolves the result through [resolveCampsiteScan].
  *
- * Opens ZXing's scanning screen, which asks for camera permission itself the first
- * time. A valid code calls [onCampsiteFound]; an invalid code, a missing campsite or
- * a refused camera permission shows an error message under the button.
+ * A valid QR result calls [onCampsiteFound]. Invalid codes, denied camera permission, and
+ * a failed optional campsite lookup produce a message under the button.
  *
- * Deciding what a scan means is done by resolveCampsiteScan (a plain function with
- * unit tests); this composable only shows the button and the message.
+ * Uses [ZXing Android Embedded 4.3.0](https://github.com/journeyapps/zxing-android-embedded/tree/v4.3.0#usage-with-scancontract)
+ * by JourneyApps and the ZXing authors, released October 25, 2021, under the
+ * [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
  *
- * Citations:
- * - ZXing Android Embedded (JourneyApps), Apache License 2.0,
- *   https://github.com/journeyapps/zxing-android-embedded
- * - Written with help from Claude (Anthropic), November 2026.
+ * Claude (Anthropic) assisted with integrating the scanner into the campsite flow in November 2026.
  *
- * @param onCampsiteFound Called with the campsite name when a valid code is scanned.
- * @param campsiteExists Checks whether a campsite exists, or null to let the details
- * screen report a missing campsite.
+ * @param onCampsiteFound Receives the campsite name in the validated code.
+ * @param campsiteExists Optional catalog lookup. With the default, details handles missing records.
  */
 @Composable
 fun ScanCampsiteButton(

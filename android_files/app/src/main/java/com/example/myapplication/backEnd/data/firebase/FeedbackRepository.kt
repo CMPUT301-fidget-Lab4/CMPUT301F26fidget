@@ -31,8 +31,7 @@ import java.util.Locale
  * entrant per campsite (see [Rating.idFor] and [Review.idFor]).
  *
  * The campsite document keeps ratingTotal, ratingCount and rating (the
- * average). Every rating change updates them in the same transaction, so the
- * average shown on the campsite is always correct.
+ * average). Rating changes update these fields in the same transaction as the rating record.
  *
  * Results are reported as an error message, or null on success, so screens
  * can show it directly (US 01.13.01 asks for an error if a rating can't be saved).
@@ -55,7 +54,14 @@ class FeedbackRepository(
     // Eligibility
     // ---------------------------------------------------------------
 
-    /** Observes the first confirmed check-in so changes to a stay update the review form. */
+    /**
+     * Observes the viewer's earliest parseable, confirmed check-in for a campsite.
+     *
+     * @param user Profile whose confirmed stays are queried.
+     * @param campsiteId Campsite where the viewer is giving feedback.
+     * @param onResult Receives the earliest check-in, `null` if unavailable, or a query failure.
+     * @return The registration used to remove the listener.
+     */
     internal fun listenForCheckIn(
         user: User,
         campsiteId: String,
@@ -75,6 +81,7 @@ class FeedbackRepository(
         }
     }
 
+    /** Builds the query for confirmed stays linking the entrant and campsite. */
     private fun viewerStays(entrantId: String, campsiteId: String): Query =
         reservationsCollection.whereEqualTo("entrantId", entrantId)
             .whereEqualTo("campsiteId", campsiteId)
@@ -95,11 +102,13 @@ class FeedbackRepository(
             }
     }
 
+    /** Checks this decoded reservation for a confirmed stay whose check-in time has arrived. */
     private fun DocumentSnapshot.hasEligibleStay(entrantId: String, campsiteId: String): Boolean {
         val reservation = readReservation()
         return reservation != null && FeedbackEligibility.hasStayStarted(listOf(reservation), entrantId, campsiteId)
     }
 
+    /** Decodes a reservation and skips malformed documents after logging them. */
     private fun DocumentSnapshot.readReservation(): Reservation? =
         try {
             toObject(Reservation::class.java)
@@ -138,8 +147,11 @@ class FeedbackRepository(
      * Saves an entrant's stars, optional review, and any change to the campsite's
      * average in one transaction. A blank review removes any previously saved text.
      *
-     * @param stars From 1 to 5.
-     * @param onResult null if saved, otherwise a message to show the user.
+     * @param user Entrant whose confirmed stay establishes eligibility.
+     * @param campsiteId Document ID of the campsite receiving feedback.
+     * @param stars Rating from 1 to 5.
+     * @param text Review text. A blank value removes the existing review.
+     * @param onResult `null` on success, or a message to show the user.
      */
     fun submitFeedback(
         user: User,
@@ -241,7 +253,17 @@ class FeedbackRepository(
     // Admin actions
     // ---------------------------------------------------------------
 
-    /** Edits or removes the selected parts of one entrant's feedback in a single transaction. */
+    /**
+     * Applies an administrator's edits or deletions to one entrant's feedback in a transaction.
+     * The selected records must still match their authoritative text or stars before writing.
+     *
+     * @param admin Profile allowed to moderate feedback.
+     * @param rating Rating selected for editing, or `null` to leave ratings alone.
+     * @param review Review selected for editing, or `null` to leave reviews alone.
+     * @param stars Replacement stars, or `null` to remove the supplied rating.
+     * @param text Replacement review text. Blank text removes the supplied review.
+     * @param onResult `null` on success, or a message explaining why the edit failed.
+     */
     internal fun editFeedback(
         admin: User,
         rating: Rating?,
@@ -407,6 +429,7 @@ class FeedbackRepository(
     private fun isValidDocumentId(value: String): Boolean =
         value.isNotBlank() && '/' !in value
 
+    /** Holds the Android log tag shared by the repository’s read and write diagnostics. */
     private companion object {
         const val TAG = "Feedback"
     }

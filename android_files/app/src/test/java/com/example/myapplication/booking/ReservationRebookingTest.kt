@@ -8,6 +8,7 @@ import org.junit.Assert
 import org.junit.Test
 import java.time.LocalDateTime
 
+/** Exercises reservation transitions and schedule occupancy after cancellation, rejection, and profile deletion. */
 class ReservationRebookingTest {
     private val now = LocalDateTime.of(2035, 1, 1, 0, 0)
     private fun schedule() = BookingSchedule(
@@ -16,6 +17,7 @@ class ReservationRebookingTest {
     )
     private fun reservation() = Reservation(lotteryId = "lottery", entrantId = "entrant")
 
+    /** Restoring an invitation removes old booking details and requires a new availability check. */
     @Test
     fun unrejectRestoresInvitationWithoutReclaimingOccupiedDates() {
         val schedule = schedule()
@@ -119,6 +121,7 @@ class ReservationRebookingTest {
         )
     }
 
+    /** Rebooking repeats the original admission checks and leaves the cancellation intact on failure. */
     @Test
     fun rebookingStillEnforcesWindowCapacityAndCampsite() {
         val schedule = schedule()
@@ -196,6 +199,7 @@ class ReservationRebookingTest {
             )
         )
     }
+    /** A deletion reason survives copies of the reservation and takes precedence over an otherwise usable schedule. */
     @Test
     fun profileDeletionBlocksBookingEvenWhenScheduleAndCampsiteRemain() {
         val reservation = reservation().apply {
@@ -220,6 +224,7 @@ class ReservationRebookingTest {
         Assert.assertEquals(ReservationStatus.REJECTED, reservation.status)
     }
 
+    /** The status and deletion reason together determine whether date selection is available. */
     @Test
     fun onlyInvitationsAndEntrantCancellationsAllowChoosingDates() {
         ReservationStatus.entries.forEach { status ->

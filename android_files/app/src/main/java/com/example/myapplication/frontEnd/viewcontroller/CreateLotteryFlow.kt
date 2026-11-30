@@ -35,12 +35,14 @@ fun CreateLotteryRoute(
 }
 
 /**
- * Coordinates the listing and booking-period steps. Both share a saved lottery ID and the
- * same draft. Next validates listing options. Create submits the full draft through
- * [CreateLotteryController]. A successful write calls [onBack], and failures appear on the form.
+ * Coordinates the listing and booking-period forms using a shared draft and saved lottery ID.
  *
- * Back from the booking step returns to the listing fields. Back from the first step exits
- * creation. Both the system Back action and the form wait while a write is in progress.
+ * Next validates listing options. Create submits the full draft through
+ * [CreateLotteryController]. From the booking step, Back returns to the listing fields.
+ * The flow guards Back during submission and displays validation or write errors in place.
+ *
+ * @param onBack Exits the flow from the first step or after a successful write.
+ * @param initialCampsiteName Prefills the primary campsite for a new draft.
  */
 @Composable
 fun CreateLotteryFlow(

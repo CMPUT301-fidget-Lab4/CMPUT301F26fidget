@@ -27,11 +27,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 
+/** Checks that a conversation row presents the other participant consistently for sent and received messages. */
 @RunWith(AndroidJUnit4::class)
 class ConversationListScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** The row preserves the other person’s label and photo while the latest message direction changes. */
     @Test
     fun showsTheOtherPersonsNamePhotoAndLatestMessageInEitherDirection() {
         val viewer = User(deviceID = "viewer", name = "Alex")

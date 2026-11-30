@@ -15,7 +15,7 @@ import org.mockito.ArgumentMatchers.*
 import org.mockito.Mockito.*
 import java.time.LocalDateTime
 
-/** Runs the leave transaction against fake snapshots; no Firebase connection is required. */
+/** Exercises join and leave transactions against mocked Firestore snapshots, including ownership, shared copies, and failed writes. */
 class LeaveWaitlistRepositoryTest {
     private val db = mock(FirebaseFirestore::class.java)
     private val tx = mock(Transaction::class.java)
@@ -92,6 +92,7 @@ class LeaveWaitlistRepositoryTest {
         verify(tx, never()).update(eq(userRef), eq("joinedLotteries"), any<Any>())
     }
 
+    /** Starting from a secondary campsite still updates the shared membership, including the profile record. */
     @Test fun leavingThroughSecondaryRemovesEntrantFromEveryCopyAndSavedMembership() {
         assertEquals(true, leave())
         copies.values.forEach { verify(tx).update(it, mapOf("waitlist" to listOf("other"))) }
@@ -124,12 +125,14 @@ class LeaveWaitlistRepositoryTest {
         assertEquals(listOf("other"), owner.joinedLotteries.map { it.lotteryId })
     }
 
+    /** A failed leave gives the callback failure and keeps the caller’s existing memberships. */
     @Test fun failedTransactionRetainsSavedAndLocalMembership() {
         `when`(userSnapshot.exists()).thenReturn(false)
         assertEquals(false, leave()); assertNoWrites()
         assertEquals(listOf("lot", "other"), user.joinedLotteries.map { it.lotteryId })
     }
 
+    /** The leave policy uses membership and draw state, so the registration deadline alone does not disable it. */
     @Test fun closedRegistrationStillAllowsLeavingBeforeDraw() {
         val closed = Lottery(id = "lot", waitlist = listOf("entrant"), period = Registration(
             LocalDateTime.of(2020, 1, 1, 0, 0), LocalDateTime.of(2020, 1, 2, 0, 0)))
@@ -156,6 +159,7 @@ class LeaveWaitlistRepositoryTest {
         return result
     }
 
+    /** Authoritative campsite ownership alone is enough to reject an admin’s own entry. */
     @Test fun adminCannotJoinLotteryTheyOwnEvenWithMissingCreatorMetadata() {
         prepareJoin()
         `when`(snapshots.getValue("a").getString("ownerId")).thenReturn("entrant")
@@ -163,6 +167,7 @@ class LeaveWaitlistRepositoryTest {
         assertNoWrites()
     }
 
+    /** The persisted creator ID independently prevents entering a lottery. */
     @Test fun adminCreatorCannotJoinLotteryForSomeoneElsesCampsite() {
         prepareJoin()
         `when`(snapshots.getValue("a").getString("createdById")).thenReturn("entrant")
@@ -185,6 +190,7 @@ class LeaveWaitlistRepositoryTest {
         assertNoWrites()
     }
 
+    /** An initially eligible actor is rejected if the campsite changes hands before the transaction. */
     @Test fun ownershipChangedSinceScreenLoadedIsRecheckedInTransaction() {
         prepareJoin()
         val shown = Lottery(id = "lot", ownerId = "owner", campsiteIds = listOf("a", "b"),

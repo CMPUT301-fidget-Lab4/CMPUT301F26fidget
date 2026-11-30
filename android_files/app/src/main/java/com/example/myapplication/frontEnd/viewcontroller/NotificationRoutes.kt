@@ -26,7 +26,11 @@ import com.example.myapplication.frontEnd.screens.NotificationViews.Notification
 
 private const val NOTIFICATION_PREVIEW_PREFERENCES = "notification_preview"
 
-/** Shares the current profile's local preview history between Home and Notifications. */
+/**
+ * Shares local preview history between the dashboard and the notifications destination.
+ *
+ * @return A history scoped to [profileId] and retained for that profile across recompositions.
+ */
 @Composable
 internal fun rememberNotificationPreviews(profileId: String?): NotificationPreviews {
     val context = LocalContext.current.applicationContext
@@ -36,12 +40,23 @@ internal fun rememberNotificationPreviews(profileId: String?): NotificationPrevi
     return remember(preferences, profileId) { NotificationPreviews(profileId, preferences) }
 }
 
+/**
+ * Tracks the notification IDs already shown for a profile in local preferences.
+ *
+ * This history controls dashboard previews independently of the persisted inbox's delivery state.
+ */
 internal class NotificationPreviews(private val profileId: String?, private val preferences: SharedPreferences) {
     private var seenIds by mutableStateOf(profileId?.let { preferences.getStringSet(it, null)?.toSet() }.orEmpty())
 
+    /**
+     * Returns incoming notifications for the active profile that have not been seen locally.
+     *
+     * An inbox for a different profile produces an empty preview list.
+     */
     fun unseen(inbox: LotteryNotificationInbox): List<AppNotification> =
         inbox.takeIf { it.userId == profileId }?.notifications.orEmpty().filterNot { it.id in seenIds }
 
+    /** Updates local state and persists newly seen IDs under the active profile. */
     fun markSeen(notifications: List<AppNotification>) {
         val userId = profileId ?: return
         val updatedIds = seenIds + notifications.map { it.id }
@@ -52,7 +67,16 @@ internal class NotificationPreviews(private val profileId: String?, private val 
     }
 }
 
-/** Connects the selected notification tab and its actions to the current profile. */
+/**
+ * Binds notifications to the current profile and the destination lifecycle.
+ *
+ * A resumed Received tab clears local dashboard previews. Owners and admins can switch to
+ * Sent, which observes their outgoing history only while selected. Back returns signed-in
+ * users to the dashboard and other users to welcome.
+ *
+ * @param lifecycle Lifecycle of this navigation entry, used to gate preview updates.
+ * @param onOpenConversation Opens the reservation conversation linked to a message notification.
+ */
 @Composable
 internal fun NotificationsRoute(
     navController: NavController,
@@ -76,7 +100,6 @@ internal fun NotificationsRoute(
             lifecycleState != Lifecycle.State.RESUMED || currentProfile.value?.deviceID != userId
         ) return@LaunchedEffect
 
-        // Tray delivery uses its own read flag. Viewing Received only clears the welcome preview.
         previews.markSeen(receivedInbox.notifications)
     }
     val sentHistory = if (senderId != null && showingSent) {

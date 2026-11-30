@@ -1,8 +1,7 @@
 /*
- * This file was co-created with OpenAI Codex. Codex helped implement Firebase session
- * initialization, repository lifecycle management, and notification delivery (OpenAI, n.d.).
- *
- * OpenAI. (n.d.). Codex [AI coding agent]. https://openai.com/codex/
+ * OpenAI Codex assisted with implementing Firebase session initialization,
+ * repository lifecycle management, and notification delivery.
+ * https://openai.com/codex/
  */
 
 package com.example.myapplication.app
@@ -65,23 +64,32 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 
 
+/** Bounds retries after a failed or stale Firestore draw check. */
 private const val LOTTERY_RETRY_DELAY_MS = 30_000L
+/** SavedStateRegistry key for the activity-owned permission prompt state. */
 private const val NOTIFICATION_PERMISSION_STATE = "lotteryNotificationPermission"
+/** Boolean key shared by the saved-state provider and the legacy activity bundle. */
 private const val NOTIFICATION_PERMISSION_REQUESTED = "notificationPermissionRequested"
 
 /**
  * Prepares the Firebase session and starts activity-scoped services before showing the app.
- * Create this during `onCreate` so the permission launcher is registered before the activity starts.
+ *
+ * Construct during [MainActivity.onCreate] to register the permission launcher before the activity starts.
+ *
+ * @param activity Owns the Compose content, permission launcher, and coroutine lifecycle.
+ * @param savedInstanceState Supplies a fallback for permission state saved in the activity bundle.
  */
 internal class AppSetup(
     private val activity: ComponentActivity,
     savedInstanceState: Bundle?
 ) {
+    /** Records the prompt attempt for the current activity and its saved state. */
     private var notificationPermissionRequested = activity.savedStateRegistry
         .consumeRestoredStateForKey(NOTIFICATION_PERMISSION_STATE)
         ?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
         ?: savedInstanceState?.getBoolean(NOTIFICATION_PERMISSION_REQUESTED)
         ?: false
+    /** Emits a new generation on permission grants so inbox delivery can retry. */
     private val notificationPermissionGrants = MutableStateFlow(0)
     private val notificationPermissionLauncher =
         activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -94,7 +102,14 @@ internal class AppSetup(
         }
     }
 
-    /** Resolves the profile and calls [onReady] once the repositories are available. */
+    /**
+     * Shows startup progress, resolves the session profile, and starts [RepositoryLifecycle].
+     *
+     * The activity coroutine presents a retry action if profile resolution fails. Once the app is
+     * ready, it waits for a signed-in profile while resumed before requesting notification permission.
+     *
+     * @param onReady Installs the application UI with the initialized repositories.
+     */
     fun start(onReady: (AppRepositories) -> Unit) {
         val retry = { start(onReady) }
         showSessionStatus(retry = retry)
@@ -119,7 +134,15 @@ internal class AppSetup(
         }
     }
 
-    /** Reuses the Firebase session and resolves its provisioned legacy profile, when present. */
+    /**
+     * Resolves the application profile ID for the Firebase session using a server lookup.
+     *
+     * An anonymous sign-in supplies a UID when Firebase has no current session. An existing profile
+     * binding associates the UID with a provisioned legacy profile ID.
+     *
+     * @return The provisioned profile ID, or the Firebase UID when no binding exists.
+     * @throws IllegalStateException If sign-in has no user or the binding has a missing or invalid ID.
+     */
     private suspend fun resolveProfileId(): String {
         val auth = FirebaseAuth.getInstance()
         val uid = auth.currentUser?.uid ?: checkNotNull(auth.signInAnonymously().await().user).uid
@@ -131,6 +154,11 @@ internal class AppSetup(
         return profileId
     }
 
+    /**
+     * Replaces the activity content with startup progress or a retryable connection error.
+     *
+     * @param retry Restarts setup when the error screen's button is pressed.
+     */
     private fun showSessionStatus(failed: Boolean = false, retry: () -> Unit) {
         activity.setContent {
             MyApplicationTheme {
@@ -150,6 +178,11 @@ internal class AppSetup(
         }
     }
 
+    /**
+     * Prompts on Android 13 or later when permission is missing and this activity has not asked.
+     *
+     * The saved-state flag persists the attempt across activity recreation.
+     */
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionRequested &&
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -160,7 +193,16 @@ internal class AppSetup(
     }
 }
 
-/** Connects the repositories after Firebase has resolved the signed-in profile ID. */
+/**
+ * Connects the repositories after Firebase resolves the session profile.
+ *
+ * The campsite catalog and lottery repository share the same lottery instance. The lottery
+ * uses the live campsite and user lookups, and ownership snapshots update the profile cache.
+ *
+ * @param activity Owns the [LotteryNotificationViewModel] whose repository is reused on recreation.
+ * @param profileId Application profile ID resolved for the Firebase session.
+ * @return Dependencies for [MainActivity] and the activity's foreground work.
+ */
 private fun setupRepositories(activity: ComponentActivity, profileId: String): AppRepositories {
     val scheduleRepository = BookingScheduleRepository()
     val reservationRepository = ReservationRepository(scheduleRepository, sessionProfileId = profileId)
@@ -194,6 +236,12 @@ private fun setupRepositories(activity: ComponentActivity, profileId: String): A
     )
 }
 
+/**
+ * Groups the initialized repositories passed to the navigation host and foreground services.
+ *
+ * @property profileId Active session's application profile ID, which may differ from the Firebase UID.
+ * @property notificationRepository Activity ViewModel's retained notification repository.
+ */
 internal class AppRepositories(
     val profileId: String,
     val scheduleRepository: BookingScheduleRepository,
@@ -206,7 +254,11 @@ internal class AppRepositories(
     val campsiteRepository: CampsiteRepository
 )
 
-/** Retains the notification repository and its inbox across activity recreation. */
+/**
+ * Retains the notification repository and its inbox across activity recreation.
+ *
+ * @property repository Source of the inbox and operations for notification delivery.
+ */
 internal class LotteryNotificationViewModel(
     val repository: NotificationRepository = NotificationRepository()
 ) : ViewModel()
@@ -217,8 +269,14 @@ private class RepositoryLifecycle(
     private val repositories: AppRepositories,
     private val notificationPermissionGrants: Flow<Int>
 ) {
+    /**
+     * Runs inbox delivery and draw checks while the activity is started.
+     *
+     * Closes the campsite and user repositories when the activity is destroyed.
+     */
     fun start() {
         activity.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            /** Detaches the Firestore listeners owned by this activity. */
             override fun onDestroy(owner: LifecycleOwner) {
                 repositories.campsiteRepository.close()
                 repositories.userRepository.close()
@@ -232,7 +290,12 @@ private class RepositoryLifecycle(
         }
     }
 
-    /** Processes saved draw results and keeps the current profile's inbox up to date. */
+    /**
+     * Processes persisted lottery results and rebinds the inbox when the profile or permission changes.
+     *
+     * Posts lottery alerts for profiles that enable them. Message alerts use the separate message
+     * presenter. A newly granted Android permission lets unread notifications be retried.
+     */
     private suspend fun deliverLotteryNotifications(): Unit = coroutineScope {
         val notificationRepository = repositories.notificationRepository
         val messagePresenter by lazy {
@@ -257,10 +320,17 @@ private class RepositoryLifecycle(
             }
     }
 
-    /** Schedules draw checks while the activity is started. LotteryRepository commits each draw. */
+    /**
+     * Schedules foreground draw checks and refreshes lottery references when user snapshots change.
+     *
+     * Campsite and lottery updates wake an idle check. The next draw time and listener retry
+     * interval also bound the wait. The repository commits the draw or repairs a stale campsite
+     * flag, and unsuccessful attempts pause to avoid repeatedly checking the same snapshot.
+     */
     private suspend fun watchForDueLotteryDraws(): Unit = coroutineScope {
         val lotteryRepository = repositories.lotteryRepository
         val campsiteSnapshots = repositories.campsiteRepository.snapshots
+        /** Selects campsite IDs whose persisted lottery flag calls for a draw or flag-repair check. */
         fun activeCampsiteIds(snapshot: CampsiteRepository.Snapshot): Set<String> =
             snapshot.campsitesMap.filterValues { it.inLottery }.keys
         launch {
@@ -315,7 +385,13 @@ private class RepositoryLifecycle(
         }
     }
 
-    /** Returns true if Firestore saves a draw or repairs a stale campsite flag. */
+    /**
+     * Checks the flagged campsites through [LotteryRepository.drawClosedLotteries].
+     *
+     * Logs committed draws and failures. Cancellation still stops the foreground coroutine.
+     *
+     * @return Whether this check committed a draw or repaired a stale campsite flag.
+     */
     private suspend fun attemptDueLotteryDraws(activeCampsiteIds: Set<String>): Boolean {
         return try {
             val outcomes = repositories.lotteryRepository.drawClosedLotteries(activeCampsiteIds).await()

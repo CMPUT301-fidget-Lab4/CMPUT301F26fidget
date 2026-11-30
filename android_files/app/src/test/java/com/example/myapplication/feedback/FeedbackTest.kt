@@ -21,7 +21,7 @@ import java.time.LocalDateTime
  */
 class FeedbackTest {
 
-    /** If User becomes abstract, change this to build the matching subclass. */
+    /** Creates the user identity used by the in-memory policy under test. */
     private fun user(id: String) = User(userType = "entrant", deviceID = id)
 
     private val entrant get() = user("entrant1")
@@ -70,6 +70,7 @@ class FeedbackTest {
         assertNull(Rating.create("CampA", user(""), 4))
     }
 
+    /** A deterministic campsite-and-entrant ID allows subsequent ratings to replace the original. */
     @Test
     fun ratingHasOneIdPerEntrantPerCampsite() {
         val rating = Rating.create("CampA", entrant, 4, now = 100L)!!
@@ -179,6 +180,7 @@ class FeedbackTest {
         assertFalse(review.edited)
     }
 
+    /** An edit advances the update timestamp and sets the edited flag while preserving the original posting time. */
     @Test
     fun editingReviewKeepsOriginalPostingTime() {
         val review = Review.create("CampA", entrant, "Even nicer", now = 500L, createdAt = 100L)!!
@@ -193,6 +195,7 @@ class FeedbackTest {
     // Who can rate and review
     // ---------------------------------------------------------------
 
+    /** Eligibility begins at check-in and still holds after the stay window has elapsed. */
     @Test
     fun canGiveFeedbackOnceStayStarts() {
         val reservations = listOf(reservation())
@@ -222,6 +225,7 @@ class FeedbackTest {
         assertFalse(FeedbackEligibility.hasStayStarted(reservations, "entrant1", "CampA", checkIn.plusDays(1)))
     }
 
+    /** Invitations and stays in terminal cancellation states cannot establish eligibility. */
     @Test
     fun onlyReservedStaysCount() {
         for (status in listOf(
@@ -251,6 +255,7 @@ class FeedbackTest {
         assertFalse(FeedbackEligibility.hasStayStarted(reservations, "entrant1", "", checkIn))
     }
 
+    /** An invalid booking timestamp does not establish that a stay began. */
     @Test
     fun badlyFormattedDatesAreIgnored() {
         val reservations = listOf(reservation(bookingStart = "not a date"))

@@ -11,8 +11,9 @@ import org.junit.Test
 import org.mockito.ArgumentMatchers.*
 import org.mockito.Mockito.*
 
-/** Tests discovery and limits in deleteUser; Task aggregation/scheduling is the external fake. */
+/** Exercises [UserRepository.deleteUser] discovery, transaction limits, concurrent changes, and post-commit session updates. */
 class ProfileDeletionOrchestrationTest {
+    /** The planner accepts the reference limit and clears the signed-in profile only after commit. */
     @Test fun exactly450DistinctReferencesAreAllowedAndRereadBeforeDeletion() = withFixture(450) { f ->
         val result = f.repo.deleteUser(f.user)
         assertSame(f.committed, result)
@@ -25,6 +26,7 @@ class ProfileDeletionOrchestrationTest {
         assertEquals(AuthState.NotRegistered, f.repo.authState.value)
     }
 
+    /** An over-limit plan fails before opening a write transaction and leaves authentication intact. */
     @Test fun moreThan450DistinctReferencesFailBeforeTransactionWithoutLoggingOut() = withFixture(451) { f ->
         val result = f.repo.deleteUser(f.user)
         assertTrue(result.isComplete)
@@ -37,6 +39,7 @@ class ProfileDeletionOrchestrationTest {
         verifyNoInteractions(f.tx)
     }
 
+    /** Repeated discovery of one reference still results in one transactional read and delete. */
     @Test fun duplicateDiscoveryReferencesDoNotConsumeLimitTwice() = withFixture(450, duplicates = true) { f ->
         val result = f.repo.deleteUser(f.user)
         assertSame(f.committed, result)
@@ -51,6 +54,7 @@ class ProfileDeletionOrchestrationTest {
         verifyNoMoreInteractions(f.tx)
     }
 
+    /** A changed membership discovered during the transaction aborts deletion and retains the session. */
     @Test fun aJoinCommittedAfterDiscoveryRequiresRediscoveryBeforeDeletion() = withFixture(1) { f ->
         val updated = mock(DocumentSnapshot::class.java)
         val ref = f.refs.single()
@@ -70,6 +74,7 @@ class ProfileDeletionOrchestrationTest {
         assertSame(f.user, f.repo.currentUser)
     }
 
+    /** A retry after another deletion does not repeat document changes or notices. */
     @Test fun alreadyDeletedProfileDoesNotStageCleanupAgain() = withFixture(2) { f ->
         val profile = f.refs.first()
         val missing = mock(DocumentSnapshot::class.java)
@@ -83,6 +88,7 @@ class ProfileDeletionOrchestrationTest {
         verify(f.tx, never()).update(any(DocumentReference::class.java), anyMap<String, Any>())
     }
 
+    /** A failed server discovery leaves both authentication and profile lookup intact. */
     @Test fun serverReadFailureNeverStartsCleanupOrClearsCurrentUser() = withFixture(2, readFailure = true) { f ->
         val result = f.repo.deleteUser(f.user)
         assertTrue(result.isComplete)
@@ -96,6 +102,7 @@ class ProfileDeletionOrchestrationTest {
         f.queries.forEach { verify(it).get(Source.SERVER) }
     }
 
+    /** Cleanup handles a newly drawn invitation and delivered result while retaining other pending recipients. */
     @Test fun cleanupCatchesDrawAndDeliveryWritesAfterDiscovery() = withFixture(1, racingDraw = true) { f ->
         f.repo.deleteUser(f.user)
 
@@ -115,6 +122,7 @@ class ProfileDeletionOrchestrationTest {
         verify(f.tx).delete(f.refs.first())
     }
 
+    /** The resulting cleanup writes one notice for the affected survivor before the signed-in profile is cleared on commit. */
     @Test fun cleanupWritesOneNoticeForAnExistingAffectedProfile() =
         withFixture(1, affectedReservations = true) { f ->
             assertSame(f.committed, f.repo.deleteUser(f.user))
@@ -136,6 +144,7 @@ class ProfileDeletionOrchestrationTest {
             assertNull(f.repo.currentUser)
         }
 
+    /** A new conversation record invalidates the discovered dependencies before any cleanup writes. */
     @Test fun messageSentAfterDiscoveryPreventsDeletionAndNotices() =
         withFixture(1, affectedReservations = true) { f ->
             val reservation = f.drawRefs.getValue("reservations/booking-one")
@@ -157,6 +166,7 @@ class ProfileDeletionOrchestrationTest {
             assertSame(f.user, f.repo.currentUser)
         }
 
+    /** Runs a deletion scenario with controlled transaction discovery and task completion, then restores static task handling. */
     private fun withFixture(
         count: Int,
         duplicates: Boolean = false,
@@ -178,6 +188,7 @@ class ProfileDeletionOrchestrationTest {
         f.repo.close()
     }
 
+    /** Controls discovery results, transaction reads, writes, and the deferred success callback. */
     private class Fixture(
         count: Int,
         duplicates: Boolean,

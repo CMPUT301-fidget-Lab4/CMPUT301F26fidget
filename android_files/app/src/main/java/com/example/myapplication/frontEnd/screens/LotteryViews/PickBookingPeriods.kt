@@ -30,7 +30,22 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Final creation step. The controller validates and saves when [onCreate] is invoked. */
+/**
+ * Shows the lottery summary and collects the stay windows in the final step of lottery creation.
+ * [bookingStart] and [bookingEnd] apply to all selected campsites by default. With [customPeriods]
+ * enabled, each campsite can override either boundary through [campsiteStarts] and [campsiteEnds].
+ * A missing override uses the corresponding default.
+ *
+ * Each effective stay window must include a full midnight-to-midnight night. Partial nights at
+ * either boundary are unavailable in the winner's reservation calendar.
+ *
+ * The creation flow owns the form state. When the user submits, [onCreate] asks the controller
+ * to validate and save. While [isCreating] is true, the screen disables editing, submission, and Back.
+ *
+ * @param registrationEnd Alberta-local date and time shown in the lottery summary.
+ * @param errorMessage The current validation or save error to display, if any.
+ * @param onBack Returns to the lottery details step.
+ */
 @Composable
 fun PickBookingPeriodsScreen(
     campsiteName: String,

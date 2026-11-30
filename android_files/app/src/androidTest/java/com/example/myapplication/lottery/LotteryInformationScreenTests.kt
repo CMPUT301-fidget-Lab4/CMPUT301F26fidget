@@ -88,6 +88,7 @@ class LotteryInformationScreenTests {
         compose.onNodeWithTag("waitlistEntrant_entrant").assertDoesNotExist()
     }
 
+    /** The shared roster component initially exposes names while keeping contact details opt-in. */
     @Test fun reusableWaitlistDefaultsToNamesWithoutContactDetails() {
         compose.setContent { WaitlistScreen(lottery(), {}) }
         node("waitlistEntrantName_entrant").assertTextEquals("Alex Entrant")
@@ -117,6 +118,7 @@ class LotteryInformationScreenTests {
         compose.onNodeWithTag("waitlistCount").assertTextEquals("Waitlist: 0 / 5 joined")
     }
 
+    /** The two limits retain separate labels and live waitlist changes update the count. */
     @Test fun searchRowSeparatesCampsiteOccupancyFromLiveWaitlistCapacity() {
         camp.lotteryCollection = listOf(lottery())
         // Like CampsiteRepository, hand the screen a new map object after a change,
@@ -178,6 +180,7 @@ class LotteryInformationScreenTests {
         compose.onNodeWithText("Displaying 2 campsites").assertExists()
     }
 
+    /** A fake scan result opens the campsite route and the selected site exposes its own QR display. */
     @Test fun entrantScansACampsiteCodeAndCanViewItsQrCode() {
         val name = "Pine Ridge + 2"
         val campsite = Campsite(name = name, ownerID = owner.deviceID, occupancy = 4)
@@ -252,6 +255,7 @@ class LotteryInformationScreenTests {
         node("waitlistAccessMessage").assertDoesNotExist()
     }
 
+    /** An empty resolved roster retains both its count and a profile-loading error. */
     @Test fun emptyWaitlistStillShowsLoadErrorAndZeroCount() {
         compose.setContent {
             WaitlistScreen(lottery().copy(waitlist = emptyMap()), {}, loadError = "Unable to refresh waitlist.")
@@ -272,6 +276,7 @@ class LotteryInformationScreenTests {
         compose.runOnIdle { assertEquals(1, backClicks) }
     }
 
+    /** An unresolved member retains their slot in the roster count without exposing contact fields. */
     @Test fun unresolvedEntrantRemainsCountedWithoutContactDetails() {
         val unresolved = lottery().copy(waitlist = mapOf("entrant" to null))
         compose.setContent { LotteryWaitlistScreen(owner, unresolved, campsites, {}) }
@@ -281,6 +286,7 @@ class LotteryInformationScreenTests {
         node("waitlistEntrantPhone_entrant").assertDoesNotExist()
     }
 
+    /** An ownership update revokes access while the roster route is already open. */
     @Test fun contactDetailsDisappearWhenOwnershipIsRevoked() {
         val liveUser = mutableStateOf(owner)
         compose.setContent { LotteryWaitlistScreen(liveUser.value, lottery(), campsites, {}) }
@@ -301,6 +307,7 @@ class LotteryInformationScreenTests {
         node("viewWaitlist_lot").assertDoesNotExist()
     }
 
+    /** The admin’s personal feed uses the same stored membership filter as other roles. */
     @Test fun adminPersonalScreenShowsOnlySavedJoinedLotteries() {
         val admin = User(userType = "admin", deviceID = "admin", joinedLotteries = listOf(JoinedLottery("lot", "Pine")))
         compose.setContent { app(admin, listOf(lottery(), lottery().copy(id = "unrelated"))) }
@@ -310,6 +317,7 @@ class LotteryInformationScreenTests {
         node("lotteryInfo_unrelated").assertDoesNotExist()
     }
 
+    /** Administrative overview uses active listings independently of personal membership. */
     @Test fun adminAllActiveScreenIncludesUnjoinedAndExcludesDrawnLotteries() {
         val admin = User(userType = "admin", deviceID = "admin")
         compose.setContent { app(admin, listOf(lottery(), lottery().copy(id = "drawn", drawn = true))) }
@@ -352,6 +360,7 @@ class LotteryInformationScreenTests {
         node("viewAllActiveLotteries").assertDoesNotExist()
     }
 
+    /** Replacing the user’s membership updates the mounted personal lottery view. */
     @Test fun personalListUpdatesWhenUserJoinedFieldChanges() {
         val profile = mutableStateOf(entrant)
         compose.setContent { app(profile.value, listOf(lottery())) }
@@ -362,6 +371,7 @@ class LotteryInformationScreenTests {
         node("lotteryInformationEmpty").assertIsDisplayed()
     }
 
+    /** Lottery alert preference does not remove stored results from the dashboard or received inbox. */
     @Test fun alertOptOutStillShowsResultsOnHomeAndInNotifications() {
         val profile = entrant.copy(lotteryAlertsEnabled = false)
         val win = AppNotification(java.util.UUID.randomUUID().toString(), profile.deviceID, "lot", "WIN", "You won the lottery for Pine!")
@@ -438,6 +448,7 @@ class LotteryInformationScreenTests {
         )
     }
 
+    /** The membership controller resolves only available lotteries and emits each ID once. */
     @Test fun controllerSkipsMissingJoinedRecordsAndDeduplicatesJoinedIds() {
         val profile = entrant.copy(joinedLotteries = listOf(
             JoinedLottery("lot", "Pine"), JoinedLottery("lot", "Pine"), JoinedLottery("missing", "Pine")))
@@ -463,6 +474,7 @@ class LotteryInformationScreenTests {
         node("leaveWaitlist_joined").assertExists()
     }
 
+    /** Shared owner presentation receives only listings linked to the current owner. */
     @Test fun ownerControllerSuppliesOnlyOwnedListingsToTheSharedScreen() {
         val unrelated = lottery().copy(id = "other", ownerId = "otherOwner", campsites = mapOf("Other camp" to null))
         compose.setContent { app(owner, listOf(lottery(), unrelated)) }

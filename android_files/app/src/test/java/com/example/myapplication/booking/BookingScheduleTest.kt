@@ -7,6 +7,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+/** Exercises the in-memory booking window, per-campsite occupancy, and release of reserved nights. */
 class BookingScheduleTest {
 
     /** Midnight on a day in July 2035. */
@@ -91,6 +92,7 @@ class BookingScheduleTest {
         )
     }
 
+    /** Guards the exclusive end of a stay so the next entrant can start at checkout. */
     @Test
     fun checkoutDayCanBeBookedByNextPerson() {
         val schedule = schedule()
@@ -130,6 +132,7 @@ class BookingScheduleTest {
         )
     }
 
+    /** An overlap is valid until the configured occupancy for that campsite is reached. */
     @Test
     fun occupancyAllowsSeveralPeoplePerNight() {
         val schedule = schedule()
@@ -154,6 +157,7 @@ class BookingScheduleTest {
         )
     }
 
+    /** Availability is computed per campsite, even when the schedule covers several campsites. */
     @Test
     fun availableDatesSkipFullNights() {
         val schedule = schedule()

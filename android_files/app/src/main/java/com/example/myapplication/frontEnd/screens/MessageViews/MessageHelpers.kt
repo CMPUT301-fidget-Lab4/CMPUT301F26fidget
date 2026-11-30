@@ -61,20 +61,19 @@ internal fun MessageListLayout(
 }
 
 /**
- * A user's name for showing in the message screens.
+ * Resolves a participant name for messaging and logs.
  *
- * @param userId The user's device ID.
- * @param findUser Looks up a user by device ID.
- * @return Their name, or "Unknown user" if they can't be found (for example a deleted profile).
+ * @param userId Application profile ID.
+ * @param findUser Looks up a loaded profile by ID.
+ * @return The display name, or an unknown-user label when the profile or name is unavailable.
  */
 internal fun displayName(userId: String, findUser: (String) -> User?): String =
     findUser(userId)?.name?.ifBlank { null } ?: "Unknown user"
 
 /**
- * Formats when a message was sent: just the time if it was today,
- * otherwise the date and time.
+ * Formats the timestamp with the Alberta time of day, adding the date for earlier or later days.
  *
- * @param sentAt When the message was sent, in milliseconds.
+ * @param sentAt Unix timestamp in milliseconds.
  */
 internal fun formatMessageTime(sentAt: Long): String {
     val sent = Instant.ofEpochMilli(sentAt).atZone(AlbertaTime.zone)

@@ -46,6 +46,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Exercises photo selection, persistence, replacement, and removal across all supported profile roles. */
 @RunWith(AndroidJUnit4::class)
 class ProfileImageTest {
     @get:Rule
@@ -61,6 +62,11 @@ class ProfileImageTest {
     @Test
     fun adminCanAddReplaceAndRemoveProfileImage() = verifyProfileImageLifecycle("admin")
 
+    /**
+     * Runs the same image lifecycle for a role with real Compose rendering and a fake Android picker.
+     *
+     * @param role The account role to exercise.
+     */
     private fun verifyProfileImageLifecycle(role: String) {
         var savedProfile by mutableStateOf(
             User(
@@ -159,6 +165,7 @@ class ProfileImageTest {
         compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
     }
 
+    /** Waits for async image decoding and compares the rendered center pixel with the expected fixture color. */
     private fun assertDisplayedPhotoColor(expectedColor: Int) {
         assertPhotoDisplayed("profileImage")
         val pixels = compose.onNodeWithTag("profileImage").captureToImage().toPixelMap()
@@ -168,6 +175,7 @@ class ProfileImageTest {
         assertEquals(Color.blue(expectedColor) / 255f, center.blue, 0.1f)
     }
 
+    /** Queues the fixture file and waits for decoding to enable the profile save action. */
     private fun choosePhoto(picker: PhotoResultRegistry, file: File) {
         compose.runOnIdle { picker.nextPhoto = Uri.fromFile(file) }
         click("chooseProfileImage")
@@ -177,6 +185,7 @@ class ProfileImageTest {
         }
     }
 
+    /** Creates a solid-color JPEG of known dimensions for image content and aspect checks. */
     private fun writePhoto(file: File, color: Int, width: Int, height: Int) {
         val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
@@ -187,6 +196,7 @@ class ProfileImageTest {
         }
     }
 
+    /** Delivers the configured file URI to the real Compose Photo Picker callback and consumes it once. */
     private class PhotoResultRegistry : ActivityResultRegistry(), ActivityResultRegistryOwner {
         override val activityResultRegistry: ActivityResultRegistry get() = this
         var nextPhoto: Uri? = null

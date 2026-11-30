@@ -46,11 +46,12 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Firestore snapshots pass through the real repositories and campsite route. */
+/** Exercises the real campsite route and repositories using mocked Firestore listener snapshots. */
 @RunWith(AndroidJUnit4::class)
 class CampsiteSnapshotUiTest {
     @get:Rule val compose = createComposeRule()
 
+    /** Streams live capacity, waitlist, draw, and booking data while the route remains mounted. */
     @Test
     fun mountedListAndDetailsReactToCampsiteLotteryAndScheduleUpdates() {
         FirestoreSnapshots().use { fixture ->
@@ -99,6 +100,11 @@ class CampsiteSnapshotUiTest {
         }
     }
 
+    /**
+     * Switches to text entry if needed, then enters a locale-formatted date and confirms it.
+     *
+     * @param date The date the filter should select.
+     */
     private fun selectDate(date: LocalDate) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val switchToInput = context.getString(MaterialResources.string.m3c_date_picker_switch_to_input_mode)
@@ -117,6 +123,12 @@ class CampsiteSnapshotUiTest {
 
     private fun listNode(tag: String) = compose.onNodeWithTag(tag).also { scrollListTo(hasTestTag(tag)) }
 
+    /**
+     * Scrolls the fixture row into view and locates an unmerged tagged child.
+     *
+     * @param tag The child tag prefix, before the campsite ID.
+     * @return The matching semantics interaction.
+     */
     private fun rowText(tag: String) = compose.onNodeWithTag("${tag}_$CAMPSITE_ID", useUnmergedTree = true)
         .also { scrollListTo(hasTestTag("campsiteRow_$CAMPSITE_ID")) }
 
@@ -124,6 +136,7 @@ class CampsiteSnapshotUiTest {
         compose.onNodeWithTag("campsiteListScroll").performScrollToNode(matcher)
     }
 
+    /** Feeds captured listeners into real repositories so Compose receives normal merged model updates. */
     private class FirestoreSnapshots : AutoCloseable {
         private lateinit var campsiteListener: EventListener<QuerySnapshot>
         private lateinit var lotteryListener: EventListener<QuerySnapshot>
@@ -158,6 +171,7 @@ class CampsiteSnapshotUiTest {
             repository = campsites
         }
 
+        /** Publishes the single catalog record with the supplied occupancy. */
         fun campsite(occupancy: Int) {
             val model = Campsite(name = CAMPSITE_ID, ownerID = OWNER_ID, occupancy = occupancy)
             val document = mockk<DocumentSnapshot> {
@@ -167,6 +181,7 @@ class CampsiteSnapshotUiTest {
             campsiteListener.onEvent(snapshot(document), null)
         }
 
+        /** Publishes the current lottery copy with matching campsite identity and draw state. */
         fun lottery(waitlistCount: Int, drawn: Boolean = false) {
             val now = LocalDateTime.now(AlbertaTime.zone)
             val campsiteRef = mockk<DocumentReference> {
@@ -187,6 +202,7 @@ class CampsiteSnapshotUiTest {
             lotteryListener.onEvent(snapshot(document), null)
         }
 
+        /** Publishes a booking window that can satisfy or invalidate the active date filter. */
         fun schedule(start: LocalDate, end: LocalDate) {
             val document = document(LOTTERY_ID, mapOf(
                 "lotteryId" to LOTTERY_ID, "ownerId" to OWNER_ID, "campsiteIds" to listOf(CAMPSITE_ID),
@@ -218,12 +234,14 @@ class CampsiteSnapshotUiTest {
             }
         }
 
+        /** Closes both repositories and their registered listeners. */
         override fun close() {
             campsites.close()
             lotteries.close()
         }
     }
 
+    /** IDs shared by the fake Firestore documents and Compose node assertions. */
     companion object {
         private const val CAMPSITE_ID = "Pine Ridge"
         private const val OWNER_ID = "owner"

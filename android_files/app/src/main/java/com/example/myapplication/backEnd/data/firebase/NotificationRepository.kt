@@ -48,11 +48,19 @@ import kotlinx.coroutines.tasks.await
 import com.google.firebase.firestore.ListenerRegistration
 
 private const val TAG = "LotteryNotifications"
+/** Delay between failed listener or delivery attempts. */
 private const val RETRY_DELAY_MS = 5_000L
+/** Maximum number of lottery recipients advanced in one transaction. */
 private const val RECIPIENTS_PER_TRANSACTION = 100
 private val WAITLIST_NOTIFICATION_ID = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
-/** Stores personalized waitlist updates and delivers notifications from the signed-in inbox. */
+/**
+ * Writes system and waitlist notifications and exposes received alerts for the active profile.
+ *
+ * Foreground lifecycle work drains the pending lottery queue and observes the inbox. The
+ * repository also supplies sent waitlist history and the admin log. Reservation conversations
+ * write their alert records through [MessageRepository].
+ */
 class NotificationRepository(
     private val db: FirebaseFirestore = Firebase.firestore
 ) {
@@ -63,6 +71,7 @@ class NotificationRepository(
     /** Latest inbox for the observed profile, shared by the dashboard and notifications screen. */
     val inbox = currentInbox.asStateFlow()
 
+    /** Tracks posted but unacknowledged alert IDs per profile and collection for in-session retries. */
     private val postedUnreadByInbox = mutableMapOf<Pair<String, String>, MutableSet<String>>()
 
     /**
@@ -70,6 +79,14 @@ class NotificationRepository(
      * waitlist membership before committing. Reusing [submissionId] for an unchanged
      * draft lets a confirmed retry succeed while preserving the original sent time, recipient name,
      * and read status.
+     *
+     * @param senderId Profile sending the update.
+     * @param recipientId Different profile currently on the selected waitlist.
+     * @param campsiteId Participating campsite from which the message was sent.
+     * @param lotteryId Expected current draw.
+     * @param message Text to trim and validate against the waitlist message limit.
+     * @param submissionId Stable lowercase UUID-shaped ID for retries of the same draft.
+     * @throws IllegalArgumentException if an ID or message fails local validation.
      */
     internal suspend fun sendWaitlistNotification(
         senderId: String,
@@ -176,6 +193,7 @@ class NotificationRepository(
         )
     }
 
+    /** Latest decoded records and source status for one inbox collection. */
     private data class InboxPage(
         val notifications: List<AppNotification> = emptyList(),
         val loading: Boolean = true,
@@ -183,7 +201,10 @@ class NotificationRepository(
         val fromCache: Boolean = false
     )
 
-    /** Call once in the foreground lifecycle. Cancelling the coroutine removes the listener. */
+    /**
+     * Watches committed pending results and writes their inbox records in bounded transactions.
+     * The activity runs one foreground collector. Cancelling the coroutine removes its listener.
+     */
     suspend fun deliverLotteryResults() {
         observeAndDeliver(pendingDraws, "Could not deliver lottery results") { snapshot ->
             deliverEach(snapshot.documents) { document ->
@@ -199,6 +220,9 @@ class NotificationRepository(
      * Processes a bounded group from the current pending result. Firestore retries competing
      * clients against the latest pending document. Each committed group advances the result
      * together with its notification writes, so failures and restarts can resume safely.
+     * Recipients whose profiles no longer exist are skipped.
+     *
+     * @return Task yielding `true` if another chunk remains, or `false` when the result is exhausted or absent.
      */
     internal fun deliverLotteryResultChunk(result: DocumentReference): Task<Boolean> =
         db.runTransaction { transaction ->
@@ -241,7 +265,9 @@ class NotificationRepository(
             remainingAfterCommit.isNotEmpty()
         }
 
-    /** Saves one notification under a new id. */
+    /**
+     * Writes a system notification with a generated Firestore ID and reports whether the write completed successfully.
+     */
     fun send(notification: AppNotification, onResult: (Boolean) -> Unit = {}) {
         val doc = notifications.document()
         doc.set(notification.copy(id = doc.id))
@@ -260,6 +286,7 @@ class NotificationRepository(
     ): ListenerRegistration {
         var system = emptyList<AppNotification>()
         var waitlist = emptyList<AppNotification>()
+        /** Publishes the combined newest-first admin log after either source changes. */
         fun publish() = onChange(mergeNotificationLogs(system, waitlist))
 
         val systemRegistration = notifications
@@ -302,8 +329,13 @@ class NotificationRepository(
         }
     }
     /**
-     * One lifecycle-bound subscription feeds received notifications and optional device alerts.
-     * A disabled presenter leaves the persisted results available in the inbox.
+     * Merges the active profile's system, waitlist, and message-alert queries into [inbox].
+     * Cached or locally pending records can appear in the list. Android tray delivery requires
+     * a committed snapshot and a presenter for the source.
+     *
+     * @param userId Active profile ID, or `null` to detach it and clear its inbox state.
+     * @param post Presenter for system and waitlist alerts, or `null` to leave them in the inbox.
+     * @param postMessage Presenter for reservation-message alerts. Defaults to [post].
      */
     internal suspend fun observeInbox(
         userId: String?,
@@ -317,6 +349,7 @@ class NotificationRepository(
 
         val pages = listOf(SYSTEM_NOTIFICATIONS, WAITLIST_NOTIFICATIONS, MESSAGE_NOTIFICATIONS)
             .associateWith { InboxPage() }.toMutableMap()
+        /** Rebuilds the merged inbox when one source changes, ignoring emissions for a previous profile. */
         fun updatePage(collection: String, change: (InboxPage) -> InboxPage) {
             synchronized(pages) {
                 pages[collection] = change(pages.getValue(collection))
@@ -414,7 +447,11 @@ class NotificationRepository(
         )
     }
 
-    /** The stored read flag acknowledges an OS post. Opening the inbox does not change it. */
+    /**
+     * Posts unread documents and acknowledges successful posts with their Firestore `read` flag.
+     * If a write fails, a retry can acknowledge the existing tray alert without posting it again
+     * during the current repository lifetime. Opening the inbox itself leaves this flag unchanged.
+     */
     internal suspend fun postAndAcknowledgeUnread(
         userId: String,
         documents: List<DocumentSnapshot>,
@@ -456,6 +493,10 @@ class NotificationRepository(
         }.collect {}
     }
 
+    /**
+     * Bridges a metadata-aware Firestore listener into a cold flow. Closing the flow removes
+     * the registration. Listener errors close the flow and are also reported to [onListenError].
+     */
     private fun observeQuerySnapshots(
         query: Query,
         showCachedSnapshots: Boolean,
@@ -495,7 +536,12 @@ class NotificationRepository(
         failure?.let { throw it }
     }
 
-    /** Reads distinct valid recipient IDs from a pending draw result. A missing or malformed list fails delivery. */
+    /**
+     * Reads a pending draw's recipient list, retaining distinct usable document IDs.
+     *
+     * @receiver A pending lottery result document.
+     * @throws IllegalStateException if [field] is missing or stores something other than a list.
+     */
     private fun DocumentSnapshot.recipientIds(field: String): List<String> {
         val ids = checkNotNull(get(field) as? List<*>) { "Missing or invalid $field in result $id" }
         return ids.filterIsInstance<String>().filter { it.isNotBlank() && '/' !in it }.distinct()

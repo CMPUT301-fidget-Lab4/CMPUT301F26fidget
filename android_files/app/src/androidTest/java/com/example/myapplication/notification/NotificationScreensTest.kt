@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import androidx.compose.ui.test.onAllNodesWithText
 
+/** Exercises inbox and administrative log rendering and callback handling using local fixtures. */
 class NotificationScreensTest {
 
     @get:Rule val composeRule = createComposeRule()
@@ -93,6 +94,7 @@ class NotificationScreensTest {
         composeRule.onNodeWithTag("noNotificationLogs").assertExists()
     }
 
+    /** The admin sees a notification’s title, body, and recipient context. */
     @Test fun log_showsEntriesWithTitleMessageAndRecipient() {
         showLog(logs = listOf(confirmed, cancelled))
         composeRule.onNodeWithTag("notificationLogList").assertExists()
@@ -109,6 +111,7 @@ class NotificationScreensTest {
         composeRule.onNodeWithText("· Read", substring = true).assertExists()
     }
 
+    /** An error exposes a Retry action that invokes the supplied reloading callback once. */
     @Test fun log_showsErrorAndRetryCallsBack() {
         var retries = 0
         showLog(loadError = "Your account cannot read the notification log.", onRetry = { retries++ })

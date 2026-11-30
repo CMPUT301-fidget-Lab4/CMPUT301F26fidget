@@ -7,6 +7,7 @@ import org.junit.Before
 import org.junit.Test
 import java.time.LocalDateTime
 
+/** Checks the inclusive opening and exclusive closing instants of a registration period, including invalid intervals. */
 class RegistrationTest {
 
     private lateinit var registration: Registration
@@ -53,6 +54,7 @@ class RegistrationTest {
         assertFalse(registration.registrationIsOpen(now))
     }
 
+    /** A zero-length interval has no open instant, including its shared start and end. */
     @Test
     fun registrationIsClosedWhenStartEqualsEnd() {
         registration.registrationEnd = start

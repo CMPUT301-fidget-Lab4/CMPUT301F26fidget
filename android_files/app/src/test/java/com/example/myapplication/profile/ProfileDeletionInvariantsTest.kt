@@ -6,6 +6,7 @@ import org.junit.Test
 
 /** Cleanup outcome invariants, independent of Firestore or Compose. */
 class ProfileDeletionInvariantsTest {
+    /** The plan deletes only the target profile when a legacy or complete schedule belongs to someone else. */
     @Test fun deletingUnrelatedUserDoesNotNormalizeLegacyOrCompleteSchedules() {
         val legacy = mapOf<String, Any?>("lotteryId" to "unrelated", "ownerId" to "someone", "campsiteIds" to listOf("camp"))
         val complete = legacy + mapOf("bookings" to emptyList<Any>(), "campsitePeriods" to emptyMap<String, Any>())
@@ -16,6 +17,7 @@ class ProfileDeletionInvariantsTest {
         assertEquals(original, docs)
     }
 
+    /** Deleting a creator clears outdated creator IDs without changing surviving campsite owners or mutating the input. */
     @Test fun deletingCreatorScrubsTheirIdFromSurvivingCurrentAndHistoricalCopies() {
         val base = mapOf<String, Any?>("ownerId" to "survivor", "campsiteIds" to listOf("camp"), "isPrimary" to true,
             "waitlist" to emptyList<String>(), "winners" to emptyList<String>(), "createdById" to "deleted")
@@ -50,6 +52,7 @@ class ProfileDeletionInvariantsTest {
         }
     }
 
+    /** Every tested reservation state is removed along with its own messages and notices. */
     @Test fun invitationsAndReservationsAreDeletedAndOnlyRelatedCommunicationsRemoved() {
         val docs = linkedMapOf<String, Map<String, Any?>>()
         listOf("INVITED", "RESERVED").forEach { status -> docs["reservations/$status"] = mapOf("entrantId" to "deleted", "status" to status) }
@@ -66,6 +69,7 @@ class ProfileDeletionInvariantsTest {
         assertFalse(plan.containsKey("messages/unrelated"))
         assertFalse(plan.containsKey("notifications/system/items/unrelated"))
     }
+    /** Sparse and orphan records outside the affected relationships are left untouched. */
     @Test fun unrelatedSparseAndOrphanLotteryCopiesAreNotNormalizedOrDeleted() {
         val docs = mapOf(
             "campsites/camp" to mapOf<String, Any?>("ownerID" to "survivor"),
@@ -75,6 +79,7 @@ class ProfileDeletionInvariantsTest {
         assertEquals(mapOf<String, Map<String, Any?>?>("users/deleted" to null), plan)
     }
 
+    /** Terminal reservations at the removed site are deleted, and a surviving invitation keeps its status and gains the new owner. */
     @Test fun removedCampsiteDeletesItsReservationsAndPreservesOtherCampsitesReservations() {
         val shared = mapOf<String, Any?>("id" to "lot", "ownerId" to "deleted", "createdById" to "someone",
             "campsiteIds" to listOf("gone", "kept"), "waitlist" to emptyList<String>(), "winners" to listOf("entrant"))
@@ -99,6 +104,7 @@ class ProfileDeletionInvariantsTest {
         assertFalse(plan.containsKey("reservations/unrelated-terminal"))
     }
 
+    /** Cleanup removes feedback connected through either author or campsite and recomputes retained ratings. */
     @Test fun deletingProfileRemovesItsFeedbackAndFeedbackOnItsCampsites() {
         val docs = mapOf(
             "users/deleted" to mapOf("name" to "Former owner"),
@@ -121,6 +127,7 @@ class ProfileDeletionInvariantsTest {
         assertEquals(mapOf("ratingTotal" to 4L, "ratingCount" to 1L, "rating" to 4.0), plan["campsites/kept"])
     }
 
+    /** The plan also resolves an older anonymized reservation associated with the recreated profile’s ID. */
     @Test fun deletingARecreatedProfileRemovesPreviouslyAnonymizedReservations() {
         val docs = mapOf(
             "users/returning" to mapOf("name" to "New profile"),

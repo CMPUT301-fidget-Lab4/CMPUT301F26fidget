@@ -8,6 +8,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Exercises how reservation confirmations and cancellations are addressed and formatted, including optional data and fallback titles. */
 class ReservationNotificationTest {
 
     private val format = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.CANADA)
@@ -23,12 +24,14 @@ class ReservationNotificationTest {
         assertEquals(RESERVATION_CONFIRMED_NOTIFICATION_TYPE, n.type)
     }
 
+    /** The draft remains unread and leaves document ID assignment to the repository. */
     @Test fun confirmation_isUnreadAndHasNoIdYet() {
         val n = buildReservationConfirmation("entrant1", "lottery1", "Lakeside", checkIn, checkOut, "1 Main St")
         assertFalse(n.read)
         assertEquals("", n.id)   // NotificationRepository.send assigns the real id
     }
 
+    /** A complete confirmation includes formatted arrival, departure, and address lines. */
     @Test fun confirmation_mentionsCampsiteDatesAndAddress() {
         val n = buildReservationConfirmation("entrant1", "lottery1", "Lakeside", checkIn, checkOut, "1 Main St")
         assertTrue(n.message.contains("Lakeside"))
@@ -88,6 +91,7 @@ class ReservationNotificationTest {
     @Test fun title_reservationCancelled() =
         assertEquals("Reservation cancelled", titleFor(RESERVATION_CANCELLED_NOTIFICATION_TYPE))
 
+    /** Arrival of reservation-specific titles leaves the existing lottery and profile cleanup labels available. */
     @Test fun title_existingTypesStillWork() {
         assertEquals("You won!", titleFor("WIN"))
         assertEquals("Campsite and lottery update", titleFor(PROFILE_CLEANUP_NOTIFICATION_TYPE))

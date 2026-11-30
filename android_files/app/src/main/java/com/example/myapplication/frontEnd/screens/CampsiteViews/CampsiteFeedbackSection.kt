@@ -65,9 +65,15 @@ internal data class CampsiteFeedbackState(
 }
 
 /**
- * Shows saved ratings and reviews from [state] and holds the user's in-progress stars and text.
- * The submission button sends the selected stars and optional draft together. Moderation
- * actions target the existing rating or review document ID. A missing callback hides its action.
+ * Shows live ratings and reviews and keeps the viewer's draft stars and text.
+ *
+ * Actions are available when the caller supplies their callbacks. The screen can group a
+ * review and rating by entrant so an administrator can edit either type of feedback.
+ *
+ * @param onSubmitFeedback Receives the chosen stars and trimmed optional review.
+ * @param onEditFeedback Receives the existing records and proposed values for moderation.
+ * @param onSetReviewLike Sets the viewer's like for the selected review ID.
+ * @param onSaveReviewReply Saves reply text against the selected review ID.
  */
 @Composable
 internal fun CampsiteFeedbackSection(
@@ -200,9 +206,7 @@ internal fun CampsiteFeedbackSection(
     }
 }
 
-/**
- * Five tappable stars. Tapping the third star selects 3.
- */
+/** Selects a whole star count from one to five when input is enabled. */
 @Composable
 private fun StarPicker(
     selected: Int,
@@ -312,6 +316,11 @@ private fun ReviewCard(
     }
 }
 
+/**
+ * Edits the viewer's existing reply or starts a new one.
+ *
+ * Keeps the dialog open on a write error and closes it after the save callback succeeds.
+ */
 @Composable
 private fun ReviewReplyDialog(
     existingText: String,
@@ -368,8 +377,14 @@ private fun ReviewReplyDialog(
     )
 }
 
+/** Holds either or both existing records for one entrant in the moderation dialog. */
 private data class FeedbackEditTarget(val rating: Rating?, val review: Review?)
 
+/**
+ * Edits or clears the selected entrant's rating or review.
+ *
+ * Disables submission while saving and keeps the draft available if the repository reports an error.
+ */
 @Composable
 private fun EditFeedbackDialog(
     target: FeedbackEditTarget,
@@ -451,9 +466,14 @@ private fun EditFeedbackDialog(
     )
 }
 
-/** Renders a rating as filled and empty stars within the supported rating range. */
+/** Renders the supplied count with filled and empty stars for a single rating. */
 private fun starText(stars: Int): String =
     "★".repeat(stars.coerceIn(0, Rating.MAX_STARS)) + "☆".repeat(Rating.MAX_STARS - stars.coerceIn(0, Rating.MAX_STARS))
 
+/**
+ * Formats the campsite's aggregate rating to one decimal place against the supported maximum.
+ *
+ * @param average Mean of the site's saved rating scores.
+ */
 internal fun formatCampsiteRating(average: Double): String =
     "%.1f / %.1f".format(average, Rating.MAX_STARS.toDouble())

@@ -13,8 +13,9 @@ import org.mockito.Mockito.*
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
-/** Actual reserve transaction; external snapshots and final commit delivery are controlled locally. */
+/** Exercises reservation transactions with controlled Firestore snapshots, staged writes, and commit results. */
 class ReservationRepositoryContractTest {
+    /** The transaction uses current campsite capacity and leaves the persisted invitation unchanged on rejection. */
     @Test fun staleCallerCapacityCannotOverbookAnAuthoritativelyFullCampsite() {
         val f = Fixture()
         f.reserve(callerCapacity = 100)
@@ -23,6 +24,7 @@ class ReservationRepositoryContractTest {
         assertEquals(ReservationStatus.INVITED, f.persisted.status)
     }
 
+    /** A full period blocks only overlapping dates, so a later booking is saved alongside the original booking. */
     @Test fun fullCampsiteStillAllowsDatesWithoutOverlap() {
         val f = Fixture()
         f.reserve(callerCapacity = 100, start = f.start.plusDays(3), end = f.start.plusDays(4))
@@ -44,6 +46,7 @@ class ReservationRepositoryContractTest {
         assertEquals(ReservationStatus.INVITED, f.persisted.status)
     }
 
+    /** A stale invitation does not supersede a profile deletion recorded in the live reservation. */
     @Test fun latestDeletedProfileReasonBlocksStaleInvitationWithoutAnyWrites() {
         val f = Fixture(reason = "PROFILE_DELETED")
         f.reserve(callerCapacity = 100, start = f.start.plusDays(3), end = f.start.plusDays(4))
@@ -52,6 +55,7 @@ class ReservationRepositoryContractTest {
         assertEquals("PROFILE_DELETED", f.persisted.cancellationReason)
     }
 
+    /** A staged write can exist even when commit fails. The supplied reservation retains its original values. */
     @Test fun failedCommitReportsFailureWithoutMutatingCallerObject() {
         val f = Fixture(commitFails = true)
         val before = f.stale.copy()
@@ -62,6 +66,7 @@ class ReservationRepositoryContractTest {
         assertEquals(ReservationStatus.INVITED, f.persisted.status)
     }
 
+    /** Decline, rejection of an invitation, and restoration leave the schedule unread and untouched. */
     @Test fun declineAndUnrejectOnlyReadAndWriteTheReservation() {
         val decline = Fixture()
         decline.decline()
@@ -82,6 +87,7 @@ class ReservationRepositoryContractTest {
         unreject.assertScheduleUntouched()
     }
 
+    /** Both release paths abort when the matching booking cannot be identified. */
     @Test fun confirmedStayWithoutItsExactBookingCannotBeCancelledOrRejected() {
         val cancel = Fixture(status = ReservationStatus.RESERVED)
         cancel.cancel()
@@ -94,6 +100,7 @@ class ReservationRepositoryContractTest {
         reject.assertNoWrites()
     }
 
+    /** Unreadable occupancy data prevents a booking rather than replacing the stored schedule. */
     @Test fun malformedBookingRowsBlockNewReservationsAndNeverRewriteTheSchedule() {
         val f = Fixture(malformedBookings = true)
         f.reserve(callerCapacity = 100, start = f.start.plusDays(3), end = f.start.plusDays(4))
@@ -101,6 +108,7 @@ class ReservationRepositoryContractTest {
         f.assertNoWrites()
     }
 
+    /** An admin can move a confirmed stay outside the default window while keeping the default window itself unchanged. */
     @Test fun adminReschedulesOutsideTheLotteryWindowInBothRecords() {
         val f = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin")
         val start = f.start.minusDays(1).withHour(15)
@@ -125,6 +133,7 @@ class ReservationRepositoryContractTest {
         f.assertNoWrites()
     }
 
+    /** Both administrative and entrant writes include occupied dates in other schedules. */
     @Test fun bothBookingPathsHonorCapacityUsedByAnotherLottery() {
         val admin = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin", peerBooking = true)
         admin.reschedule(admin.start.plusDays(3), admin.start.plusDays(4))
@@ -137,6 +146,7 @@ class ReservationRepositoryContractTest {
         entrant.assertNoWrites()
     }
 
+    /** An admin edit based on earlier dates leaves a concurrent move intact. */
     @Test fun staleAdminEditDoesNotOverwriteAConcurrentReschedule() {
         val f = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin")
         f.persisted.bookingEnd = f.start.plusDays(3).toString()
@@ -145,6 +155,7 @@ class ReservationRepositoryContractTest {
         f.assertNoWrites()
     }
 
+    /** Holds separate inputs and transaction snapshots so tests can observe requested writes independently of commit results. */
     private class Fixture(
         campExists: Boolean = true,
         reason: String = "",
@@ -269,9 +280,12 @@ class ReservationRepositoryContractTest {
         fun reject() = repo.reject(stale) { result = it }
         fun decline() = repo.decline(stale) { result = it }
         fun unreject() = repo.unreject(stale) { result = it }
+        /** Finds the reservation supplied to the transaction, including staging before a failed commit. */
         fun savedReservation(): Reservation? = mockingDetails(tx).invocations.firstOrNull { it.method.name == "set" && it.arguments[0] === reservationRef }?.arguments?.get(1) as? Reservation
+        /** Finds the schedule fields staged by the transaction before its outcome is delivered. */
         @Suppress("UNCHECKED_CAST") fun savedSchedule(): Map<String, Any>? = mockingDetails(tx).invocations.firstOrNull { it.method.name == "set" && it.arguments[0] === scheduleRef }?.arguments?.get(1) as? Map<String, Any>
         fun assertNoWrites() { verify(tx, never()).set(any(DocumentReference::class.java), any<Any>()) }
+        /** Verifies that an action never reads the schedule and does not stage a schedule write. */
         fun assertScheduleUntouched() {
             verify(tx, never()).get(scheduleRef)
             assertNull(savedSchedule())

@@ -22,7 +22,8 @@ import org.junit.Test
  * and a full round trip: generate a real QR image, decode it with ZXing, and check
  * it leads to the right campsite. No device or camera needed.
  *
- * Citation: written with help from Claude (Anthropic), November 2026.
+ * Claude (Anthropic) assisted with writing tests for QR payloads, encoding and decoding,
+ * and scan outcomes in November 2026.
  */
 class CampsiteQrLinkTest {
 
@@ -71,6 +72,7 @@ class CampsiteQrLinkTest {
         assertEquals("Lakeview", CampsiteQrLink.campsiteNameFrom("  fidget://campsite/Lakeview \n"))
     }
 
+    /** Rejects unrelated schemes and authorities, blank names, malformed escapes, and IDs containing a literal or encoded slash. */
     @Test
     fun otherCodesAreNotCampsiteCodes() {
         assertNull(CampsiteQrLink.campsiteNameFrom(null))
@@ -89,6 +91,7 @@ class CampsiteQrLinkTest {
     // Real QR images
     // ---------------------------------------------------------------
 
+    /** Encodes real QR matrices, decodes them with ZXing, and checks the recovered campsite names. */
     @Test
     fun eachCodeOpensTheCorrectCampsite() {
         for (name in listOf("Pine Ridge", "Lakeview", "Café & Co")) {
@@ -162,6 +165,7 @@ class CampsiteQrLinkTest {
         )
     }
 
+    /** A syntactically valid link can resolve before the caller has a campsite catalog. */
     @Test
     fun withoutExistenceCheckValidCodesAreFound() {
         val result = resolveCampsiteScan(CampsiteQrLink.forCampsite("Anything"), campsiteExists = null)

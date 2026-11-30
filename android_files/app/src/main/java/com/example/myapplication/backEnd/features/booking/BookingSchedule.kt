@@ -10,17 +10,16 @@ import java.time.LocalTime
 import java.util.TreeMap
 
 /**
- * All the bookings that came out of one lottery.
+ * Stores one lottery's stay windows and confirmed bookings. Each campsite uses its override
+ * when present, or the default window otherwise. A confirmed stay names its entrant and campsite.
  *
- * The owner sets a default booking period (bookingStart to bookingEnd),
- * with optional overrides for individual campsites in the same lottery.
- * Stay windows are unassigned Bookings; a winner's selected stay is a Booking with an entrant.
- * A campsite can have several of these, one per lottery.
- *
- * @param registration How people got the right to book (a Lottery).
- * @param bookingStart Start of the period winners can book in.
- * @param bookingEnd End of the period winners can book in.
- * @param campsitePeriods Unassigned Bookings defining each campsite's stay window; absent entries use the default.
+ * @param RegistrationType The type of registration that authorizes booking. Firestore schedules use a lottery.
+ * @param campsitePeriods Stay-window overrides, keyed by campsite ID. The schedule copies the supplied map.
+ * @property registration The registration associated with this schedule.
+ * @property bookingStart Default start of a stay window.
+ * @property bookingEnd Default end of a stay window.
+ * @constructor Creates a schedule with no confirmed bookings.
+ * @throws IllegalArgumentException if an override is assigned to an entrant or its campsite ID differs from its key.
  */
 class BookingSchedule<RegistrationType : Any>(
     val registration: RegistrationType,
@@ -28,6 +27,7 @@ class BookingSchedule<RegistrationType : Any>(
     var bookingEnd: LocalDateTime = LocalDateTime.now(AlbertaTime.zone),
     campsitePeriods: Map<String, Booking> = emptyMap()
 ) {
+    /** Stored unassigned stay windows for campsites that override the default period. */
     val campsitePeriods: Map<String, Booking> = campsitePeriods.toMap()
     private val bookings = mutableListOf<Booking>()
 
@@ -52,13 +52,13 @@ class BookingSchedule<RegistrationType : Any>(
         }
 
     /**
-     * A campsite's stay window or the dates one entrant booked it for.
-     * This nested class can be built before its schedule exists.
+     * Represents either a stay window offered to winners or an entrant's confirmed stay.
      *
-     * @param entrantId Device ID for a confirmed stay; null for an available stay window.
-     * @param campsiteId The campsite, or empty for a shared window being validated.
-     * @param startDate When their stay starts.
-     * @param endDate When their stay ends.
+     * @property entrantId Device profile ID for a confirmed stay, or `null` for a stay window.
+     * @property campsiteId Campsite document ID. A default or unsaved window may leave it blank.
+     * @property startDate Inclusive start of the interval.
+     * @property endDate Exclusive end of the interval.
+     * @throws IllegalArgumentException if [endDate] is the same as or earlier than [startDate].
      */
     data class Booking(
         val entrantId: String? = null,
@@ -82,8 +82,14 @@ class BookingSchedule<RegistrationType : Any>(
         fun overlaps(other: Booking): Boolean =
             startDate.isBefore(other.endDate) && endDate.isAfter(other.startDate)
 
+        /** Validates date ranges before callers create a [Booking]. */
         companion object {
-            /** Checks raw dates too, so invalid form values can be reported before constructing a Booking. */
+            /**
+             * Validates a positive date range before constructing a [Booking]. When [registrationEnd]
+             * is supplied, the window must start at or after it and contain a full midnight-to-midnight night.
+             *
+             * @return The first validation message, or `null` when the range is valid.
+             */
             fun validationError(
                 start: LocalDateTime,
                 end: LocalDateTime,
@@ -117,8 +123,9 @@ class BookingSchedule<RegistrationType : Any>(
      * on every day of the stay.
      *
      * @param booking The booking to add.
-     * @param occupancy Maximum number of people the campsite holds.
-     * @return true if the booking was added.
+     * @param occupancy Maximum bookings the campsite can hold on a calendar day.
+     * @param otherBookings Bookings from other schedules that share this campsite.
+     * @return `true` if the booking was added.
      */
     fun addBooking(booking: Booking, occupancy: Int, otherBookings: List<Booking> = emptyList()): Boolean {
 
@@ -137,7 +144,7 @@ class BookingSchedule<RegistrationType : Any>(
         return bookings.add(booking)
     }
 
-    /** Checks the whole stay window, including every night between the selected dates. */
+    /** Checks that the stay fits the campsite window and that every calendar day touched has capacity. */
     fun isStayAvailable(
         campsiteId: String,
         start: LocalDateTime,
@@ -163,10 +170,10 @@ class BookingSchedule<RegistrationType : Any>(
     }
 
     /**
-     * Puts back a booking that was already saved in Firestore.
+     * Restores a confirmed booking loaded from storage. This preserves saved stays even when current
+     * booking windows or capacity would reject a new booking for those dates.
      *
-     * Skips the checks in addBooking(), because the booking was checked
-     * when it was first made. Only use this when loading.
+     * @throws IllegalArgumentException if [booking] has no entrant or campsite ID.
      */
     fun restoreBooking(booking: Booking) {
         require(!booking.entrantId.isNullOrBlank() && booking.campsiteId.isNotBlank()) {
@@ -211,10 +218,17 @@ class BookingSchedule<RegistrationType : Any>(
         bookings.filter { it.campsiteId == campsiteId && it.covers(day) }
 
     /**
-     * Checks whether a campsite has room for one more person
-     * on every day between start and end.
+     * Checks capacity across every calendar day the proposed stay touches. A midnight checkout
+     * leaves that day free. The sweep sorts date boundaries of overlapping bookings, avoiding a
+     * per-night scan of the selected range.
      *
-     * @param occupancy Maximum number of people the campsite holds.
+     * @param campsiteId Campsite whose bookings consume capacity.
+     * @param start Proposed check-in, inclusive.
+     * @param end Proposed checkout, exclusive.
+     * @param occupancy Maximum concurrent bookings counted per day.
+     * @param otherBookings Bookings in other lottery schedules.
+     * @param excludedBooking A local booking to omit when moving an existing stay.
+     * @return `true` if the stay has positive length and every day can fit one more booking.
      */
     fun hasRoom(
         campsiteId: String,
@@ -227,7 +241,6 @@ class BookingSchedule<RegistrationType : Any>(
         if (occupancy <= 0 || !end.isAfter(start)) return false
         val firstDay = start.toLocalDate().toEpochDay()
         val endDay = end.exclusiveBookingDay()
-        // Any part of a calendar day counts toward capacity, as it does in bookingsOn().
         val changes = TreeMap<Long, Int>()
         val existing = bookings.asSequence().filter { it != excludedBooking } + otherBookings.asSequence()
         for (booking in existing.filter { it.campsiteId == campsiteId }) {
@@ -245,6 +258,12 @@ class BookingSchedule<RegistrationType : Any>(
         }
     }
 
+    /**
+     * Converts checkout to the first calendar day free after the stay.
+     *
+     * @receiver The checkout in Alberta local time.
+     * @return The exclusive epoch-day boundary for the capacity sweep.
+     */
     private fun LocalDateTime.exclusiveBookingDay(): Long =
         toLocalDate().toEpochDay() + if (toLocalTime() == LocalTime.MIDNIGHT) 0L else 1L
 

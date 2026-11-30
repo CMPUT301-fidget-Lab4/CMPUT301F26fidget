@@ -39,6 +39,7 @@ class EditLotteryScreenTests {
     private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
     private fun save() = node("editLotterySave").performScrollTo().performClick()
 
+    /** Save remains reachable in a constrained viewport with increased font scale. */
     @Test fun compactLayoutWithLargeTextCanReachSave() {
         var submitted = false
         compose.setContent {
@@ -58,6 +59,7 @@ class EditLotteryScreenTests {
         compose.runOnIdle { assertTrue(submitted) }
     }
 
+    /** Current values seed the form, and a successful write returns edited values before navigating back. */
     @Test fun formPrefillsCurrentDetailsAndValidChangesAreSubmitted() {
         var submitted: Map<String, String>? = null
         var back = 0
@@ -91,6 +93,7 @@ class EditLotteryScreenTests {
         compose.runOnIdle { assertEquals(0, calls) }
     }
 
+    /** The form keeps an invalid capacity change from reaching the save callback. */
     @Test fun capacityBelowCurrentMembershipDoesNotSave() {
         var calls = 0
         compose.setContent { render(owner, lottery, campsites, { _, _ -> calls++ }, {}, schedule) }
@@ -109,6 +112,7 @@ class EditLotteryScreenTests {
         compose.runOnIdle { assertEquals(0, calls) }
     }
 
+    /** The UI displays the conflict between registration close and booking start. */
     @Test fun registrationPastBookingStartShowsErrorBeforeSaving() {
         val earlySchedule = BookingSchedule(lottery, start.plusDays(1), start.plusDays(5))
         compose.setContent {
@@ -138,6 +142,7 @@ class EditLotteryScreenTests {
         compose.runOnIdle { assertEquals(1, calls) }
     }
 
+    /** A rejected save leaves the form open with the attempted edits and feedback. */
     @Test fun failedSaveKeepsEditsAndDisplaysErrorForRetry() {
         var back = 0
         compose.setContent { render(owner, lottery, campsites, { _, done -> done(Result.failure(IllegalStateException("Permission changed. Reopen this listing."))) }, { back++ }, schedule) }
@@ -149,6 +154,7 @@ class EditLotteryScreenTests {
         compose.runOnIdle { assertEquals(0, back) }
     }
 
+    /** The in-flight write owns the form until completion, preventing duplicate writes and cancellation. */
     @Test fun pendingSaveDisablesRepeatedSubmissionsAndCancellation() {
         var complete: ((Result<Unit>) -> Unit)? = null
         var calls = 0
@@ -194,6 +200,7 @@ class EditLotteryScreenTests {
             }, onBack = onBack, scheduleAvailable = bookingSchedule != null)
     }
 
+    /** The alternate submission path forwards input strings and displays the validation result from the receiver. */
     @Test fun screenSubmitsRawInputAndDisplaysRepositoryResult() {
         var submittedWinners: String? = null
         compose.setContent {

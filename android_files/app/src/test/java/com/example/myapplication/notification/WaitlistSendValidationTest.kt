@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
+/** Exercises input validation for waitlist notification drafts before repository writes. */
 class WaitlistSendValidationTest {
 
     private val repository = NotificationRepository(mockk(relaxed = true))
@@ -35,6 +36,7 @@ class WaitlistSendValidationTest {
 
     @Test fun blankRecipientIsRejected() = assertRejected { send(recipient = "") }
 
+    /** Campsite and lottery IDs must each identify a single Firestore document. */
     @Test fun idsContainingASlashAreRejected() {
         assertRejected { send(campsite = "Lake/side") }
         assertRejected { send(lottery = "L/1") }

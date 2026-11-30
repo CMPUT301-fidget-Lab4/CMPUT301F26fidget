@@ -49,19 +49,33 @@ import com.example.myapplication.frontEnd.screens.NotificationViews.Notification
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
+/** Initial destination that observes profile authentication before offering navigation. */
 internal const val WELCOME_ROUTE = "HomeScreen"
+/** Signed-in destination for the app menu and notification previews. */
 internal const val DASHBOARD_ROUTE = "MainScreen"
+/** Route prefix for details opened with a campsite name from the QR scanner. */
 internal const val CAMPSITE_DETAILS_ROUTE = "CampsiteDetails"
 private const val SCREEN_TRANSITION_DURATION_MILLIS = 160
+/** Route prefix for feedback opened directly from a reservation. */
 private const val CAMPSITE_REVIEW_ROUTE = "CampsiteReview"
 
 /**
- * Creates the app's navigation controller and registers the destinations in its [NavHost].
+ * Hosts the root Compose [NavHost], starting at welcome and connecting the dashboard
+ * to profile, campsite, lottery, reservation, messaging, and notification destinations.
  *
- * The dashboard's Search and View my campsites buttons both open [CampsiteRoute].
- * The flow handles navigation within the feature and calls the app's Back action from its list.
+ * This composable remembers the root navigation controller. Both catalog entries use
+ * [CampsiteRoute], whose list, details, and form steps use local state. QR navigation opens
+ * details directly, and reservations can open the feedback page when feedback is configured.
  *
- * @param findUser Looks up a loaded profile by device ID for the messaging screens.
+ * @param user Current profile, or null while no application profile is signed in.
+ * @param users Loaded profiles for name lookup and screens that browse or administer users.
+ * @param onAddUser Submits a new profile from signup.
+ * @param onDeleteUser Returns the task for deleting the selected profile.
+ * @param onUpdateUser Returns the task for saving edits to the original profile.
+ * @param findUser Looks up a loaded profile by device ID for messaging.
+ * @param getAndroidId Supplies the session profile ID to signup.
+ * @param authState Drives the welcome screen's signup, loading, and dashboard transitions.
+ * @param feedbackRepository Enables campsite ratings and reviews when supplied.
  */
 @Composable
 fun CampsiteApp(
@@ -82,7 +96,6 @@ fun CampsiteApp(
     messageRepository: MessageRepository,
     feedbackRepository: FeedbackRepository? = null
 ) {
-    // This controller keeps the app's back stack. The NavHost below displays its current destination.
     val navController = rememberNavController()
     val currentProfileState = rememberUpdatedState(user)
     val currentProfile by currentProfileState

@@ -11,12 +11,12 @@ import com.example.myapplication.features.profile.User
  *
  * Every field has a default so Firestore's toObject() works.
  *
- * @param id Firestore document id, see [idFor].
- * @param campsiteId The campsite being rated.
- * @param entrantId Device ID of the entrant who rated it.
- * @param stars From 1 to 5.
- * @param createdAt When it was first given, in milliseconds.
- * @param updatedAt When it was last changed, in milliseconds.
+ * @property id Firestore document id, see [idFor].
+ * @property campsiteId The campsite being rated.
+ * @property entrantId Device ID of the entrant who rated it.
+ * @property stars From 1 to 5.
+ * @property createdAt When it was first given, in milliseconds.
+ * @property updatedAt When it was last changed, in milliseconds.
  */
 data class Rating(
     var id: String = "",
@@ -26,6 +26,7 @@ data class Rating(
     var createdAt: Long = System.currentTimeMillis(),
     var updatedAt: Long = createdAt
 ) {
+    /** Defines the supported star range and constructs ratings with a stable document ID. */
     companion object {
         const val MIN_STARS = 1
         const val MAX_STARS = 5
@@ -41,7 +42,11 @@ data class Rating(
          * Whether the entrant has stayed at the campsite is checked separately,
          * see [FeedbackEligibility].
          *
-         * @return The rating, or null if the input is invalid.
+         * @param campsiteId Document ID of the rated campsite.
+         * @param entrant Profile that authored the rating.
+         * @param stars Number of stars within [MIN_STARS] and [MAX_STARS].
+         * @param now Timestamp in epoch milliseconds for the new rating.
+         * @return The rating, or `null` if either ID is blank or the stars are out of range.
          */
         fun create(
             campsiteId: String,
@@ -70,8 +75,8 @@ data class Rating(
  * Stored on the campsite document so the average can be updated in the same
  * transaction as the rating itself, without re-reading every rating.
  *
- * @param total The sum of all stars.
- * @param count How many ratings there are.
+ * @property total The sum of all stars.
+ * @property count How many ratings there are.
  */
 data class RatingTotals(
     val total: Long = 0,
@@ -85,7 +90,8 @@ data class RatingTotals(
      * The totals after one rating changes.
      *
      * @param oldStars The entrant's previous stars, or null if they hadn't rated yet.
-     * @param newStars The entrant's new stars, or null if the rating is being removed.
+     * @param newStars The entrant's new stars, or `null` if the rating is being removed.
+     * @return Updated totals with the count and sum each clamped to zero.
      */
     fun replace(oldStars: Int?, newStars: Int?): RatingTotals {
         var newTotal = total

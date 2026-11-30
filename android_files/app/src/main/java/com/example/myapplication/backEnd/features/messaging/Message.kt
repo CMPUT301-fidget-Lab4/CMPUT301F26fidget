@@ -16,16 +16,16 @@ import com.example.myapplication.features.profile.User
  *
  * Every field has a default so Firestore's toObject() works.
  *
- * @param id Firestore document id.
- * @param reservationId The reservation this conversation is about.
- * @param lotteryId The lottery the reservation came from.
- * @param campsiteId The reserved campsite, blank if not reserved yet.
- * @param senderId Device ID of the sender.
- * @param recipientId Device ID of the recipient.
- * @param senderIsOwner true if the campsite owner sent it, false if the entrant did.
- * @param text The message itself.
- * @param sentAt When it was sent, in milliseconds.
- * @param read true once the recipient has opened it.
+ * @property id Firestore document id.
+ * @property reservationId The reservation this conversation is about.
+ * @property lotteryId The lottery the reservation came from.
+ * @property campsiteId The reserved campsite, blank if not reserved yet.
+ * @property senderId Device ID of the sender.
+ * @property recipientId Device ID of the recipient.
+ * @property senderIsOwner true if the campsite owner sent it, false if the entrant did.
+ * @property text The message itself.
+ * @property sentAt When it was sent, in milliseconds.
+ * @property read Whether the conversation message has been marked read by its recipient.
  */
 data class Message(
     var id: String = "",
@@ -72,6 +72,7 @@ data class Message(
         return true
     }
 
+    /** Creates messages after verifying reservation participation, activity, and text length. */
     companion object {
 
         /** Longest message allowed, in characters. */
@@ -89,7 +90,7 @@ data class Message(
          * @param reservation The reservation the message is about.
          * @param sender The user sending it.
          * @param text What they wrote.
-         * @param now The current time in milliseconds.
+         * @param now Timestamp assigned to the message in epoch milliseconds.
          * @return The new message, or null if it isn't allowed.
          */
         fun create(

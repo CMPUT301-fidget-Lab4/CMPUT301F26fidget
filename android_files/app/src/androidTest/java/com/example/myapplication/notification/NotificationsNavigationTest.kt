@@ -57,17 +57,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
+/** Exercises notification navigation, role-specific sent history, and adaptive inbox layouts within [CampsiteApp]. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class NotificationsNavigationTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    /** Enables edge-to-edge in the test activity so touch and inset checks match the app window. */
     @Before
     fun useAppWindowPolicy() {
         compose.activityRule.scenario.onActivity { it.enableEdgeToEdge() }
     }
 
+    /** The touch target avoids the status bar, and both Back paths preserve the original authenticated dashboard. */
     @Test
     fun touchBackIsBelowTheStatusBarAndReturnsToTheExistingDashboard() {
         var rootBacks = 0
@@ -106,6 +109,7 @@ class NotificationsNavigationTest {
         compose.onNodeWithTag("adminProfileBrowse").assertDoesNotExist()
     }
 
+    /** Sent history groups rows by current recipient names while the received tab retains separate content. */
     @Test
     fun ownerCanSwitchToSentMessagesGroupedByRecipientName() {
         val owner = profile.copy(userType = "campsite owner")
@@ -155,6 +159,7 @@ class NotificationsNavigationTest {
         compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
     }
 
+    /** The admin opens active lotteries from sent history and returns to that selected tab. */
     @Test
     fun adminCanViewSentHistoryAndOpenTheSendingFlow() {
         val admin = profile.copy(userType = "admin")
@@ -175,6 +180,7 @@ class NotificationsNavigationTest {
         compose.onNodeWithText(sent.message).assertIsDisplayed()
     }
 
+    /** The alert uses its reservation ID to open the relevant conversation from the inbox. */
     @Test
     fun messageAlertOpensTheReservationConversationAndReturnsToNotifications() {
         val notification = AppNotification(
@@ -194,6 +200,7 @@ class NotificationsNavigationTest {
         compose.onNodeWithText("New message").assertIsDisplayed()
     }
 
+    /** Opening received notifications clears the dashboard preview until a newly received alert is available. */
     @Test
     fun viewingReceivedClearsTheWelcomePreviewUntilAnotherAlertArrives() {
         val first = results.first().copy(id = UUID.randomUUID().toString())
@@ -214,6 +221,7 @@ class NotificationsNavigationTest {
         compose.onNodeWithText(next.message).assertIsDisplayed()
     }
 
+    /** After the profile is removed while notifications remain visible, Back returns to the welcome screen. */
     @Test
     fun nativeBackReturnsToWelcomeWhenTheProfileIsRemoved() {
         val currentUser = mutableStateOf<User?>(profile)
@@ -254,6 +262,7 @@ class NotificationsNavigationTest {
         assertScrollableInbox(DpSize(680.dp, 320.dp), fontScale = 1.5f)
     }
 
+    /** Forces a Compose viewport and text scale, scrolls to the last item, and checks that Back remains reachable. */
     private fun assertScrollableInbox(viewport: DpSize, fontScale: Float) {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(viewport)) {

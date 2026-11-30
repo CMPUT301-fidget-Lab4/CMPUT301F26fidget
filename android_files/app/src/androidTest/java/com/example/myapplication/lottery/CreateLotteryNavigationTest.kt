@@ -25,11 +25,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Exercises native Back through the [CreateLotteryFlow] with a minimal navigation host. */
 @RunWith(AndroidJUnit4::class)
 class CreateLotteryNavigationTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** The first Back restores the listing form and its selected campsite. The second leaves the creation flow. */
     @Test
     fun androidBackReturnsFromBookingDatesToTheFormBeforeLeavingTheWizard() {
         val owner = User(deviceID = "owner", userType = "campsite owner")

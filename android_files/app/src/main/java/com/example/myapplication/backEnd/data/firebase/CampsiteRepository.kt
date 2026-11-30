@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.update
 /**
  * Loads, saves and deletes campsites in Firestore, and keeps a live list of them.
  *
- * Campsites are stored at campsites/{name}. [snapshots] exposes the loaded sites with
+ * Campsites are stored at `campsites/{name}`. [snapshots] exposes the loaded sites with
  * their latest lotteries and booking schedules from the corresponding listeners.
  *
  * @param sharedLotteryRepository Supplies the same lottery records used by other features.
@@ -38,6 +38,7 @@ class CampsiteRepository(
 
     private val campsiteRef = db.collection("campsites")
     private val currentSnapshot = MutableStateFlow(Snapshot())
+    /** Live listings with the lottery and booking relations used by campsite routes and filters. */
     val snapshots: StateFlow<Snapshot> = currentSnapshot.asStateFlow()
 
     // The lottery index resolves references to these document objects. Published snapshots
@@ -46,13 +47,19 @@ class CampsiteRepository(
 
     /** The current document records for synchronous lookups. Observe [snapshots] for updates. */
     val campsitesMap: Map<String, Campsite> get() = campsiteRecords
+    /** Current listing documents as a list for one-time reads. Observe [snapshots] for changes. */
     val campsites: List<Campsite> get() = campsiteRecords.values.toList()
+    /** Latest published availability catalog, including any refresh or cache status. */
     val bookingSchedules: BookingScheduleRepository.Catalog get() = snapshots.value.bookingSchedules
 
     private val scheduleRepository = BookingScheduleRepository(db)
     private val lotteryRepository = sharedLotteryRepository ?: LotteryRepository(db, campsiteLookup = ::findCampsite)
     private val lotteryCollectionListener = lotteryRepository.observeLotteries { publishSnapshot() }
 
+    /**
+     * Attaches the current lottery and schedule relations to the lookup records and publishes new
+     * listing instances so later relation refreshes leave previously published instances intact.
+     */
     private fun publishSnapshot(catalog: BookingScheduleRepository.Catalog = bookingSchedules) {
         val lotteries = lotteryRepository.allLotteries.values
         val sites = campsiteRecords.mapValues { (id, campsite) ->
@@ -70,7 +77,9 @@ class CampsiteRepository(
     private var closed = false
     private val campsiteListener: ListenerRegistration
 
-    /** Releases the campsite, lottery and schedule listeners when the owning activity is destroyed. */
+    /**
+     * Stops the campsite and schedule listeners and closes the lottery listener, including when its repository was shared.
+     */
     fun close() {
         closed = true
         scheduleGeneration++
@@ -169,7 +178,12 @@ class CampsiteRepository(
      * Updates a campsite's editable details in one transaction.
      * Reducing occupancy is checked against the campsite's lotteries first.
      *
+     * @param campsiteName Document ID of the existing campsite.
+     * @param location Replacement address and coordinates.
+     * @param description Replacement description.
+     * @param occupancy Positive campsite capacity.
      * @param tags Individual keywords to store in the campsite's tags array.
+     * @param termsAndConditions Replacement stay policies, or `null` to leave them unchanged.
      * @return Task that fails if the details are invalid or the campsite no longer exists.
      */
     fun updateCampsiteDetails(
@@ -206,7 +220,7 @@ class CampsiteRepository(
      *
      * @param campsiteName The campsite's name, which is also its document ID.
      * @param photo The new photo, encoded as a string.
-     * @return true if the update was sent, false if the campsite does not exist.
+     * @return `true` after queuing the write, or `false` if the campsite is absent from the local index.
      */
     fun updateCampsitePhoto(campsiteName: String, photo: String): Boolean {
         if (!campsiteExists(campsiteName)) return false
@@ -217,6 +231,9 @@ class CampsiteRepository(
     /**
      * Deletes the campsite and removes its ID from the stored owner's profile in one transaction.
      * An already missing campsite succeeds. An ownership change fails the task before either write.
+     *
+     * @param campsite Listing whose name and known owner identify the record to delete.
+     * @return A task that completes after the transaction finishes.
      */
     fun deleteCampsite(campsite: Campsite): Task<Void> {
         if (campsite.name.isBlank() || '/' in campsite.name) {

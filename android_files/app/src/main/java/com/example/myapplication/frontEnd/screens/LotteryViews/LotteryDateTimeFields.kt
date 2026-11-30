@@ -27,7 +27,19 @@ import java.util.Locale
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.CANADA)
 private val timeFormat = DateTimeFormatter.ofPattern("h:mm a", Locale.CANADA)
 
-/** Date and time pickers that edit a single ISO date-time value without database access. */
+/**
+ * Edits one Alberta-local date and time in lottery forms and reservation stay editors.
+ * Confirming either picker preserves the other part of [value]. An empty or unparseable value
+ * shows both placeholders. The first confirmation fills the other part from the current Alberta
+ * date or time, rounded down to the minute. Cancelling a picker leaves the value unchanged.
+ * The caller owns the form state and validates the value against its scheduling rules.
+ *
+ * @param label Caption that identifies the field in the form.
+ * @param value Current value in ISO local date-time format, without an offset.
+ * @param onValueChange Receives the combined ISO local date-time after confirmation.
+ * @param testTagPrefix Prefix for the date and time buttons' test tags.
+ * @param enabled Whether the user can open either picker.
+ */
 @Composable
 internal fun LotteryDateTimeFields(
     label: String,

@@ -13,20 +13,12 @@ import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
 
 /**
- * Saves and loads booking schedules.
+ * Reads Firestore booking schedules and provides the serialization used by transactional writers.
  *
- * Each lottery has one schedule document at bookingSchedules/<lotteryId>.
- * It holds the booking period and every booking made from that lottery:
- *
- *   lotteryId, ownerId, campsiteIds,
- *   bookingStart, bookingEnd, campsitePeriods: { campsiteId: { start, end } },
- *   bookings: [ { entrantId, campsiteId, start, end }, ... ]
- *
- * Bookings are stored in one document (not one each) so ReservationRepository
- * can read and update them inside a transaction. That's what stops two
- * winners from both taking the last spot on the same day.
- *
- * Dates are stored as LocalDateTime.toString(), like LotteryRepository does.
+ * A lottery's document at `bookingSchedules/{lotteryId}` stores its campsite IDs, default and
+ * campsite-specific stay windows, and confirmed bookings. Dates use ISO local date-time text.
+ * [LotteryRepository] writes the windows. [ReservationRepository] writes each changed reservation
+ * together with its schedule and checks capacity against other schedules for the same campsite.
  */
 class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.firestore) {
     private val scheduleRef = db.collection("bookingSchedules")
@@ -35,6 +27,7 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
      * Availability presented by the campsite list, including the source and status of its last refresh.
      * A null [schedules] means the first list is unavailable. An empty list means the query returned no schedules.
      * A failed refresh can leave earlier schedules available alongside [error].
+     * [fromCache] also includes snapshots with pending local writes.
      */
     @ConsistentCopyVisibility
     data class Catalog internal constructor(
@@ -76,7 +69,13 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
             .addOnFailureListener { onResult(null) }
     }
 
-    /** Reports failures separately so consumers can preserve the latest data and label it as stale. */
+    /**
+     * Observes schedule records with source metadata for the campsite availability catalog.
+     *
+     * @param onError Receives listener or decoding errors. The consumer can keep its previous catalog.
+     * @param onChange Receives a complete catalog only when every document in a snapshot decodes.
+     * @return The registration used to remove the listener.
+     */
     internal fun observeSchedules(
         onError: (Exception) -> Unit,
         onChange: (Catalog) -> Unit
@@ -100,6 +99,7 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
             onChange(catalog)
         }
 
+    /** Converts between stored schedule fields and the model used for reservation updates. */
     companion object {
 
         /**
@@ -125,13 +125,14 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
         )
 
         /**
-         * Rebuilds a schedule from a Firestore document.
+         * Rebuilds a schedule from its stored windows and confirmed booking rows. The embedded [Lottery]
+         * contains only its identity, owner, and campsite IDs. Use [LotteryRepository] for draw details.
          *
-         * The Lottery inside only has its id, owner and campsites filled in,
-         * which is everything reserving needs. Load the full lottery with
-         * LotteryRepository if you need the waitlist or winners.
+         * A legacy document without `campsiteIds` can still load its booking rows. A document with that
+         * field validates each booking against its listed campsites. Duplicate entrant IDs are invalid.
          *
-         * @return The schedule, or null if the document is missing or broken.
+         * @param doc Firestore document whose ID must match its stored lottery ID.
+         * @return The decoded schedule, or `null` if the document is missing or malformed.
          */
         fun fromSnapshot(doc: DocumentSnapshot): BookingSchedule<Lottery>? {
             if (!doc.exists()) {

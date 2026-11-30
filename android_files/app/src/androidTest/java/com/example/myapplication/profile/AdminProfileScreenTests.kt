@@ -104,6 +104,7 @@ class AdminProfileScreenTests {
         }
     }
 
+    /** Confirming deletion removes the target from the profile list and its Compose rendering. */
     @Test
     fun adminProfileView_deleteUser_displayUpdate() {
         openAdminProfiles()
@@ -123,6 +124,7 @@ class AdminProfileScreenTests {
             .assertDoesNotExist()
     }
 
+    /** Cancelling deletion retains the target profile and its list entry. */
     @Test
     fun adminProfileView_cancelDeleteUser_displayUpdate() {
         openAdminProfiles()

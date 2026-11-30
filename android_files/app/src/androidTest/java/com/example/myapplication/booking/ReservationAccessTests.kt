@@ -44,7 +44,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** UI regression tests use in-memory fixtures and mocked repositories; no Firestore emulator. */
+/** Exercises role-specific reservation feeds, access revocation, and booking controls with local fixtures. */
 @RunWith(AndroidJUnit4::class)
 class ReservationAccessTests {
     @get:Rule val compose = createComposeRule()
@@ -141,6 +141,7 @@ class ReservationAccessTests {
         compose.onNodeWithText("Reserve a campsite").assertDoesNotExist()
     }
 
+    /** An entrant still sees the cancellation in the personal feed while account deletion removes actions for that reservation. */
     @Test fun deletedProfileCancellationHasNoRebookOrManagementActions() {
         show("entrant", listOf(reservation(ReservationStatus.CANCELLED, "PROFILE_DELETED")), ReservationCategory.CANCELLED)
         compose.onNodeWithTag("rebookButton").assertDoesNotExist()
@@ -156,6 +157,7 @@ class ReservationAccessTests {
         compose.onNodeWithTag("rebookButton").assertExists()
     }
 
+    /** A historical lottery alone is insufficient to offer date selection. */
     @Test fun historicalScheduleWithoutLiveCampsitesHasNoRebookButton() {
         show("entrant", listOf(reservation(ReservationStatus.CANCELLED)), liveCampsite = false)
         compose.onNodeWithTag("rebookButton").assertDoesNotExist()
@@ -169,6 +171,7 @@ class ReservationAccessTests {
         compose.onNodeWithTag("manageBookingPeriods").assertDoesNotExist()
     }
 
+    /** The review action passes the reserved campsite ID to the navigation callback. */
     @Test fun confirmedPersonalReservationOpensFeedbackForItsCampsite() {
         val stay = reservation(ReservationStatus.RESERVED).copy(
             bookingStart = schedule.bookingStart.toString(),
@@ -201,6 +204,7 @@ class ReservationAccessTests {
         acceptInvitation(invitation)
     }
 
+    /** Even a legacy invitation naming the same profile on both sides uses personal actions in the personal feed. */
     @Test fun aLegacyInvitationAssignedToTheOwnerUsesPersonalActions() {
         val invitation = reservation(ReservationStatus.INVITED).copy(entrantId = "owner")
         show("campsite owner", listOf(invitation), ReservationCategory.CURRENT)
@@ -221,6 +225,7 @@ class ReservationAccessTests {
         verify(exactly = 1) { reservations.listenForAdmin(any(), any(), any()) }
     }
 
+    /** An admin’s own reservations subscribe to their entrant feed and render entrant controls. */
     @Test fun adminPersonalReservationsUseTheEntrantFeedAndActions() {
         val invitation = reservation(ReservationStatus.INVITED).copy(entrantId = "admin")
         show("admin", listOf(invitation), ReservationCategory.CURRENT, adminManagement = false)
@@ -240,6 +245,7 @@ class ReservationAccessTests {
         verify(exactly = 0) { reservations.listenForAdmin(any(), any(), any()) }
     }
 
+    /** An administrator can move a past booking and see the updated reservation after save. */
     @Test fun adminEditsAndSavesTheBookingTimeForAPastStay() {
         val start = LocalDateTime.of(2025, 6, 3, 15, 30)
         val end = start.plusDays(1).withHour(11)
@@ -267,6 +273,7 @@ class ReservationAccessTests {
         compose.onNodeWithTag("saveReservationTime").assertDoesNotExist()
     }
 
+    /** Check-in moves the start to the current time and retains the scheduled checkout. */
     @Test fun adminCanCheckInAnUpcomingReservationWithoutChangingCheckout() {
         val start = LocalDateTime.now(AlbertaTime.zone).plusDays(1)
         val end = start.plusDays(1)
@@ -296,6 +303,7 @@ class ReservationAccessTests {
         compose.onNodeWithTag("checkInNow").assertDoesNotExist()
     }
 
+    /** The booking-period editor displays its early-booking notice and sends the selected lottery ID with both window boundaries. */
     @Test fun adminSeesTheNoticeAndCanSaveBeforeRegistrationCloses() {
         val start = schedule.bookingStart.minusDays(1)
         val end = schedule.bookingEnd.withHour(5)
@@ -326,6 +334,7 @@ class ReservationAccessTests {
         compose.onNodeWithTag("reservationList").assertExists()
     }
 
+    /** Leaving the booking-period editor preserves the selected reservation category. */
     @Test fun bookingPeriodsBackReturnsToTheSameReservationCategory() {
         show("admin", emptyList(), ReservationCategory.PAST)
         compose.onNodeWithTag("manageBookingPeriods").performTouchInput { click() }
@@ -354,6 +363,7 @@ class ReservationAccessTests {
         acceptInvitation(invitation)
     }
 
+    /** A deletion update revokes an already-open date selection before it can be submitted. */
     @Test fun profileDeletionClosesAnAlreadyOpenDatePicker() {
         val invitation = reservation(ReservationStatus.INVITED)
         show("entrant", listOf(invitation))

@@ -27,13 +27,20 @@ internal class AndroidLotteryNotificationPresenter(
         return true
     }
 
+    /** Creates tray presenters for the two channels observed by the application. */
     companion object {
+        /** Creates a presenter for lottery alerts, or returns null if the notification service is unavailable. */
         fun create(context: Context): AndroidLotteryNotificationPresenter? =
             createForChannel(context, LOTTERY_RESULTS_CHANNEL_ID, "Lottery results")
 
+        /** Creates a presenter for message alerts, or returns null if the notification service is unavailable. */
         fun createForMessages(context: Context): AndroidLotteryNotificationPresenter? =
             createForChannel(context, MESSAGES_CHANNEL_ID, "Messages")
 
+        /**
+         * Registers the chosen channel and checks its availability and notification permission before
+         * each post. The presenter uses type-based titles and reuses the inbox ID as the Android tag.
+         */
         private fun createForChannel(
             context: Context,
             channelId: String,

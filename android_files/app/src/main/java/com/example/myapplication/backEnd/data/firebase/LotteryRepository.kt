@@ -59,13 +59,21 @@ private data class ListingDetails(
 /**
  * Reads and writes lotteries in Firestore.
  *
- * Lotteries are stored at campsites/{campsiteName}/lottery/current. A lottery that
+ * Lottery listings are stored at `campsites/{campsiteName}/lottery/current`. A lottery that
  * covers several campsites is stored once per campsite, and every copy is kept in sync
  * by doing all changes inside Firestore transactions.
- * Completed copies move to lottery/history_<lotteryId> when current is replaced.
+ * Completed copies move to `lottery/history_{lotteryId}` when the current copy is replaced.
  * The collection-group listener loads both current and historical records.
  *
- * @property db the Firestore instance to use
+ * The application connects the repository to campsite and profile lookups. [snapshots] is the
+ * shared index used by listing routes and the activity's foreground draw loop.
+ *
+ * @param db Firestore used by the listener and transactions.
+ * @param campsiteLookup Resolves a campsite ID using the current campsite index.
+ * @param userLookup Resolves a waitlist member using the current profile index.
+ * @param clock Clock used for waitlist joins, draw timing, and occupancy checks.
+ * @param drawRandom Random source used to select winners from valid entrant IDs.
+ * @param sessionProfileId Active profile ID used to authorize admin booking-window overrides.
  */
 class LotteryRepository(
     private val db: FirebaseFirestore = Firebase.firestore,
@@ -89,10 +97,14 @@ class LotteryRepository(
     )
 
     private val currentSnapshot = MutableStateFlow(Snapshot())
+    /** Current lottery index, readiness, and most recent listener or decoding error. */
     val snapshots = currentSnapshot.asStateFlow()
 
+    /** Latest resolved lotteries by draw ID, including current and historical records. */
     val allLotteries: Map<String, Lottery> get() = snapshots.value.allLotteries
+    /** Whether the collection listener has published a decoded index. */
     val lotteriesLoaded: Boolean get() = snapshots.value.lotteriesLoaded
+    /** Last failed listener or document read, if any. Earlier valid records may still be available. */
     val listenerError: Exception? get() = snapshots.value.listenerError
 
     private var lotteryListener: ListenerRegistration? = null
@@ -162,6 +174,7 @@ class LotteryRepository(
         }
     }
 
+    /** Publishes an error alongside the retained index and notifies derived campsite observers. */
     private fun reportListenerError(error: Exception) {
         currentSnapshot.update { previous ->
             Snapshot(previous.allLotteries, previous.lotteriesLoaded, error, previous.currentCampsitesByLottery)
@@ -169,7 +182,11 @@ class LotteryRepository(
         collectionListeners.forEach { it() }
     }
 
-    /** Called when canonical campsite/user listeners change, never as a write-success shortcut. */
+    /**
+     * Resolves existing campsite and waitlist IDs against the latest listener-backed lookups.
+     * The application calls this after a profile or campsite index changes. Observers are
+     * notified only when the resolved references change.
+     */
     fun refreshReferences() {
         val previous = currentSnapshot.getAndUpdate { snapshot ->
             val lotteries = snapshot.allLotteries.mapValues { (_, lottery) ->
@@ -211,7 +228,12 @@ class LotteryRepository(
 
     // Drawing winners
 
-    /** A null delay means there is no current work. Zero means a draw or flag repair is due. */
+    /**
+     * Finds the next eligible current draw or stale flag repair using the local index.
+     *
+     * @param activeCampsiteIds Campsites whose current documents are flagged as being in a lottery.
+     * @return The delay in milliseconds, `0` for immediately due work, or `null` for no candidate.
+     */
     internal fun timeUntilNextDrawMillis(activeCampsiteIds: Set<String>): Long? {
         val now = LocalDateTime.now(clock)
         val snapshot = snapshots.value
@@ -221,7 +243,12 @@ class LotteryRepository(
         }.minOrNull()
     }
 
-    /** Finds due candidates in the shared projection, then rechecks every decision at commit. */
+    /**
+     * Starts a transaction for each due current draw or flag repair and waits for every transaction.
+     * Each transaction verifies the listing again against live records.
+     *
+     * @return A task yielding one outcome per candidate in lottery ID order, including failures.
+     */
     internal fun drawClosedLotteries(activeCampsiteIds: Set<String>): Task<List<LotteryDrawOutcome>> {
         val now = LocalDateTime.now(clock)
         val snapshot = snapshots.value
@@ -249,6 +276,10 @@ class LotteryRepository(
      * Rechecks the lottery and participating campsites in a transaction before drawing. A committed
      * draw records the winners, creates their reservation invitations, and queues results for delivery.
      * A previously drawn lottery with stale campsite flags can be repaired without drawing again.
+     *
+     * @param lotteryId Expected current draw ID.
+     * @param campsiteId Participating campsite used to resolve the current listing and its copies.
+     * @return The committed, repaired, or skipped outcome. Transaction failures fail the task.
      */
     internal fun drawLottery(lotteryId: String, campsiteId: String): Task<LotteryDrawOutcome> =
         db.runTransaction<LotteryDrawOutcome> { transaction ->
@@ -335,7 +366,13 @@ class LotteryRepository(
     ): List<String> =
         entrantIds.shuffled(random).take(minOf(configuredWinnerCount.toLong(), smallestOccupancy).toInt())
 
-    /** Capacity changes must preserve outstanding places for undrawn and drawn lotteries. */
+    /**
+     * Verifies that lower capacity can still accommodate configured winners of an undrawn
+     * lottery and actual winners of drawn lotteries whose stay windows have not ended.
+     * [CampsiteRepository] calls this before writing a capacity decrease.
+     *
+     * @throws IllegalStateException if required records are unreadable or the lower capacity is insufficient.
+     */
     internal fun checkCampsiteOccupancyReduction(transaction: Transaction, campsiteId: String, occupancy: Int) {
         val current = transaction.get(lotteryDocument(campsiteId))
         if (current.exists() && current.getBoolean("drawn") != true) {
@@ -468,7 +505,8 @@ class LotteryRepository(
      * Rechecks the lottery ID, registration window, capacity, ownership, winner and waitlist
      * membership, and the stored user's role and joined lotteries against Firestore records.
      * On success, one transaction adds the user's device ID to every participating lottery copy
-     * and the lottery ID to the user's profile. The callback lets the route update the screen.
+     * and the lottery ID to the user's profile. After commit, the supplied profile also receives
+     * the membership if its listener has yet to deliver it.
      *
      * @param campsiteName Name of a campsite participating in the lottery.
      * @param user Profile requesting a spot on the waitlist.
@@ -572,7 +610,12 @@ class LotteryRepository(
         }.keys.sorted()
     }
 
-    /** Returns a message for invalid options, or null when the booking step can be opened. */
+    /**
+     * Checks the creation form's selected campsites, ownership, occupancy, winner count, waitlist
+     * capacity, and registration dates against the current local listing index.
+     *
+     * @return The first validation message, or `null` when the booking step can open.
+     */
     fun validateLotteryOptions(
         user: User,
         campsites: Map<String, Campsite>,
@@ -620,7 +663,12 @@ class LotteryRepository(
         return null
     }
 
-    /** A shared period must follow registration and include a whole night the reservation UI can book. */
+    /**
+     * Checks that the entered default stay window follows registration and includes a complete
+     * midnight-to-midnight night the booking UI can offer.
+     *
+     * @return The first validation message, or `null` for a valid window.
+     */
     fun validateBookingPeriod(
         registrationEndInput: String,
         bookingStartInput: String,
@@ -691,7 +739,16 @@ class LotteryRepository(
      *
      * [bookingStart] and [bookingEnd] define the default stay window for every campsite.
      * [campsitePeriods] contains optional overrides, not the complete list of periods.
-     * A campsite without an override uses the default, as does one added later.
+     * A campsite without an override uses the default. A requested registration start in the
+     * past advances to the transaction's current time.
+     *
+     * @param user Signed-in campsite owner or administrator creating the draw.
+     * @param lotteryId New draw ID, also used for the shared schedule document.
+     * @param campsiteIds Ordered participating campsite IDs. The first ID denotes the primary copy.
+     * @param period Requested registration window in Alberta local time.
+     * @param numWinners Winner count, limited by the occupancy of every selected campsite.
+     * @param waitlistCapacity Maximum waitlist size, or zero for unlimited capacity.
+     * @return A task that completes when the linked records commit and fails for invalid or stale data.
      */
     fun createLottery(
         user: User,
@@ -815,9 +872,16 @@ class LotteryRepository(
     }
 
     /**
-     * Changes stay windows without replacing bookings or lottery results.
-     * Supply [lotteryId] when editing a selected current or historical lottery.
-     * Omitting it retains the current-lottery behavior for existing callers.
+     * Changes stay windows and keeps existing bookings and draw results. Owners must manage
+     * every participating campsite and preserve stays that fit within their old windows. A
+     * verified session admin may bypass the registration, full-night, and overlap restrictions.
+     *
+     * @param campsiteName Participating campsite used to locate the draw.
+     * @param bookingStart Start of the replacement default window.
+     * @param bookingEnd End of the replacement default window.
+     * @param campsitePeriods Replacement overrides keyed by participating campsite ID.
+     * @param lotteryId Selected current or historical draw ID, or `null` to use the current draw.
+     * @return Task with the rebuilt schedule after commit. A validation or write failure fails the task.
      */
     fun updateBookingPeriods(
         user: User,
@@ -877,7 +941,12 @@ class LotteryRepository(
         }
     }
 
-    /** Discover schedules, then transactionally re-read them before any writes. */
+    /**
+     * Finds other schedules that list the selected campsites, rereads them in the transaction,
+     * and checks the proposed effective window against other windows for each campsite.
+     *
+     * @throws IllegalStateException if a related schedule is unreadable or the windows overlap.
+     */
     private fun checkBookingConflicts(
         transaction: Transaction,
         campsiteIds: List<String>,
@@ -1081,7 +1150,9 @@ class LotteryRepository(
     /**
      * Parses a lottery, or returns null for a missing document. Absent optional fields
      * default to one winner, unlimited capacity, empty lists, and an undrawn lottery.
-     * Missing or malformed registration dates throw an exception.
+     *
+     * @throws IllegalArgumentException if a required registration date is missing.
+     * @throws DateTimeParseException if a registration date contains malformed ISO text.
      */
     internal fun parseLottery(snapshot: DocumentSnapshot): Lottery? {
         if (!snapshot.exists()) return null
@@ -1154,6 +1225,7 @@ class LotteryRepository(
         )
     }
 
+    /** Provides lottery permission and validation checks shared by routes, forms, and transactions. */
     companion object {
         /**
          * Checks whether a role allows access to waitlist actions.
@@ -1209,7 +1281,7 @@ class LotteryRepository(
                 canEnterLottery(user.userType) &&
                 !lottery.drawn && user.deviceID in lottery.waitlist
 
-        /** Whether a profile may view entrant details for this lottery. */
+        /** Allows admins and owners of the draw or any participating campsite to view entrant details. */
         fun canViewLotteryWaitlist(user: User?, lottery: Lottery, campsites: Map<String, Campsite>): Boolean {
             if (user == null) return false
             return when (user.userType.trim().lowercase()) {
@@ -1281,7 +1353,12 @@ class LotteryRepository(
                 throw IllegalArgumentException(message, error)
             }
 
-        /** Validates the transaction's authoritative values before any listing write. */
+        /**
+         * Checks registration timing, waitlist size, campsite occupancy, and schedule windows.
+         * Both the edit form and the write transaction use these business rules.
+         *
+         * @return The first validation message, or `null` when the proposed listing is valid.
+         */
         private fun validateLotteryListingDetails(
             lottery: Lottery, occupancyByCampsite: Map<String, Int>, bookingSchedule: BookingSchedule<Lottery>,
             registrationStart: LocalDateTime, registrationEnd: LocalDateTime,

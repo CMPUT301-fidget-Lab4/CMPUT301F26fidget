@@ -6,41 +6,26 @@ import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 
 /**
- * A campsite that a campsite owner lists and an admin can manage.
+ * A campsite listing and the Firestore fields used to display it, check capacity, and apply its stay policies.
  *
- * Stores the campsite's information: location, capacity, owner, rating, and
- * terms and conditions. It is a plain model: it doesn't depend on the UI library,
- * and it doesn't read or write the database itself. CampsiteRepository loads and
- * saves campsites, and notifies the screens when they change.
+ * [com.example.myapplication.data.firebase.CampsiteRepository] loads each listing by its name.
+ * It attaches [lotteryCollection] and [bookingSchedules] in memory for the details and availability screens.
+ * This class uses reference equality. The repository creates new listing instances for published snapshots.
  *
- * The lotteries and booking schedules a campsite is part of are attached by the
- * repository after loading. They are not stored in the campsite's own document.
+ * Claude (Anthropic) assisted with removing the model's Jetpack Compose dependency in November 2026.
  *
- * Campsites are compared by identity because campsites and lotteries can refer to each other.
- *
- * Outstanding issues:
- * - The campsite name is used as its document ID, so renaming a campsite breaks its
- *   links to lotteries, reservations, ratings and reviews. A generated ID (UUID)
- *   would fix this but needs a data migration.
- * - @get:Exclude still ties this model to Firestore; removing it would need the
- *   repository to convert documents manually.
- *
- * Citation: refactored with help from Claude (Anthropic), November 2026, to remove
- * the dependency on Jetpack Compose.
- *
- * @param name The campsite's name, also its document ID.
- * @param location The campsite's address and coordinates, or null when unset.
- * @param description A description of the campsite and its amenities.
- * @param occupancy The maximum number of people the campsite holds.
- * @param photo The campsite's photo as a Base64 string.
- * @param tags Ordered keywords stored as a Firestore array. Defaults to an empty list.
- * @param ownerID Device ID of the owner. The owner list checks this field when resolving profile campsite IDs.
- * @param rating The average rating, kept up to date by FeedbackRepository.
- * @param termsAndConditions The rules and policies for staying at the campsite.
- * @param inLottery Stored flag for an active lottery. The details route uses [lotteryCollection]
- * to identify the actual draw and check whether the signed-in user can join it.
- * @param ratingTotal Sum of all ratings' stars, used to update [rating].
- * @param ratingCount Number of ratings, used to update [rating].
+ * @property name The display name and Firestore document ID. Related records use it as their campsite ID.
+ * @property location The address and any resolved coordinates, or `null` when unset.
+ * @property description The listing description and amenities.
+ * @property occupancy The maximum number of concurrent bookings counted per calendar day.
+ * @property photo The Base64 listing photo, or an empty string when absent.
+ * @property tags Keywords in their stored display order.
+ * @property ownerID The device profile ID of the campsite owner.
+ * @property rating The average maintained with [ratingTotal] and [ratingCount].
+ * @property termsAndConditions The policies displayed for stays at the campsite.
+ * @property inLottery Persisted listing flag. The details route also resolves the draw from [lotteryCollection].
+ * @property ratingTotal The sum of stars on the campsite's ratings.
+ * @property ratingCount The number of saved ratings.
  */
 @IgnoreExtraProperties
 class Campsite(
@@ -72,7 +57,7 @@ class Campsite(
     @get:Exclude
     var bookingSchedules: List<BookingSchedule<*>> = emptyList()
 
-    /** Captures the listing and its current relations for a repository snapshot. */
+    /** Creates a new listing instance and attaches the supplied relations for a repository snapshot. */
     internal fun copyWithRelations(lotteries: List<Lottery>, schedules: List<BookingSchedule<*>>): Campsite =
         Campsite(
             name = name,
@@ -93,7 +78,7 @@ class Campsite(
         }
 }
 
-/** Cleans up tag labels while retaining the order and spelling of each first entry. */
+/** Trims tag labels, drops blanks, and keeps the casing and order of the first case-insensitive occurrence. */
 internal fun normalizeCampsiteTags(tags: List<String>): List<String> =
     tags.map(String::trim)
         .filter(String::isNotEmpty)

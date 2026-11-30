@@ -28,19 +28,17 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
- * Shows a lottery's waitlist. Supplying [onSendNotification] lets the viewer select an entrant
- * and submit a draft. The caller resolves access and handles persistence.
+ * Shows a lottery's roster. A caller that supplies a send callback can open a draft for an entrant.
  *
- * @param lottery Live lottery record; null shows an unavailable message.
+ * @param lottery Live lottery record, or null for the unavailable state.
+ * @param showContactDetails Enables email and phone when the caller has verified access.
+ * @param loadError Listener error shown alongside the last available data.
+ * @param senderId Sender excluded from recipient selection.
+ * @param winnerReservations Active winner reservations the viewer can message, keyed by entrant ID.
+ * @param onOpenConversation Opens the selected winner's reservation conversation.
+ * @param onSendNotification Receives recipient ID, message, and submission ID. Normal completion
+ * confirms delivery, and an exception keeps the draft open for retry.
  * @param onBack Returns to the previous screen.
- * @param showContactDetails Includes email and phone only when the caller has verified access.
- * Defaults to names only, for possible reuse in an entrant-facing view later.
- * @param loadError Optional listener error so retained data is not mistaken for a fresh server result.
- * @param senderId Excludes the sender from recipient selection.
- * @param winnerReservations Active winner reservations the viewer can message, by entrant ID.
- * @param onOpenConversation Opens the conversation for an active winner reservation.
- * @param onSendNotification Submits the recipient ID, message, and the draft's submission ID.
- * A normal return confirms the send and an exception leaves the draft open for retry.
  */
 @Composable
 fun WaitlistScreen(
@@ -164,10 +162,18 @@ fun WaitlistScreen(
     }
 }
 
+/** Supplies a roster label even when the entrant profile has been deleted or has no name. */
 private fun entrantName(user: User?): String =
     user?.name?.takeIf { it.isNotBlank() } ?: "Entrant profile unavailable"
 
-/** Keeps a draft and submission ID across recreation. Editing the message starts a new submission. */
+/**
+ * Keeps the draft and the last submitted text and ID across recreation.
+ *
+ * Retrying identical trimmed text reuses the submission ID. The dialog blocks editing and
+ * dismissal while sending, closes on success, and keeps the draft when the send fails.
+ *
+ * @param onSend Persists the trimmed message with its retry ID.
+ */
 @Composable
 private fun WaitlistNotificationDialog(
     recipient: String,
@@ -258,9 +264,14 @@ private fun WaitlistNotificationDialog(
 }
 
 /**
- * Shows the roster to a participating campsite's owner or to an administrator. Owners can send
- * through a campsite they own until the draw and can message their active winning reservations
- * afterward. Administrators can send through another participating campsite.
+ * Shows contact details to a participating campsite owner or an administrator.
+ *
+ * Owners can notify entrants through a campsite they own before the draw and message active
+ * winners afterward. Administrators can send through any available participating campsite,
+ * including after the draw.
+ *
+ * @param winnerReservations Active winner reservations available for messaging, keyed by entrant ID.
+ * @param onSendNotification Persists the notice for the selected campsite, entrant, and submission ID.
  */
 @Composable
 fun LotteryWaitlistScreen(

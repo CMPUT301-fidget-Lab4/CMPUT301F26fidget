@@ -3,11 +3,12 @@ package com.example.myapplication.core.datetime
 import java.time.ZoneOffset
 
 /**
- * Alberta uses UTC-06:00 year-round from November 2026 onward.
- * Use the explicit offset because older Android time-zone databases still apply
- * the former winter clock change to America/Edmonton.
- * Reference: https://www.alberta.ca/albertas-new-time-system-abt
- * This setting is for current and future app dates, not historical conversions.
+ * Supplies the fixed UTC−06:00 offset used for current and future application dates.
+ *
+ * A fixed offset keeps deadline, stay, and eligibility calculations consistent on devices whose
+ * time-zone database still applies the former winter clock change to `America/Edmonton`.
+ *
+ * See [Alberta's time system](https://www.alberta.ca/albertas-new-time-system-abt) for the policy behind the offset.
  */
 object AlbertaTime {
     /** Shared offset used when comparing lottery deadlines, reservation stays and feedback eligibility times. */

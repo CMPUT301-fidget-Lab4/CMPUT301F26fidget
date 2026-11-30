@@ -6,12 +6,10 @@ import com.example.myapplication.features.booking.ReservationStatus
 import java.time.LocalDateTime
 
 /**
- * Decides who can rate or review a campsite.
+ * Determines whether a reserved stay qualifies an entrant to rate or review a campsite.
  *
- * An entrant can give feedback once they have actually stayed there: they
- * need a RESERVED reservation at that campsite whose stay has started.
- * This covers "check the entrant actually won the lottery to stay at the
- * campsite" from US 01.13.01, since only winners get reservations.
+ * Feedback becomes available at check-in. The stay may still be in progress or already completed
+ * as long as the reservation is still [ReservationStatus.RESERVED].
  */
 object FeedbackEligibility {
 
@@ -31,7 +29,7 @@ object FeedbackEligibility {
         now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
     ): Boolean = earliestCheckIn(reservations, entrantId, campsiteId)?.let { !now.isBefore(it) } == true
 
-    /** The first valid check-in for the viewer at this campsite. */
+    /** Finds the earliest parseable check-in for a matching confirmed stay, or `null` when none qualifies. */
     internal fun earliestCheckIn(
         reservations: Iterable<Reservation>,
         entrantId: String,

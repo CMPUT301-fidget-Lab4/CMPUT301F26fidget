@@ -31,23 +31,34 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
 
+/** Client cleanup bound on transaction read paths and queued notices. */
 private const val PROFILE_CLEANUP_LIMIT = 450
 private const val PROFILE_CLEANUP_LIMIT_MESSAGE =
     "Profile cleanup exceeds the client transaction limit. Server cleanup is required."
 
-/** A newly loaded profile index, including the profile for this device. */
+/**
+ * A published profile index. The instance identifies a particular publication even if
+ * its profiles have the same values as those in an earlier snapshot.
+ *
+ * @param currentDeviceID Resolved profile ID for this session.
+ * @property usersByDeviceId Loaded profiles keyed by Firestore document ID.
+ */
 class UserSnapshot internal constructor(
     internal val usersByDeviceId: Map<String, User>,
     currentDeviceID: String
 ) {
+    /** Profiles in this snapshot as a list for browsing. */
     val users: List<User> = usersByDeviceId.values.toList()
+    /** This session’s profile from the same index, or `null` if absent. */
     val currentUser: User? = findUser(currentDeviceID)
 
+    /** Looks up the profile by its exact Firestore ID in this snapshot only. */
     fun findUser(deviceID: String): User? = usersByDeviceId[deviceID]
 }
 
 /**
- * Keeps user profiles indexed by Firestore document ID, which is the user's Android device ID.
+ * Keeps user profiles indexed by Firestore document ID. Startup supplies the ID for the
+ * active Firebase session, including a bound legacy ID when one exists.
  * The user listener supplies profile fields. The campsite listener supplies ownership information
  * for older listings. Screens and other repositories share these records through [findUser].
  *
@@ -57,7 +68,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
 
     private val userDataBase = db.collection("users")
     private val _authState = MutableStateFlow<AuthState>(AuthState.Loading)
-    /** Sign-in state for this device, updated when the user listener receives a server snapshot or fails. */
+    /** Profile state for the active session, updated from non-cached results, errors, or local index changes. */
     val authState: StateFlow<AuthState> = _authState.asStateFlow()
 
     private var serverProfiles: List<User> = emptyList()
@@ -108,8 +119,8 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     /**
      * Reads this device's already-loaded profile. All supported roles use the same
      * joined membership; owning or administering a lottery does not mean joining it.
-     * LotteryRepository maintains joinedLotteries in its join/leave transactions.
-     * Resolve IDs against live lottery records without another Firestore read.
+     * [LotteryRepository] maintains membership in its join and leave transactions. This lookup
+     * drops unavailable IDs, deduplicates lotteries, and returns them by latest registration start.
      */
     fun getJoinedLotteries(
         lotteries: Map<String, Lottery>,
@@ -122,7 +133,10 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             .sortedByDescending { it.period.registrationStart }
     }
 
-    /** Admin-only overview, including each active lottery's campsites and current member profiles. */
+    /**
+     * Returns all known undrawn lotteries for an admin, resolving entrant IDs against the supplied
+     * profile index. Other roles get an empty list. Registration may already be closed.
+     */
     fun getAllActiveLotteryWaitlists(
         lotteries: Map<String, Lottery>,
         snapshot: UserSnapshot = userSnapshots.value
@@ -148,15 +162,21 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     }
 
     /**
-     * Adds a user to Firestore.
-     *
-     * @param newUser The user to save. [User.deviceID] is used as the document ID.
+     * Sends a set for [newUser] at its [User.deviceID]. The profile listener publishes
+     * the resulting index and authentication state.
      */
     fun addUser(newUser: User) {
         userDataBase.document(newUser.deviceID).set(newUser)
     }
 
-    /** Deletes a profile and commits its cleanup and surviving users' inbox notices together. */
+    /**
+     * Discovers the profile's Firestore relationships using server reads, then commits cleanup
+     * and surviving profiles' inbox notices in one transaction. Successful deletion also removes
+     * the profile from the local index and resets authentication state when it was the active profile.
+     *
+     * @param user Profile whose document ID identifies the target.
+     * @return The cleanup task. Invalid IDs, changed relationships, and the client cleanup limit can fail it.
+     */
     fun deleteUser(user: User): Task<Void> {
         val userId = user.deviceID
         if (userId.isBlank() || '/' in userId) {
@@ -214,6 +234,11 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /**
+     * Rereads the discovered graph and resolves deterministic invitation and alert paths before
+     * building the final deletion plan. Fails if structural relationships, affected ownership, or
+     * affected conversations changed while the initial reads were in progress.
+     */
     private fun commitProfileDeletion(userId: String, discovered: Map<String, DocumentSnapshot>): Task<Void> {
         val fields = discovered.mapValues { it.value.data.orEmpty() }
         val target = userDataBase.document(userId)
@@ -226,6 +251,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
             val docs = mutableMapOf<String, Map<String, Any?>>()
             val readPaths = mutableSetOf<String>()
 
+            /** Reads paths absent from this transaction’s read set and enforces the cleanup limit. */
             fun readMissing(requiredPaths: Iterable<String>) {
                 val missing = requiredPaths.toSet() - readPaths
                 check(readPaths.size + missing.size <= PROFILE_CLEANUP_LIMIT) { PROFILE_CLEANUP_LIMIT_MESSAGE }
@@ -309,6 +335,7 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /** Builds deterministic inbox paths for potentially delivered results of the removed lotteries. */
     private fun removedLotteryResultPaths(
         removedLotteryIds: Set<String>,
         docs: Map<String, Map<String, Any?>>
@@ -323,9 +350,11 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
         }
     }
 
+    /** Reads a list from stored fields, treating absent or nonlist values as empty. */
     private fun Map<String, Any?>.listField(field: String): List<*> =
         (get(field) as? List<*>).orEmpty()
 
+    /** Extracts a string suitable for use as one document path segment, if present. */
     private fun Any?.asDocumentId(): String? =
         (this as? String)?.takeIf { it.isNotBlank() && '/' !in it }
 
@@ -341,6 +370,10 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
      * Updates editable profile fields on the existing document. Membership and ownership
      * fields belong to their respective transactional writers. Clearing the profile image
      * removes its stored field in the same write as any other profile changes.
+     *
+     * @param newUser Profile values from the editor.
+     * @param oldUser Original values used to identify the document and changed fields.
+     * @return Task for the update, or a completed task if no editable field changed.
      */
     fun updateUser(newUser: User, oldUser: User): Task<Void> {
         val fields = buildMap<String, Any> {
@@ -360,10 +393,8 @@ class UserRepository(private val currentDeviceID: String, private val db: Fireba
     }
 
     /**
-     * Gets a user's device ID.
-     *
-     * @param context User's current device context. Stores unique Android ID.
-     * @return Returns the user's Android ID as a string.
+     * Reads [Secure.ANDROID_ID] from the [context] content resolver. Startup resolves
+     * its active Firestore profile through Firebase Authentication and profile bindings.
      */
     @SuppressLint("HardwareIds")
     fun getDeviceID(context: Context): String {

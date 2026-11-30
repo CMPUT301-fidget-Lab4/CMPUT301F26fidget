@@ -23,7 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Tests HomeScreen navigation without mocking unrelated Firebase repositories. */
+/** Exercises welcome navigation and the role-aware dashboard with a small Compose navigation graph. */
 @RunWith(AndroidJUnit4::class)
 class HomeScreenTests {
 
@@ -41,6 +41,7 @@ class HomeScreenTests {
     private val authFlow = MutableStateFlow<AuthState>(AuthState.NotRegistered)
     private var currentUser by mutableStateOf<User?>(null)
 
+    /** Mounts the welcome, signup, and dashboard destinations with a controllable authentication flow. */
     @Before
     fun setUp() {
         currentUser = null

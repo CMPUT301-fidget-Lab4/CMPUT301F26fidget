@@ -24,7 +24,9 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 
+/** Checks field-level Firestore profile updates and legacy profile-image decoding. */
 class ProfileUpdateTest {
+    /** A contact edit writes only changed form fields, leaving stored membership and concurrent image changes intact. */
     @Test
     fun `editing contact details preserves membership and concurrent profile image changes`() {
         val before = User(
@@ -49,6 +51,7 @@ class ProfileUpdateTest {
         verify(fixture.profile, never()).set(any(User::class.java))
     }
 
+    /** An omitted legacy field decodes as empty, and removing a saved image issues a Firestore field deletion. */
     @Test
     fun `a legacy profile can add replace and remove its image`() {
         val fixture = ProfileWriteFixture()
@@ -78,6 +81,7 @@ class ProfileUpdateTest {
         verify(fixture.profile).update(mapOf("name" to removed.name, "profileImage" to FieldValue.delete()))
     }
 
+    /** Captures partial profile updates and owns the task returned to the caller. */
     private class ProfileWriteFixture {
         val profile = mock(DocumentReference::class.java)
         @Suppress("UNCHECKED_CAST")

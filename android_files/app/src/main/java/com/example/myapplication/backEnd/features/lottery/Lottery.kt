@@ -23,6 +23,7 @@ data class BookingScheduleReference(val id: String)
  * @property winners Device IDs selected by the draw.
  * @property drawn Whether the draw has taken place, including a draw with no winners.
  * @property bookingSchedule Reference used to load the dates winners can book.
+ * @property createdById Creator profile ID. This can differ from [ownerId] and is empty on older records.
  */
 data class Lottery(
     var id: String = "",
@@ -35,10 +36,15 @@ data class Lottery(
     var winners: List<String> = emptyList(),
     var drawn: Boolean = false,
     @get:Exclude val bookingSchedule: BookingScheduleReference = BookingScheduleReference(id),
-    /** User who created the lottery; distinct from the primary campsite owner. Empty for legacy records. */
     val createdById: String = ""
 ) {
-    /** Builds the maps from stored IDs. Their values stay null until the corresponding records are resolved. */
+    /**
+     * Builds a lottery from its stored campsite and waitlist IDs. Map values remain `null`
+     * until the repository resolves the corresponding records.
+     *
+     * @param campsiteIds Participating campsite document IDs in listing order.
+     * @param waitlist Device profile IDs for the entrants already on the draw's waitlist.
+     */
     constructor(
         id: String = "", ownerId: String = "", campsiteIds: List<String> = emptyList(),
         period: Registration = Registration(), numWinners: Int = 1, waitlistCapacity: Int = 0,
@@ -60,6 +66,7 @@ data class Lottery(
 
 /** Result of trying to draw one lottery. The foreground draw loop uses it to track progress or retry failures. */
 internal sealed interface LotteryDrawOutcome {
+    /** ID of the draw that produced this outcome, even when the transaction could not commit. */
     val lotteryId: String
 
     /** The draw selected winners and committed the result. */

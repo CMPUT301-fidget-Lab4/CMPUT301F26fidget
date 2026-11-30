@@ -9,13 +9,7 @@ import org.junit.Test
 import java.time.LocalDateTime
 import kotlin.random.Random
 
-/**
- * Simple local tests for the existing Lottery and Registration models.
- *
- * No Firebase, MockK, emulator, or other test helper files required.
- * These tests demonstrate in-memory lottery changes; they do NOT call
- * LotteryRepository or verify Firebase writes, permissions, or transactions.
- */
+/** Exercises immutable [Lottery] updates, [Registration] boundaries, and winner selection in memory. */
 class LotteryOfflineTest {
 
     private val start = LocalDateTime.of(2026, 12, 1, 9, 0)
@@ -41,6 +35,7 @@ class LotteryOfflineTest {
         assertFalse(registration.registrationIsOpen(end))
     }
 
+    /** Copying a registration period leaves the winner count and waitlist unchanged. */
     @Test
     fun changePeriodOnly() {
         val original = exampleLottery()
@@ -101,6 +96,7 @@ class LotteryOfflineTest {
         assertEquals(2, original.campsiteIds.size)
     }
 
+    /** A deterministic in-memory draw selects distinct eligible IDs and leaves the input lottery undrawn. */
     @Test
     fun drawDistinctWinnersLocally() {
         val original = exampleLottery().copy(

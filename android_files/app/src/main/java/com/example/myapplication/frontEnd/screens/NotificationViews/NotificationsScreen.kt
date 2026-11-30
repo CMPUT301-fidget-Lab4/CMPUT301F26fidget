@@ -37,8 +37,17 @@ private val sentDateFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.M
     .withZone(AlbertaTime.zone)
 
 /**
- * Shows saved notifications even when device alerts are disabled. When [onSelectSent] is
- * available, the sender can switch to [sentHistory] and open the waitlist composer flow.
+ * Shows received notifications independently of Android tray delivery.
+ *
+ * Senders can view their Sent history and open the waitlist notification flow. Each tab
+ * keeps its own scroll position and presents any loading, cache, or failure state.
+ *
+ * @param inbox Received history for the active profile, if available.
+ * @param sentHistory History for the selected sender when viewing Sent.
+ * @param recipientNames Current profile names keyed by recipient ID for the sent groups.
+ * @param onSelectSent Changes the selected tab when the caller enables sender controls.
+ * @param onSendNotification Opens the caller's flow for choosing a waitlist recipient.
+ * @param onOpenConversation Opens a received notification's linked reservation thread when available.
  */
 @Composable
 fun NotificationsScreen(
@@ -155,13 +164,18 @@ fun NotificationsScreen(
     }
 }
 
+/** One recipient header and its sent items, keyed by profile identity. */
 private data class SentRecipientGroup(
     val recipientId: String,
     val name: String,
     val notifications: List<SentWaitlistNotification>
 )
 
-/** Groups by identity so recipients who share a name still have separate histories. */
+/**
+ * Groups by recipient ID and sorts the groups by display name and then ID.
+ *
+ * Prefers the current profile name, then the first saved recipient name in each group.
+ */
 private fun sentGroups(
     notifications: List<SentWaitlistNotification>,
     recipientNames: Map<String, String>

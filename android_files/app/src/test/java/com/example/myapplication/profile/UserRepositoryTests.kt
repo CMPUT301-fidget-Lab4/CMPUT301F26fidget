@@ -14,11 +14,13 @@ import org.junit.Test
 import org.mockito.ArgumentMatchers.eq
 import org.mockito.Mockito.*
 
+/** Drives mocked profile snapshots to check session state, membership views, and ownership-dependent waitlist access. */
 class UserRepositoryTests {
     private val db = mock(FirebaseFirestore::class.java)
     private val collection = mock(CollectionReference::class.java)
     private lateinit var listener: EventListener<QuerySnapshot>
 
+    /** Creates a repository backed by the test snapshot listener so membership can change independently of network access. */
     private fun repository(): UserRepository {
         `when`(db.collection("users")).thenReturn(collection)
         doAnswer { call ->
@@ -28,6 +30,12 @@ class UserRepositoryTests {
         return UserRepository("current", db)
     }
 
+    /**
+     * Delivers a snapshot to the registered users listener.
+     *
+     * @param cached Whether Firestore identifies the snapshot as cached.
+     * @param users The complete set of profiles in the snapshot.
+     */
     private fun emit(cached: Boolean, vararg users: User) {
         val snapshot = mock(QuerySnapshot::class.java)
         val metadata = mock(SnapshotMetadata::class.java)
@@ -40,6 +48,7 @@ class UserRepositoryTests {
         listener.onEvent(snapshot, null)
     }
 
+    /** A cached profile leaves startup loading until the authoritative server snapshot arrives. */
     @Test fun cachedDeletedProfileCannotLogInOnRestart() {
         val repo = repository()
         emit(true, User(deviceID = "current", name = "Deleted"))
@@ -87,6 +96,7 @@ class UserRepositoryTests {
         assertNull(repo.findUser("other"))
     }
 
+    /** A replacement object is published even if its values compare equal to the previous profile. */
     @Test fun equalServerProfilesReplaceTheSnapshotAndKeepItsLookupsConsistent() {
         val repo = repository()
         val first = User(deviceID = "current", name = "Alex")
@@ -105,6 +115,7 @@ class UserRepositoryTests {
         assertSame(replacement, repo.findUser("current"))
     }
 
+    /** Ownership snapshots supply legacy profiles with campsite IDs and remove IDs when ownership changes. */
     @Test fun olderProfilesGetMissingCampsiteIdsAsOwnershipSnapshotsChange() {
         val repo = repository()
         repo.updateCampsiteOwnership(mapOf("current" to listOf("Pine", "Birch")))
@@ -124,6 +135,7 @@ class UserRepositoryTests {
         period = Registration(LocalDateTime.of(2035, 1, day, 0, 0), LocalDateTime.of(2035, 2, 1, 0, 0))
     )
 
+    /** Personal lottery lists are derived from existing profile membership without a separate collection fetch. */
     @Test fun allSupportedRolesReadOnlyTheirJoinedLotteries() {
         val repo = repository()
         val older = lottery("older")
@@ -141,6 +153,7 @@ class UserRepositoryTests {
         verify(collection, never()).get()
     }
 
+    /** The personal list uses the current lottery objects and clears when membership or authentication disappears. */
     @Test fun personalListFollowsCurrentProfileAndLiveLotteryUpdates() {
         val repo = repository()
         val original = lottery("joined")
@@ -160,6 +173,7 @@ class UserRepositoryTests {
         assertTrue(repo.getJoinedLotteries(records).isEmpty())
     }
 
+    /** The admin feed can show unresolved entrant IDs and stays distinct from a personal membership list. */
     @Test fun adminOverviewResolvesEveryMemberAndCampsiteWithoutPersonalMembership() {
         val repo = repository()
         val profile = User(deviceID = "member", name = "Current name", email = "current@example.com")
@@ -194,6 +208,7 @@ class UserRepositoryTests {
         assertTrue(repo.getAllActiveLotteryWaitlists(records).isEmpty())
     }
 
+    /** Waitlist visibility follows live roles and ownership, while unresolved members remain represented by ID. */
     @Test fun waitlistUsesCurrentUsersAndRevokesAccessWhenRoleOrOwnershipChanges() {
         val repo = repository()
         val profile = User(deviceID = "member", name = "Latest")

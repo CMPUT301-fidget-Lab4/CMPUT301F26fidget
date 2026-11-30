@@ -24,15 +24,16 @@ import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
 /**
- * Reads and updates reservations in Firestore.
+ * Reads reservations and applies guarded state changes to the current Firestore records.
  *
- * Each reservation is its own document in the "reservations" collection.
- * Anything that changes a booking (reserve, cancel, reject) runs in a
- * transaction together with the lottery's booking schedule, so the
- * reservation and the schedule always agree and a campsite can't be
- * overfilled.
+ * Booking, rescheduling, cancelling, and rejecting a confirmed stay update its schedule in
+ * the same transaction. Booking and rescheduling read the current campsite capacity and
+ * discover other schedules that also contain that campsite.
  *
- * @param scheduleRepository Used to find and rebuild booking schedules.
+ * @param scheduleRepository Resolves the schedule document for each reservation's lottery.
+ * @param db Firestore used for reservations and their related records.
+ * @param notificationSender Optional override for confirmation and cancellation delivery.
+ * @param sessionProfileId Active profile ID used to authorize administrative rescheduling.
  */
 class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
@@ -55,7 +56,13 @@ class ReservationRepository(
     // Reading
     // ---------------------------------------------------------------
 
-    /** Keeps the reservation for one conversation current, including changes to its campsite. */
+    /**
+     * Keeps the reservation for a conversation current, including changes to its campsite.
+     *
+     * @param reservationId The conversation's reservation document ID.
+     * @param onChange Receives the reservation or `null` for an invalid ID, missing record, or read failure.
+     * @return The registration used to remove the listener.
+     */
     internal fun listenToReservation(reservationId: String, onChange: (Reservation?) -> Unit): ListenerRegistration {
         if (!isDocumentId(reservationId)) {
             onChange(null)
@@ -105,7 +112,7 @@ class ReservationRepository(
     )
 
 
-    /** Admin management; Firestore rules must also permit access. */
+    /** Observes all reservations for administration. Firestore rules determine whether the query can run. */
     fun listenForAdmin(
         onError: (Exception) -> Unit = {},
         onCacheStatus: (Boolean) -> Unit = {},
@@ -125,7 +132,7 @@ class ReservationRepository(
      * @param end End of their stay.
      * @param occupancy Capacity shown by the caller, retained for API compatibility.
      * The live campsite capacity read inside the transaction controls the booking.
-     * @param onResult true if reserved, false if not allowed or the dates are full.
+     * @param onResult `true` after the reservation commits, or `false` for a rejected or failed booking.
      */
     @Suppress("UNUSED_PARAMETER")
     fun reserve(
@@ -160,7 +167,14 @@ class ReservationRepository(
         }
     }
 
-    /** Edits the dates of an existing confirmed stay, including dates outside its lottery window. */
+    /**
+     * Moves a confirmed stay within the same campsite. The transaction verifies the session's
+     * admin role, the selected reservation's original dates, and capacity on the new dates.
+     * An administrator can choose dates outside the original lottery window.
+     *
+     * @return Task that returns `true` after committing. A missing reservation or invalid ID
+     * returns `false`, while a stale edit, permissions failure, or unavailable stay fails the task.
+     */
     fun reschedule(
         reservation: Reservation,
         start: LocalDateTime,
@@ -197,9 +211,7 @@ class ReservationRepository(
         current.decline()
     }
 
-    /**
-     * Entrant cancels a reservation before their stay starts.
-     */
+    /** Cancels a confirmed stay before check-in, releases its booked dates, and queues a notice after commit. */
     fun cancel(
         reservation: Reservation,
         onResult: (Boolean) -> Unit
@@ -276,6 +288,7 @@ class ReservationRepository(
         }.addOnFailureListener { onResult(false) }
     }
 
+    /** Reads the current reservation inside a transaction and persists it only when the supplied action succeeds. */
     private fun updateTask(
         reservationId: String,
         action: (Transaction, Reservation) -> Boolean
@@ -326,10 +339,15 @@ class ReservationRepository(
         return tx.get(db.collection("campsites").document(campsiteId)).takeIf { it.exists() }
     }
 
+    /** Reads a positive campsite capacity representable as an [Int], or `null` when missing or invalid. */
     private fun DocumentSnapshot.bookingOccupancy(): Int? =
         getLong("occupancy")?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
 
-    /** Discover peer schedules, then read them in the transaction so concurrent bookings retry. */
+    /**
+     * Queries the server for other schedules that list [campsiteId] in their stored `campsiteIds`.
+     * Rereads the results in the transaction to account for concurrent booking changes.
+     * The caller applies campsite-specific filtering to the returned booking rows.
+     */
     private fun readOtherBookings(tx: Transaction, campsiteId: String, lotteryId: String): List<BookingSchedule.Booking> {
         val query = db.collection("bookingSchedules").whereArrayContains("campsiteIds", campsiteId)
         val matching = Tasks.await(query.get(Source.SERVER), 15, TimeUnit.SECONDS)

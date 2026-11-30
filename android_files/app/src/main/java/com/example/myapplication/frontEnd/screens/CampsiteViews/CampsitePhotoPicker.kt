@@ -30,11 +30,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Lets the user pick a photo from their gallery, shrinks it, and reports it as a Base64 string.
+ * Prepares a photo chosen with Android's visual media picker for a campsite draft or update.
  *
- * @param photo The current photo (Base64), or empty if none.
- * @param onPhotoChosen Called with the new Base64 photo once it has been processed.
- * @param showPreview Whether to show the current photo above the button.
+ * Encoding runs off the UI thread, with a maximum image dimension of 800 pixels.
+ *
+ * @param photo Current Base64 photo, or an empty string for no photo.
+ * @param onPhotoChosen Receives the Base64 image after successful encoding.
+ * @param showPreview Whether to show the current photo above the picker button.
  */
 @Composable
 fun CampsitePhotoPicker(

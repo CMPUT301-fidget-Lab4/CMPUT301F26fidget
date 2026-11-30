@@ -18,7 +18,7 @@ data class JoinedLottery(
  * @property name The user's display name
  * @property email The user's email address
  * @property phoneNumber The user's phone number
- * @property deviceID The user's unique Android ID
+ * @property deviceID The profile document ID. Startup resolves it to a bound legacy profile ID or the Firebase Auth UID.
  * @property campsiteIds Owned campsite document IDs used by “View my campsites”. For older
  * profiles the repository fills in missing IDs from campsite ownership records in memory.
  * @property joinedLotteries Lottery references saved by the join and leave transactions.
@@ -35,9 +35,7 @@ data class User(
     @set:DocumentId
     var deviceID: String = "",
 
-    // IDs of campsites associated with this user
     var campsiteIds: List<String> = emptyList(),
-    // Lotteries joined by this entrant
     var joinedLotteries: List<JoinedLottery> = emptyList(),
     val lotteryAlertsEnabled: Boolean = true,
     val profileImage: String = ""
@@ -47,7 +45,7 @@ data class User(
 
 /** The profile lookup state used by the welcome screen to choose sign-up, the dashboard, or an error message. */
 sealed interface AuthState {
-    /** Waiting for the first server profile snapshot. */
+    /** Waiting for the first non-cached profile snapshot. */
     object Loading : AuthState
     /** No profile is registered for this device ID. */
     object NotRegistered : AuthState

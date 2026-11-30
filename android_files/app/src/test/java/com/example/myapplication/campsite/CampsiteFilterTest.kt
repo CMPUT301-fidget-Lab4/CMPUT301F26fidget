@@ -13,6 +13,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+/** Exercises campsite location, minimum occupancy, and single-night availability matching. */
 class CampsiteFilterTest {
 
     private fun campsite(address: String? = "1 Main St, Edmonton, AB", occupancy: Int = 10) =
@@ -33,6 +34,7 @@ class CampsiteFilterTest {
         assertTrue(matchesLocation(campsite(), "edmonton"))
     }
 
+    /** All tokens must occur in the location, regardless of case. */
     @Test fun location_allWordsMustMatch() {
         assertTrue(matchesLocation(campsite(), "Edmonton AB"))
         assertFalse(matchesLocation(campsite(), "Edmonton Calgary"))
@@ -67,6 +69,7 @@ class CampsiteFilterTest {
         return mapOf(id to listOf(schedule))
     }
 
+    /** A date filter defers availability while schedules are unavailable. */
     @Test fun date_noDateOrSchedulesNotLoadedMatchesEverything() {
         assertTrue(matchesDate("Alpha", campsite(), null, schedulesFor("Alpha")))
         assertTrue(matchesDate("Alpha", campsite(), LocalDate.of(2026, 12, 15), null))
@@ -84,6 +87,7 @@ class CampsiteFilterTest {
         assertFalse(matchesDate("Beta", campsite(), LocalDate.of(2026, 12, 15), schedulesFor("Alpha")))
     }
 
+    /** A filled night is removed without removing the next available night from the same window. */
     @Test fun date_fullDayDoesNotMatch() {
         val schedules = schedulesFor("Alpha")
         schedules.getValue("Alpha").first().restoreBooking(

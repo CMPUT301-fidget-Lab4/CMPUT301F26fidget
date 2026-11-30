@@ -24,6 +24,7 @@ class WaitlistCommitContractTest {
         assertFalse(LotteryRepository.canJoinWaitlist(lottery, "entrant", emptyList(), start.plusDays(1)))
     }
 
+    /** Unresolved member profiles still occupy waitlist slots unless capacity is unlimited. */
     @Test fun joinEligibilityCountsUnresolvedIdsAndZeroCapacityIsUnlimited() {
         val now = LocalDateTime.of(2035, 1, 1, 0, 0)
         val lottery = com.example.myapplication.features.lottery.Lottery(id = "lot", ownerId = "owner", waitlist = listOf("unresolved"), waitlistCapacity = 1,
@@ -42,6 +43,7 @@ class WaitlistCommitContractTest {
         assertFalse(LotteryRepository.canJoinWaitlist(lottery.copy(drawn = true), "entrant", emptyList(), now))
         listOf("", " ", "bad/id").forEach { id -> assertFalse(LotteryRepository.canJoinWaitlist(lottery, id, emptyList(), now)) }
     }
+    /** A listener can publish the joined lottery before the transaction callback, which must leave only one membership. */
     @Test fun successCallbackAfterProfileListenerRefreshDoesNotDuplicateLocalJoin() {
         val f = Fixture()
         f.join(); f.attempt()
@@ -53,6 +55,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(f.existing, "legacy", f.membership), f.savedMembership())
         f.assertWaitlists(listOf("other", "entrant"))
     }
+    /** The primary and secondary waitlists commit together with profile membership before local success is published. */
     @Test fun successfulJoinUpdatesBothCopiesAndSavedMembershipOnlyAfterCommit() {
         val f = Fixture()
         f.join()
@@ -69,6 +72,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(JoinedLottery("existing", "c"), JoinedLottery("lot", "b")), f.user.joinedLotteries)
     }
 
+    /** A commit failure retains persisted and local memberships and reports failure. */
     @Test fun failedJoinCommitDoesNotPublishLocalOrSavedMembership() {
         val f = Fixture()
         f.join(); f.attempt(); f.fail()
@@ -78,6 +82,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(JoinedLottery("existing", "c")), f.user.joinedLotteries)
     }
 
+    /** The retried transaction merges membership written by another client rather than replaying stale values. */
     @Test fun retriedJoinPreservesConcurrentEntrantAndAddsActorExactlyOnce() {
         val f = Fixture()
         f.join(); f.attempt()
@@ -100,6 +105,7 @@ class WaitlistCommitContractTest {
         assertEquals(1, f.user.joinedLotteries.count { it.lotteryId == "lot" })
     }
 
+    /** The expected listing ID protects a replacement waitlist from a stale retry. */
     @Test fun joinRetryCannotEnrollInTheListingThatReplacedTheDisplayedOne() {
         val fixture = Fixture()
         fixture.join()
@@ -115,6 +121,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(JoinedLottery("existing", "c")), fixture.user.joinedLotteries)
     }
 
+    /** The authoritative profile can invalidate the eligibility of the caller’s in-memory user. */
     @Test fun joinRejectsWhenSavedProfileIsNoLongerEligible() {
         val fixture = Fixture()
         fixture.records.getValue("users/entrant")["userType"] = "unsupported role"
@@ -127,6 +134,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(fixture.existing, "legacy"), fixture.savedMembership())
     }
 
+    /** A leave removes just its own membership and delays local publication until the transaction finishes. */
     @Test fun successfulLeavePreservesUnrelatedDataAndPublishesOnlyAfterCommit() {
         val f = Fixture(member = true)
         f.leave(); f.attempt()
@@ -150,6 +158,7 @@ class WaitlistCommitContractTest {
         assertEquals(localBefore, f.user.joinedLotteries)
     }
 
+    /** A draw committed between attempts blocks removal from the drawn lottery. */
     @Test fun retriedLeaveRechecksDrawAndDoesNotRemoveMembershipAfterDraw() {
         val f = Fixture(member = true)
         val before = f.user.joinedLotteries.toList()
@@ -162,6 +171,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(f.existing, "legacy", f.membership), f.savedMembership())
     }
 
+    /** Divergent shared records prevent enrollment instead of being silently overwritten. */
     @Test fun inconsistentSharedCopyRejectsWithoutAnyWritesOrLocalChange() {
         val f = Fixture()
         f.records.getValue(f.copies.last())["id"] = "replacement"
@@ -172,6 +182,7 @@ class WaitlistCommitContractTest {
         assertEquals(listOf(JoinedLottery("existing", "c")), f.user.joinedLotteries)
     }
 
+    /** Separates failed, retried, and committed writes so tests can inspect local results alongside stored documents. */
     private class Fixture(member: Boolean = false) {
         val existing = mapOf("lotteryId" to "existing", "campsiteName" to "c")
         val membership = mapOf("lotteryId" to "lot", "campsiteName" to "b")

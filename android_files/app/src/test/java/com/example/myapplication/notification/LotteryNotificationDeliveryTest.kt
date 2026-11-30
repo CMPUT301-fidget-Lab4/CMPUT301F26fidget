@@ -57,7 +57,9 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import java.util.Date
 
+/** Exercises result materialization and foreground inbox delivery with controllable Firestore snapshots and Android posting fakes. */
 class LotteryNotificationDeliveryTest {
+    /** A pending draw creates deterministic, unread notices only for existing profiles, and replay retains them. */
     @Test
     fun committedResultNotifiesWinnersAndLosersAndSkipsDeletedProfiles() {
         val fixture = Fixture()
@@ -84,6 +86,7 @@ class LotteryNotificationDeliveryTest {
         assertSame(loser, fixture.notification("loser"))
     }
 
+    /** A failed commit leaves delivery retryable. A later retry preserves an already acknowledged record. */
     @Test
     fun failedAttemptLeavesRecipientsPendingAndRetryPreservesAnExistingReadNotification() {
         val fixture = Fixture()
@@ -105,6 +108,7 @@ class LotteryNotificationDeliveryTest {
         assertNull(fixture.remainingRecipients())
     }
 
+    /** A delivery transaction handles 100 recipients and retains only remaining recipients and winners for the next attempt. */
     @Test
     fun largeResultsAdvanceInBoundedChunksAndLeaveOnlyUnprocessedWinners() {
         val fixture = Fixture()
@@ -126,6 +130,7 @@ class LotteryNotificationDeliveryTest {
         assertNull(fixture.remainingRecipients())
     }
 
+    /** An acknowledgment failure can retry within the foreground session after the alert has already been displayed. */
     @Test
     fun failedReadAcknowledgmentRetriesWithoutPostingASecondAndroidAlert() = runBlocking {
         val fixture = Fixture()
@@ -168,6 +173,7 @@ class LotteryNotificationDeliveryTest {
         assertEquals(1, viewModelCreations)
     }
 
+    /** Only a committed unread inbox record triggers posting, and stopping the inbox clears state and removes its listener. */
     @Test
     fun committedInboxSnapshotPostsUsingAndroidPresenterBeforeAcknowledgment() = runBlocking {
         val fixture = InboxFixture()
@@ -207,6 +213,7 @@ class LotteryNotificationDeliveryTest {
         verify(fixture.registration).remove()
     }
 
+    /** Disabling alerts leaves lottery results in the inbox and does not acknowledge their Firestore documents. */
     @Test
     fun optedOutProfileStillReceivesWinnerAndLoserRecordsWithoutAcknowledgingAlerts() = runBlocking {
         val fixture = InboxFixture()
@@ -228,6 +235,7 @@ class LotteryNotificationDeliveryTest {
         verify(fixture.registration).remove()
     }
 
+    /** Waitlist notices are merged with lottery results, and subscription failures are visible in the combined inbox state. */
     @Test
     fun waitlistMessagesAndLotteryResultsShareTheRecipientInbox() = runBlocking {
         val fixture = InboxFixture()
@@ -257,6 +265,7 @@ class LotteryNotificationDeliveryTest {
         verify(fixture.waitlistRegistration).remove()
     }
 
+    /** A sender’s own waitlist message is filtered from both their recipient inbox and posted alerts. */
     @Test
     fun selfAddressedWaitlistMessagesDoNotAppearInTheRecipientInboxOrPostAlerts() = runBlocking<Unit> {
         val fixture = InboxFixture()
@@ -292,6 +301,7 @@ class LotteryNotificationDeliveryTest {
         }
     }
 
+    /** Reservation notices keep a conversation link, and their Android posting is independent of lottery results. */
     @Test
     fun reservationMessagesHaveIndependentAlertsAndAnInboxLink() = runBlocking {
         val fixture = InboxFixture()
@@ -337,6 +347,7 @@ class LotteryNotificationDeliveryTest {
         verify(fixture.messageRegistration).remove()
     }
 
+    /** A Firestore alert becomes acknowledged only after Android successfully presents it. */
     @Test
     fun disabledAndFailedAndroidPostsLeaveAlertsUnreadUntilTheyCanBeShown() = runBlocking {
         val fixture = Fixture()
@@ -356,6 +367,7 @@ class LotteryNotificationDeliveryTest {
         assertEquals(1, fixture.acknowledgments)
     }
 
+    /** Cancelling the foreground observer releases its pending draw registration. */
     @Test
     fun stoppingTheForegroundScopeRemovesThePendingResultListener() = runBlocking {
         val db = mock(FirebaseFirestore::class.java)
@@ -380,6 +392,7 @@ class LotteryNotificationDeliveryTest {
         verify(registration).remove()
     }
 
+    /** Captures the three recipient listeners separately so each source can publish or fail independently. */
     private class InboxFixture {
         val listener = CompletableDeferred<EventListener<QuerySnapshot>>()
         val registration = mock(ListenerRegistration::class.java)
@@ -477,6 +490,7 @@ class LotteryNotificationDeliveryTest {
         }
     }
 
+    /** Simulates a pending-draw document store, delivery transactions, and read acknowledgment attempts. */
     private class Fixture {
         private val drawPath = "$PENDING_NOTIFICATION_DRAWS/draw"
         private val records = mutableMapOf<String, Any>()
@@ -529,6 +543,12 @@ class LotteryNotificationDeliveryTest {
             repository.deliverLotteryResultChunk(reference(drawPath))
         }
 
+        /**
+         * Runs the queued transaction body and optionally publishes its writes.
+         *
+         * @param commit Whether to apply the staged writes and complete the task.
+         * @return Whether the attempted result leaves recipients for another chunk.
+         */
         fun finishAttempt(commit: Boolean = true): Boolean {
             val transaction = mock(Transaction::class.java)
             val writes = mutableListOf<() -> Unit>()
@@ -561,6 +581,7 @@ class LotteryNotificationDeliveryTest {
             return hasMore
         }
 
+        /** Returns a notice whose successive read acknowledgments use the supplied tasks. */
         fun unreadDocument(userId: String, vararg tasks: Task<Void>): DocumentSnapshot {
             val ref = reference("$SYSTEM_NOTIFICATIONS/draw_$userId")
             val attempts = tasks.iterator()

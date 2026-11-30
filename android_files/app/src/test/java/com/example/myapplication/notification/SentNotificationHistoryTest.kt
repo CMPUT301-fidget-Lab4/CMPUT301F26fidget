@@ -34,7 +34,9 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import java.util.Date
 
+/** Exercises sender history snapshots for legacy and current records, including cache metadata and listener failure. */
 class SentNotificationHistoryTest {
+    /** A committed snapshot orders messages by recency, cached data retains its provenance, and a terminal error clears history. */
     @Test
     fun observesCommittedSentMessagesAndClearsHistoryOnListenerFailure() = runBlocking {
         val db = mock(FirebaseFirestore::class.java)

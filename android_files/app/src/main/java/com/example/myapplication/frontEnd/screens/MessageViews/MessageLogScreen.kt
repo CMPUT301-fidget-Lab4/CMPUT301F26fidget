@@ -24,15 +24,12 @@ import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.AppLayout
 
 /**
- * Admin log of every message sent from a campsite owner to an entrant,
- * newest first (US 03.12.01).
+ * Shows the latest owner-to-entrant messages accessible to an administrator.
  *
- * Non-admins see a message saying they can't view the log.
+ * The repository supplies the authorization decision and the newest-first stream.
+ * The screen releases the listener when it leaves composition.
  *
- * @param navController Used to go back.
- * @param user The logged-in user, who must be an admin.
- * @param findUser Looks up a user by device ID, for showing names.
- * @param messageRepository Loads the messages.
+ * @param findUser Resolves sender and recipient display names by profile ID.
  */
 @Composable
 fun MessageLogScreen(
@@ -44,7 +41,6 @@ fun MessageLogScreen(
     var messages by remember { mutableStateOf<List<Message>>(emptyList()) }
     var allowed by remember { mutableStateOf(true) }
 
-    // Listen while the screen is open. The repository refuses non-admins.
     DisposableEffect(user?.deviceID) {
         val registration = user?.let {
             messageRepository.listenToOwnerMessages(it) { list -> messages = list }

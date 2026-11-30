@@ -11,10 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Unit tests for [CampsiteLocation], which now only holds location data.
+ * Exercises location values, validity, and coordinate replacement on Android.
  *
- * Looking up addresses is tested separately in AndroidAddressGeocoderTest,
- * since that needs a real device.
+ * @see CampsiteLocation
+ * @see AndroidAddressGeocoderTest
  */
 class CampsiteLocationTest {
 
@@ -80,6 +80,7 @@ class CampsiteLocationTest {
         assertEquals(banffAddress, location.address)
     }
 
+    /** Attaching known coordinates creates a separate valid location and leaves the original unresolved. */
     @Test
     fun withCoordinates_doesNotChangeOriginal() {
         val original = CampsiteLocation("Edmonton, Alberta")
@@ -99,6 +100,7 @@ class CampsiteLocationTest {
         assertEquals(-113.4937, location.geoPoint!!.longitude, 0.0)
     }
 
+    /** Copying the address alone leaves the coordinate unset. */
     @Test
     fun changingAddress_doesNotLookItUp() {
         val location = CampsiteLocation()

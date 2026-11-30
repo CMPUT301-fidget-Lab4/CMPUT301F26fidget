@@ -32,12 +32,7 @@ class AndroidAddressGeocoderTest {
         InstrumentationRegistry.getInstrumentation().targetContext
     )
 
-    /** Skip geocoding tests if this device has no geocoder. */
-    /**
-     * Skip geocoding tests if this device has no working geocoding service.
-     * GitHub's emulator usually reports a geocoder but can't reach the service,
-     * so lookups there return null; skipping avoids failing for that reason.
-     */
+    /** Skips service-dependent cases unless Android reports a geocoder and a known lookup succeeds. */
     private fun requireGeocoder() {
         assumeTrue("This device does not provide a geocoder.", Geocoder.isPresent())
         val reachable = runBlocking { geocoder.findCoordinates(knownAddress) != null }
@@ -76,6 +71,7 @@ class AndroidAddressGeocoderTest {
         assertNull(geocoder.findCoordinates(nonsenseAddress))
     }
 
+    /** Blank input is rejected without requiring a working Android geocoding service. */
     @Test
     fun blankAddress_isNotFound() = runBlocking {
         // Returns null before contacting the service, so this runs on any device.
@@ -83,6 +79,7 @@ class AndroidAddressGeocoderTest {
         assertNull(geocoder.findCoordinates("   "))
     }
 
+    /** A successful lookup supplies a valid coordinate pair while preserving the original address. */
     @Test
     fun foundCoordinates_makeLocationValid() = runBlocking {
         requireGeocoder()

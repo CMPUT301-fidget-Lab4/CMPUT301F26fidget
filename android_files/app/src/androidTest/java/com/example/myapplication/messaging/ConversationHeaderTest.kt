@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** Exercises party names and campsite context in reservation conversation headers without requiring messages. */
 @RunWith(AndroidJUnit4::class)
 class ConversationHeaderTest {
     @get:Rule
@@ -33,6 +34,7 @@ class ConversationHeaderTest {
     private val entrant = User(userType = "entrant", deviceID = "entrant", name = "Alex")
     private val invitation = Reservation(id = "reservation", lotteryId = "lottery", ownerId = owner.deviceID, entrantId = entrant.deviceID)
 
+    /** An unbooked invitation presents the other participant and all eligible campsite names. */
     @Test
     fun anEmptyInvitationShowsTheOwnerAndBothCampsitesBeforeBooking() {
         val lottery = Lottery(id = invitation.lotteryId, campsiteIds = listOf("Pine River", "Lakeview"))
@@ -45,6 +47,7 @@ class ConversationHeaderTest {
         compose.onNodeWithText("No messages yet.").assertIsDisplayed()
     }
 
+    /** After confirmation the header uses the assigned site and the other participant’s name. */
     @Test
     fun anEmptyBookedConversationShowsTheEntrantAndTheReservedCampsite() {
         val booked = invitation.copy(campsiteId = "Lakeview", status = ReservationStatus.RESERVED)
@@ -56,6 +59,7 @@ class ConversationHeaderTest {
         compose.onNodeWithText("Pine River", substring = true).assertDoesNotExist()
     }
 
+    /** A schedule supplies the campsite label when the historical invitation lacks a live listing. */
     @Test
     fun aHistoricalInvitationUsesTheCampsiteFromItsBookingSchedule() {
         val historicalLottery = Lottery(id = invitation.lotteryId, campsiteIds = listOf("Cedar Creek"))

@@ -33,8 +33,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 
+/** Exercises reservation-message persistence and recipient alerts through the opted-in local Firebase emulators. */
 @RunWith(AndroidJUnit4::class)
 class MessageNotificationFirebaseTest {
+    /** Each participant can send a message, and the other receives a generic inbox alert linked to the reservation. */
     @Test
     fun bothReservationParticipantsReceiveAnAlertWhenTheOtherSendsAMessage() = runBlocking {
         val arguments = InstrumentationRegistry.getArguments()
@@ -66,6 +68,7 @@ class MessageNotificationFirebaseTest {
         }
     }
 
+    /** Sends a chat message, observes the recipient’s alert, and checks the two persisted records. */
     private suspend fun assertMessageDelivery(
         sender: LocalClient, senderProfile: User, recipient: LocalClient, recipientProfile: User,
         reservationId: String, text: String
@@ -105,6 +108,7 @@ class MessageNotificationFirebaseTest {
         }
     }
 
+    /** Owns a named Firebase app and a separate emulator session for one conversation participant. */
     private class LocalClient(host: String) {
         private val app = FirebaseApp.initializeApp(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -121,6 +125,7 @@ class MessageNotificationFirebaseTest {
         val messages = MessageRepository(db)
         val notifications = NotificationRepository(db)
 
+        /** Signs in anonymously, then saves a profile whose ID matches that Firebase identity. */
         suspend fun createProfile(role: String): User {
             val id = checkNotNull(auth.signInAnonymously().await().user).uid
             return User(role, deviceID = id).also { db.collection("users").document(id).set(it).await() }

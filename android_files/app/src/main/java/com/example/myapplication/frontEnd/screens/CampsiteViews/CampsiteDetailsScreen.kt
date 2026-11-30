@@ -38,17 +38,17 @@ import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistState
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistStatus
 
 /**
- * Displays the campsite selected from either list. The route supplies [campsite] and the actions
- * available to the current user. A missing campsite displays a message and a Back button.
+ * Displays the selected campsite and the actions supplied by its route.
  *
- * When [waitlist] has status [CampsiteWaitlistStatus.OPEN], the screen displays Join Waitlist.
- * Tapping it invokes [onWaitlistAction] with [CampsiteWaitlistAction.JOIN]. The campsite
- * controller rechecks the displayed lottery and the viewer's eligibility before requesting entry.
+ * A missing record shows a message and Back. The waitlist section passes Join or Leave to
+ * the controller, which rechecks the current listing and membership before submitting.
  *
- * @param feedback Optional ratings and reviews shown below the campsite's details.
+ * @param waitlist Current listing status, button state, and latest action result.
+ * @param onWaitlistAction Receives the action selected for the displayed listing.
+ * @param feedback Optional ratings and reviews shown below the details.
  * @param onEdit Opens editing when the viewer can manage the campsite.
- * @param onPhotoChosen Receives the processed photo when the viewer can replace it.
- * @param onBack Returns to the previous destination.
+ * @param onPhotoChosen Receives a processed photo when the viewer can replace it.
+ * @param onBack Returns to the previous screen.
  */
 @Composable
 internal fun CampsiteDetailsScreen(
@@ -169,11 +169,7 @@ private fun CampsiteWaitlist(
     }
 }
 
-/**
- * Displays a waitlist status message with the shared status test tag.
- *
- * @param message Text explaining the current waitlist status.
- */
+/** Displays the current waitlist explanation under the shared test tag. */
 @Composable
 private fun WaitlistStatus(message: String) {
     Text(message, modifier = Modifier.testTag("waitlistStatus"))
@@ -307,13 +303,7 @@ private fun CampsitePhoto(bitmap: Bitmap, campsiteName: String) {
     }
 }
 
-/**
- * Displays a campsite detail as a label and a value.
- *
- * @param label Text describing the detail.
- * @param value Formatted value or placeholder to display.
- * @param tag Test tag attached to the value.
- */
+/** Renders a listing field with a separate test tag on its value. */
 @Composable
 private fun DetailRow(
     label: String,

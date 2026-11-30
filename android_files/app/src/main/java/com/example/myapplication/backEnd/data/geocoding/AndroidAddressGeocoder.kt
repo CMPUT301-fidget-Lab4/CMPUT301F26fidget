@@ -15,31 +15,24 @@ import java.io.IOException
 import java.util.Locale
 import kotlin.coroutines.resume
 
+/** Maximum time to wait for the asynchronous Android geocoder callback. */
 private const val GEOCODING_TIMEOUT_MILLIS = 15_000L
 
 /**
- * Looks up addresses with Android's built-in Geocoder.
+ * Adapts Android's platform [Geocoder] to [AddressGeocoder]. A device or emulator
+ * without a geocoding backend returns no match.
  *
- * This is the Android-specific side of [AddressGeocoder]: it is the only class
- * that talks to the geocoding service, so CampsiteLocation can stay a plain model.
+ * Uses the listener API on Android 13 and later and an I/O dispatcher on older releases.
+ * See the [Android Geocoder reference](https://developer.android.com/reference/android/location/Geocoder).
  *
- * On Android 13 (API 33) and newer it uses the asynchronous Geocoder API. On older
- * versions it uses the older blocking call on a background thread, so it never
- * freezes the UI.
+ * The address lookup approach was adapted from Scott Johnson's July 22, 2020
+ * [Stack Overflow answer](https://stackoverflow.com/a/63030701), licensed under
+ * [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The Kotlin adapter
+ * uses a cancellable listener on Android 13 and later and runs the legacy lookup on
+ * an I/O dispatcher. Claude (Anthropic) assisted with the refactor in November 2026.
  *
- * Outstanding issue: some devices and emulators have no geocoding backend; then
- * every lookup returns null, which callers should show as "address not found".
- *
- * Citations:
- * - Original lookup approach adapted from: <answer author>, answer to "Convert
- *   address to geo coordinates in Android", Stack Overflow, <answer date>,
- *   https://stackoverflow.com/questions/63030562/convert-address-to-geo-coordinates-in-android,
- *   licensed under CC BY-SA 4.0.
- * - Android Geocoder documentation: https://developer.android.com/reference/android/location/Geocoder
- * - Refactored into this class with help from Claude (Anthropic), November 2026.
- *
- * @param context Any context; only its application context is kept.
- * @param locale The language used to read addresses.
+ * @param context Context used to obtain and retain the application context.
+ * @param locale Preferred locale for returned address data.
  */
 class AndroidAddressGeocoder(
     context: Context,
@@ -49,9 +42,10 @@ class AndroidAddressGeocoder(
     private val appContext = context.applicationContext
 
     /**
-     * Returns latitude and longitude from the first matching address, or null for an empty address,
-     * an unavailable geocoder, or a result without coordinates. On Android 13 and later the callback
-     * has a timeout. Earlier releases run the blocking lookup on an I/O dispatcher.
+     * Looks up the first geocoding match for [address].
+     *
+     * @return Coordinates for the first match when both latitude and longitude are available,
+     * or `null` for blank input, an unavailable service, a lookup failure, or a timeout on Android 13 and later.
      */
     override suspend fun findCoordinates(address: String): Coordinates? {
         if (address.isBlank() || !Geocoder.isPresent()) {
@@ -75,7 +69,10 @@ class AndroidAddressGeocoder(
         return Coordinates(match.latitude, match.longitude)
     }
 
-    /** Android 13+: the Geocoder calls back when it's done. */
+    /**
+     * Bridges the Android 13 listener to a cancellable suspension. A late callback is
+     * ignored after the caller cancels or the enclosing timeout expires.
+     */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private suspend fun findWithListener(geocoder: Geocoder, address: String): Address? =
         suspendCancellableCoroutine { continuation ->
@@ -96,7 +93,7 @@ class AndroidAddressGeocoder(
             }
         }
 
-    /** Older Android: the call blocks, so run it on a background thread. */
+    /** Runs the legacy lookup on the I/O dispatcher and converts I/O and input errors to `null`. */
     private suspend fun findBlocking(geocoder: Geocoder, address: String): Address? =
         withContext(Dispatchers.IO) {
             try {

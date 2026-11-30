@@ -9,7 +9,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Shared spacing, maximum form and content widths, and the width threshold for two-column layouts. */
+/**
+ * Shares spacing and width constraints across adaptive Compose screens.
+ *
+ * @property FormWidth Maximum width for single-form content.
+ * @property TwoColumnWidth Width at which supported layouts can render two columns.
+ * @property ContentWidth Default maximum reading width for [AdaptiveContent].
+ */
 internal object AppLayout {
     val Small = 8.dp
     val Medium = 16.dp
@@ -19,7 +25,12 @@ internal object AppLayout {
     val ContentWidth = 720.dp
 }
 
-/** Gives screens a shared reading width while leaving each screen in charge of scrolling. */
+/**
+ * Centers screen content horizontally at a shared maximum reading width.
+ *
+ * @param modifier Constraints and insets applied to the outer container.
+ * @param maxWidth Width cap for the centered content. The caller owns scrolling.
+ */
 @Composable
 internal fun AdaptiveContent(
     modifier: Modifier = Modifier,

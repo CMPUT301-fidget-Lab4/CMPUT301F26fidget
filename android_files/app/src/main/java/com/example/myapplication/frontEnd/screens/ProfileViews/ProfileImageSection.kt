@@ -40,6 +40,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * Displays the saved or draft profile image and provides add, replace, and remove controls in edit mode.
+ * The section prepares selected images off the UI thread with a maximum dimension of 256 pixels.
+ * An empty or unreadable image falls back to a profile icon.
+ *
+ * @param image Base64 image to preview. An empty string represents no image.
+ * @param editing Whether to show the image controls.
+ * @param saving Whether the parent is saving the profile.
+ * @param processing Whether a selected image is being prepared.
+ * @param onImageChanged Updates the parent's draft with the encoded image or an empty string on removal.
+ * @param onProcessingChanged Reports preparation state so the parent can coordinate saving.
+ */
 @Composable
 internal fun ProfileImageSection(
     image: String,

@@ -4,10 +4,30 @@ import com.example.myapplication.features.feedback.RatingTotals
 import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
 import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 
-/** Plans the Firestore cleanup and inbox notices for profile removal. */
+/**
+ * Calculates Firestore cleanup for a deleted profile from supplied document data.
+ *
+ * [com.example.myapplication.data.firebase.UserRepository] discovers related records, rereads them
+ * in its transaction, and applies the resulting changes and surviving profiles' inbox notices.
+ */
 internal object ProfileDeletionPlan {
+    /**
+     * Identifies the transaction's initial read scope.
+     *
+     * @property paths Candidate document paths, including related records that may have changed since discovery.
+     * @property structuralLotteryPaths Lottery copies whose membership and structure must still match discovery.
+     */
     data class Discovery(val paths: Set<String>, val structuralLotteryPaths: Set<String>)
 
+    /**
+     * The changes to persist and the IDs needed for follow-up discovery.
+     *
+     * @property changes Updated fields keyed by document path. A `null` value requests deletion.
+     * @property notices A combined message per recipient, subject to a live profile check before sending.
+     * @property removedCampsiteIds The deleted profile's campsite IDs.
+     * @property removedLotteryIds Draws that lose their last campsite and affected orphan schedules.
+     * @property removedReservationIds Invitations and reservations removed by the plan.
+     */
     data class Cleanup(
         val changes: Map<String, Map<String, Any?>?>,
         val notices: Map<String, String>,
@@ -16,6 +36,7 @@ internal object ProfileDeletionPlan {
         val removedReservationIds: Set<String>
     )
 
+    /** Describes the remaining campsite order, primary campsite, and owner for an affected shared draw. */
     private data class LotteryChange(
         val campsiteIds: List<String>,
         val removedCampsiteIds: List<String>,
@@ -92,8 +113,14 @@ internal object ProfileDeletionPlan {
             .toSet()
 
     /**
-     * Returns field updates, deletions (null values), and one notice per affected recipient.
-     * The caller supplies and rereads the relevant Firestore documents before applying this plan.
+     * Plans profile and related document mutations. Shared lotteries keep their surviving copies and
+     * assign a remaining primary campsite when needed. Removed stays release their bookings, changed
+     * ratings update campsite totals, and related members receive combined inbox notices.
+     *
+     * @param userId Firestore document ID of the deleted profile.
+     * @param docs Current collection of related records, keyed by Firestore document path.
+     * @return Field updates, deletions, and notices for the transaction to apply.
+     * @throws IllegalArgumentException if [userId] is blank or contains a path separator.
      */
     fun build(userId: String, docs: Map<String, Map<String, Any?>>): Cleanup {
         require(userId.isDocumentId())
@@ -130,6 +157,7 @@ internal object ProfileDeletionPlan {
                     (reservation["ownerId"] == userId && reservation.id("lotteryId") !in lotteryChanges))
         }.keys.mapTo(mutableSetOf()) { it.substringAfter('/') }
 
+        /** Accumulates distinct notice text for a surviving recipient with a usable profile ID. */
         fun notify(recipientId: String?, message: String) {
             if (recipientId != null && recipientId != userId && recipientId.isDocumentId()) {
                 notices.getOrPut(recipientId) { linkedSetOf() }.add(message)
@@ -352,6 +380,7 @@ internal object ProfileDeletionPlan {
         return Cleanup(changes, notices.mapValues { it.value.joinToString(" ") }, removedCampsites, removedLotteries, removedReservations)
     }
 
+    /** Chooses a surviving primary campsite and reevaluates ownership after a primary or owner change. */
     private fun findLotteryChanges(
         userId: String,
         campsites: Map<String, Map<String, Any?>>,
@@ -383,12 +412,16 @@ internal object ProfileDeletionPlan {
         return changes
     }
 
+    /** Recognizes current or historical document paths under a campsite’s `lottery` subcollection. */
     private fun String.isLotteryPath(): Boolean =
         split('/').let { parts -> parts.size == 4 && parts[0] == "campsites" && parts[2] == "lottery" }
 
+    /** Checks whether this value can be used as one Firestore path segment. */
     private fun String.isDocumentId(): Boolean = isNotBlank() && '/' !in this
 
+    /** Reads a single usable Firestore document ID from a stored map. */
     private fun Map<*, *>.id(key: String): String? = (get(key) as? String)?.takeIf { it.isDocumentId() }
 
+    /** Reads string entries from a stored list, defaulting absent or nonlist fields to an empty list. */
     private fun Map<*, *>.ids(key: String): List<String> = (get(key) as? List<*>).orEmpty().filterIsInstance<String>()
 }

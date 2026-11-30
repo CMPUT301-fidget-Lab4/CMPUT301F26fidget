@@ -4,7 +4,9 @@ import com.example.myapplication.features.profile.ProfileDeletionPlan
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Exercises the pure cleanup planner across campsite, lottery, reservation, and notification relationships. */
 class ProfileDeletionPlanTest {
+    /** Discovery finds linked profiles and both known invitation references, and detects a later membership change. */
     @Test fun discoveryIncludesMembersAndUnbookedInvitationsWhenACampsiteIsRemoved() {
         val input = fixture() + (
             "reservations/invite" to mapOf("lotteryId" to "lot", "ownerId" to "survivor", "status" to "INVITED")
@@ -23,6 +25,7 @@ class ProfileDeletionPlanTest {
     private fun lottery(primary: Boolean) = mapOf<String, Any?>("id" to "lot", "ownerId" to "owner",
         "campsiteIds" to listOf("a", "b"), "waitlist" to listOf("entrant", "other"),
         "winners" to listOf("entrant"), "isPrimary" to primary)
+    /** Provides the shared lottery and reservations from which owner and entrant cleanup paths are derived. */
     private fun fixture() = mapOf(
         "users/owner" to mapOf("name" to "Owner"),
         "users/entrant" to mapOf("name" to "Entrant"),
@@ -39,6 +42,7 @@ class ProfileDeletionPlanTest {
         "notifications/system/items/n" to mapOf("userId" to "entrant"),
         "messages/m" to mapOf("senderId" to "entrant", "recipientId" to "owner")
     )
+    /** The surviving campsite becomes primary and its bookings remain after the affected campsite and copies are removed. */
     @Test fun ownerDeletionRemovesSubcollectionsAndPromotesSurvivingPrimary() {
         val cleanup = ProfileDeletionPlan.build("owner", fixture())
         val plan = cleanup.changes
@@ -61,6 +65,7 @@ class ProfileDeletionPlanTest {
         assertFalse(cleanup.notices.getValue("other").isBlank())
         assertFalse(cleanup.notices.containsKey("owner"))
     }
+    /** Deleting an entrant removes membership and communication data while keeping other entrants’ bookings. */
     @Test fun entrantDeletionRemovesMembershipAcrossCopiesAndReleasesBooking() {
         val plan = ProfileDeletionPlan.build("entrant", fixture()).changes
         listOf("a", "b").forEach {
@@ -75,6 +80,7 @@ class ProfileDeletionPlanTest {
         assertTrue(plan.containsKey("notifications/system/items/n"))
         assertFalse(plan.containsKey("campsites/a"))
     }
+    /** Once cleanup is applied, repeating the plan produces no additional related changes or notices. */
     @Test fun deletionIsIdempotentAndPreservesUnrelatedData() {
         val docs = fixture()
         val plan = ProfileDeletionPlan.build("owner", docs).changes
@@ -86,6 +92,7 @@ class ProfileDeletionPlanTest {
         assertEquals(docs["users/entrant"], after["users/entrant"])
     }
 
+    /** A partial result retains its remaining recipients, while a result with no recipients left is removed. */
     @Test fun deletingAnEntrantRemovesTheirPendingResultAndKeepsOtherRecipients() {
         val docs = fixture() + mapOf(
             "notifications/system/pendingDraws/lot" to mapOf("campsiteName" to "a", "remainingEntrantIds" to listOf("entrant", "other"),
@@ -104,6 +111,7 @@ class ProfileDeletionPlanTest {
         assertFalse(plan.containsKey("notifications/system/pendingDraws/unrelated"))
     }
 
+    /** Removing the final campsite retires the lottery and clears linked membership and reservation data. */
     @Test fun lastCampsiteDeletionRemovesLotteryScheduleAndLinkedRecords() {
         val docs = fixture().toMutableMap()
         docs["campsites/b"] = mapOf("ownerID" to "owner")

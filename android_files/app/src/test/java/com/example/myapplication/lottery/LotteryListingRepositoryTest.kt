@@ -78,6 +78,7 @@ class LotteryListingRepositoryTest {
         copies.values.forEach { verify(tx, never()).update(eq(it), anyMap<String, Any>()) }
     }
 
+    /** Edit writes change listing settings on both copies while retaining IDs, waitlist membership, and winners. */
     @Test fun updatesExistingPrimaryAndSecondaryWithoutOverwritingMembership() {
         save()
         copies.values.forEach { ref ->
@@ -104,6 +105,7 @@ class LotteryListingRepositoryTest {
         assertNoWrites()
     }
 
+    /** Ownership is checked against every live campsite for owners, while an admin can continue editing. */
     @Test fun changedSecondaryOwnershipBlocksSaveButAdminCanSave() {
         `when`(parents.getValue("b").getString("ownerID")).thenReturn("other")
         assertThrows(IllegalStateException::class.java) { save() }
@@ -112,6 +114,7 @@ class LotteryListingRepositoryTest {
         copies.values.forEach { verify(tx).update(eq(it), anyMap<String, Any>()) }
     }
 
+    /** Live waitlist size and campsite capacity can reject edits even when the submitted form appears valid. */
     @Test fun latestMembershipAndOccupancyAreValidatedBeforeWriting() {
         assertThrows(IllegalStateException::class.java) { save(capacity = 1) }
         assertNoWrites()
@@ -120,6 +123,7 @@ class LotteryListingRepositoryTest {
         assertNoWrites()
     }
 
+    /** The transaction rejects a stale edit after a replacement or draw. */
     @Test fun replacedOrDrawnLotteryCannotBeEditedThroughStaleForm() {
         assertThrows(IllegalStateException::class.java) { save(id = "old-lottery") }
         assertNoWrites()
@@ -147,6 +151,7 @@ class LotteryListingRepositoryTest {
         assertNoWrites()
     }
 
+    /** After invalid edits are rejected, a valid admin change updates windows and retains the existing confirmed booking rows. */
     @Test fun adminCanSetEarlyBookingPeriodsWithoutChangingConfirmedBookings() {
         val users = mock(CollectionReference::class.java)
         val actorRef = mock(DocumentReference::class.java)
@@ -187,6 +192,7 @@ class LotteryListingRepositoryTest {
         assertEquals(listOf(confirmed), fields.value["bookings"])
     }
 
+    /** Unparseable input fails before any Firestore write transaction starts. */
     @Test fun invalidRawInputNeverStartsAWriteTransaction() {
         val lottery = com.example.myapplication.features.lottery.Lottery(id = "lot", campsiteIds = listOf("a", "b"))
         val sites = listOf("a", "b").associateWith { com.example.myapplication.features.campsite.Campsite(ownerID = "owner", occupancy = 4) }
@@ -215,6 +221,7 @@ class LotteryListingRepositoryTest {
             assertFalse(fields.value.containsKey("winners"))
         }
     }
+    /** The admin creator and campsite owner have separate persisted IDs in every copy, with one copy marked primary. */
     @Test fun creationPersistsActualCreatorAndCampsiteOwnerOnEveryCopy() {
         records.values.forEach { `when`(it.exists()).thenReturn(false) }
         `when`(schedule.exists()).thenReturn(false)
