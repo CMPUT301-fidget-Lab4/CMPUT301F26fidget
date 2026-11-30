@@ -29,18 +29,18 @@ object FeedbackEligibility {
         entrantId: String,
         campsiteId: String,
         now: LocalDateTime = LocalDateTime.now(AlbertaTime.zone)
-    ): Boolean {
-        if (entrantId.isBlank() || campsiteId.isBlank()) {
-            return false
-        }
+    ): Boolean = earliestCheckIn(reservations, entrantId, campsiteId)?.let { !now.isBefore(it) } == true
 
-        return reservations.any { reservation ->
-            val start = runCatching { reservation.bookingStartDate }.getOrNull()
-            reservation.entrantId == entrantId &&
-                    reservation.campsiteId == campsiteId &&
-                    reservation.status == ReservationStatus.RESERVED &&
-                    start != null &&
-                    !now.isBefore(start)
-        }
+    /** The first valid check-in for the viewer at this campsite. */
+    internal fun earliestCheckIn(
+        reservations: Iterable<Reservation>,
+        entrantId: String,
+        campsiteId: String
+    ): LocalDateTime? {
+        if (entrantId.isBlank() || campsiteId.isBlank()) return null
+        return reservations.asSequence()
+            .filter { it.entrantId == entrantId && it.campsiteId == campsiteId && it.status == ReservationStatus.RESERVED }
+            .mapNotNull { runCatching { it.bookingStartDate }.getOrNull() }
+            .minOrNull()
     }
 }

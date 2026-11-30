@@ -31,12 +31,16 @@ fun BookingPeriodFields(
     onEndChange: (String) -> Unit,
     onCustomChange: (Boolean) -> Unit,
     onCampsiteStartChange: (String, String) -> Unit,
-    onCampsiteEndChange: (String, String) -> Unit
+    onCampsiteEndChange: (String, String) -> Unit,
+    dateTimeField: @Composable (String, String, (String) -> Unit, String, Boolean) -> Unit =
+        { label, value, onChange, tag, fieldEnabled ->
+            LotteryDateTimeFields(label, value, onChange, tag, fieldEnabled)
+        }
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(AppLayout.Small)) {
         Text("Default booking period")
-        LotteryDateTimeFields("Booking Starts", bookingStart, onStartChange, "pickBookingStart", enabled)
-        LotteryDateTimeFields("Booking Ends", bookingEnd, onEndChange, "pickBookingEnd", enabled)
+        dateTimeField("Booking Starts", bookingStart, onStartChange, "pickBookingStart", enabled)
+        dateTimeField("Booking Ends", bookingEnd, onEndChange, "pickBookingEnd", enabled)
         Row(
             modifier = Modifier.fillMaxWidth()
                 .toggleable(customPeriods, enabled = enabled, role = Role.Checkbox, onValueChange = onCustomChange)
@@ -48,9 +52,9 @@ fun BookingPeriodFields(
         }
         if (customPeriods) campsiteIds.forEach { id ->
             Text(id)
-            LotteryDateTimeFields("Booking Starts", starts[id] ?: bookingStart,
+            dateTimeField("Booking Starts", starts[id] ?: bookingStart,
                 { onCampsiteStartChange(id, it) }, "campsiteBookingStart_$id", enabled)
-            LotteryDateTimeFields("Booking Ends", ends[id] ?: bookingEnd,
+            dateTimeField("Booking Ends", ends[id] ?: bookingEnd,
                 { onCampsiteEndChange(id, it) }, "campsiteBookingEnd_$id", enabled)
         }
     }

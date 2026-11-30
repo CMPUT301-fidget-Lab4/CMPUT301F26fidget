@@ -27,11 +27,14 @@ import androidx.navigation.NavController
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.RESERVATIONS_ROUTE
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import android.net.Uri
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
+import com.example.myapplication.frontEnd.viewcontroller.CAMPSITE_DETAILS_ROUTE
 
 /** Associates a dashboard button's label with its navigation destination and Compose test tag. */
 private data class MainDestination(val label: String, val route: String, val testTag: String)
@@ -70,7 +73,10 @@ fun MainScreen(
             add(MainDestination("All active lotteries", "AllActiveLotteries", "viewAllActiveLotteries"))
         }
 
-        add(MainDestination("My Reservations", "Reservations", "viewReservations"))
+        add(MainDestination("My Reservations", RESERVATIONS_ROUTE, "viewReservations"))
+        if (userProfile.userType.trim().equals("admin", true)) {
+            add(MainDestination("Manage all reservations", ADMIN_RESERVATIONS_ROUTE, "manageAllReservations"))
+        }
         add(MainDestination("View Messages", "Messages", "viewMessages"))
         if (userProfile.userType == "campsite owner" || userProfile.userType == "admin") {
             add(MainDestination("View my campsites", "MyCampsiteList", "viewMyCampsites"))
@@ -128,6 +134,15 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(AppLayout.Small),
                         verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
                     ) {
+                        ScanCampsiteButton(
+                            onCampsiteFound = { name ->
+                                navController.navigate("$CAMPSITE_DETAILS_ROUTE/${Uri.encode(name)}") {
+                                    launchSingleTop = true
+                                }
+                            },
+                            campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
+                            modifier = Modifier.weight(1f)
+                        )
                         destinations.forEach { destination ->
                             Button(
                                 onClick = {
@@ -139,13 +154,6 @@ fun MainScreen(
                             }
                         }
 
-                        ScanCampsiteButton(
-                            onCampsiteFound = { name ->
-                                navController.navigate("CampsiteDetails/${Uri.encode(name)}") { launchSingleTop = true }
-                            },
-                            campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }

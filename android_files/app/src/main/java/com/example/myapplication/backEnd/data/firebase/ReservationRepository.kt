@@ -1,22 +1,27 @@
 package com.example.myapplication.data.firebase
 
-import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.booking.Reservation
 import com.example.myapplication.features.booking.ReservationStatus
+import com.example.myapplication.features.lottery.Lottery
+import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.buildReservationCancellation
+import com.example.myapplication.features.notification.buildReservationConfirmation
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Filter
-import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
-import com.example.myapplication.features.notification.buildReservationCancellation
-import com.example.myapplication.features.notification.buildReservationConfirmation
-import com.example.myapplication.features.notification.AppNotification
+import java.util.concurrent.TimeUnit
 
 /**
  * Reads and updates reservations in Firestore.
@@ -32,19 +37,19 @@ import com.example.myapplication.features.notification.AppNotification
 class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
     private val db: FirebaseFirestore = Firebase.firestore,
-    notificationSender: NotificationRepository? = null
+    notificationSender: NotificationRepository? = null,
+    private val sessionProfileId: String? = null
 ) {
 
     private val reservationRef = db.collection("reservations")
 
-    // Built on first use, so creating a ReservationRepository never touches the notifications collections.
+    // Only initialize the notification repository when there is a notification to send.
     private val notificationRepository by lazy { notificationSender ?: NotificationRepository(db) }
 
-    /** The reservation is already saved at this point, so a notification problem must not turn it into a failure. */
+    /** A notification failure must not change the result of a committed reservation. */
     private fun notifyEntrant(notification: AppNotification) {
         runCatching { notificationRepository.send(notification) }
     }
-
 
     // ---------------------------------------------------------------
     // Reading
@@ -131,32 +136,56 @@ class ReservationRepository(
         occupancy: Int,
         onResult: (Boolean) -> Unit
     ) {
-        var address = ""   // set from the live campsite inside the transaction
+        var address = ""
         update(reservation.id, onResult, onSaved = { saved ->
-                notifyEntrant(
-                    buildReservationConfirmation(
-                        entrantId = saved.entrantId,
-                        lotteryId = saved.lotteryId,
-                        campsiteName = campsiteId,
-                        checkIn = saved.bookingStartDate,
-                        checkOut = saved.bookingEndDate,
-                        address = address
-                    )
+            notifyEntrant(
+                buildReservationConfirmation(
+                    entrantId = saved.entrantId,
+                    lotteryId = saved.lotteryId,
+                    campsiteName = saved.campsiteId,
+                    checkIn = saved.bookingStartDate,
+                    checkOut = saved.bookingEndDate,
+                    address = address
                 )
+            )
         }) { tx, current ->
-            if (!isDocumentId(campsiteId)) return@update false
-            // Check the live campsite again on every retry, before staging any writes.
-            val campsite = tx.get(db.collection("campsites").document(campsiteId))
-            if (!campsite.exists()) return@update false
-            val currentOccupancy = campsite.getLong("occupancy") ?: return@update false
-            if (currentOccupancy !in 1L..Int.MAX_VALUE.toLong()) return@update false
+            if (!current.canChooseDates() || !end.isAfter(start)) return@update false
+            val campsite = readCampsite(tx, campsiteId) ?: return@update false
+            val currentOccupancy = campsite.bookingOccupancy() ?: return@update false
             address = campsite.getString("location.address").orEmpty()
             updateBooking(tx, current) { schedule ->
-                current.reserve(schedule, campsiteId, start, end, currentOccupancy.toInt())
+                val otherBookings = readOtherBookings(tx, campsiteId, current.lotteryId)
+                current.reserve(schedule, campsiteId, start, end, currentOccupancy, otherBookings = otherBookings)
             }
         }
     }
 
+    /** Edits the dates of an existing confirmed stay, including dates outside its lottery window. */
+    fun reschedule(
+        reservation: Reservation,
+        start: LocalDateTime,
+        end: LocalDateTime
+    ): Task<Boolean> = updateTask(reservation.id) { tx, current ->
+        val actorId = checkNotNull(sessionProfileId?.takeIf(::isDocumentId)) { "Sign in as an admin to edit a reservation." }
+        check(end.isAfter(start)) { "Check-out must be after check-in." }
+        check(current.status == ReservationStatus.RESERVED && current.lotteryId == reservation.lotteryId &&
+            current.entrantId == reservation.entrantId && current.campsiteId == reservation.campsiteId &&
+            current.bookingStart == reservation.bookingStart && current.bookingEnd == reservation.bookingEnd
+        ) { "This reservation changed. Close the editor and reopen it to see the latest times." }
+        val actor = tx.get(db.collection("users").document(actorId))
+        check(actor.getString("userType")?.trim()?.equals("admin", ignoreCase = true) == true) {
+            "Only an admin can change a confirmed reservation."
+        }
+        val occupancy = checkNotNull(readCampsite(tx, current.campsiteId)?.bookingOccupancy()) {
+            "The campsite or its capacity could not be loaded."
+        }
+        val saved = updateBooking(tx, current) { schedule ->
+            val otherBookings = readOtherBookings(tx, current.campsiteId, current.lotteryId)
+            current.reschedule(schedule, start, end, occupancy, otherBookings)
+        }
+        check(saved) { "The campsite is full for those dates or this stay could not be found in its booking schedule." }
+        true
+    }
 
     /**
      * Entrant says no to their invitation.
@@ -226,17 +255,38 @@ class ReservationRepository(
         reservationId: String,
         onResult: (Boolean) -> Unit,
         onSaved: (Reservation) -> Unit = {},
-        action: (Transaction, Reservation) -> Boolean,
+        action: (Transaction, Reservation) -> Boolean
     ) {
         if (!isDocumentId(reservationId)) {
             onResult(false)
             return
         }
 
-        val reservationDoc = reservationRef.document(reservationId)
-        var savedReservation: Reservation? = null // copy from the run that committed
+        var savedReservation: Reservation? = null
+        updateTask(reservationId) { tx, current ->
+            if (!action(tx, current)) return@updateTask false
+            savedReservation = current
+            true
+        }.addOnSuccessListener { saved ->
+            // TODO(notifications): Send owner notifications for reservations, cancellations, and declines.
+            // TODO(notifications): Notify the entrant and owner after rejection or reinstatement.
+            // Dispatch only after a successful commit, never from inside the transaction.
+            if (saved) savedReservation?.let(onSaved)
+            onResult(saved)
+        }.addOnFailureListener { onResult(false) }
+    }
 
-        db.runTransaction { tx ->
+    private fun updateTask(
+        reservationId: String,
+        action: (Transaction, Reservation) -> Boolean
+    ): Task<Boolean> {
+        if (!isDocumentId(reservationId)) {
+            return Tasks.forResult(false)
+        }
+
+        val reservationDoc = reservationRef.document(reservationId)
+
+        return db.runTransaction { tx ->
             val current = tx.get(reservationDoc)
                 .toObject(Reservation::class.java)
                 ?.apply { id = reservationDoc.id }
@@ -244,19 +294,8 @@ class ReservationRepository(
 
             if (!action(tx, current)) return@runTransaction false
             tx.set(reservationDoc, current)
-            savedReservation = current
             true
         }
-            .addOnSuccessListener { saved ->
-                // TODO(notifications): If saved, on reserve/rebook notify the entrant and owner of confirmed dates.
-                // TODO(notifications): If saved, on entrant cancellation/decline notify the owner and confirm to the entrant.
-                // TODO(notifications): If saved, on owner/admin rejection notify the entrant and owner.
-                // TODO(notifications): If saved, on unreject notify the entrant and owner that the invitation is restored and dates must be selected again.
-                // Dispatch only after a successful commit, never inside the retried transaction.
-                if (saved) savedReservation?.let(onSaved)
-                onResult(saved)
-            }
-            .addOnFailureListener { onResult(false) }
     }
 
     /** Reads the schedule named by the persisted reservation and stages its write on success. */
@@ -267,10 +306,38 @@ class ReservationRepository(
     ): Boolean {
         if (!isDocumentId(reservation.lotteryId)) return false
         val scheduleDoc = scheduleRepository.scheduleDoc(reservation.lotteryId)
-        val schedule = BookingScheduleRepository.fromSnapshot(tx.get(scheduleDoc)) ?: return false
+        val snapshot = tx.get(scheduleDoc)
+        val schedule = BookingScheduleRepository.fromSnapshot(snapshot) ?: return false
         if (schedule.registration.id != reservation.lotteryId || !change(schedule)) return false
-        tx.set(scheduleDoc, BookingScheduleRepository.toMap(schedule))
+        val fields = BookingScheduleRepository.toMap(schedule)
+        // Make legacy schedules with bookings discoverable by campsite after their first update.
+        if (snapshot.get("campsiteIds") == null) {
+            val legacyCampsites = schedule.getBookings().map { it.campsiteId }.distinct()
+            tx.set(scheduleDoc, fields + ("campsiteIds" to legacyCampsites))
+        } else {
+            tx.set(scheduleDoc, fields)
+        }
         return true
+    }
+
+    /** Reads the campsite within the reservation transaction. */
+    private fun readCampsite(tx: Transaction, campsiteId: String): DocumentSnapshot? {
+        if (!isDocumentId(campsiteId)) return null
+        return tx.get(db.collection("campsites").document(campsiteId)).takeIf { it.exists() }
+    }
+
+    private fun DocumentSnapshot.bookingOccupancy(): Int? =
+        getLong("occupancy")?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+
+    /** Discover peer schedules, then read them in the transaction so concurrent bookings retry. */
+    private fun readOtherBookings(tx: Transaction, campsiteId: String, lotteryId: String): List<BookingSchedule.Booking> {
+        val query = db.collection("bookingSchedules").whereArrayContains("campsiteIds", campsiteId)
+        val matching = Tasks.await(query.get(Source.SERVER), 15, TimeUnit.SECONDS)
+        return matching.documents.filterNot { it.id == lotteryId }.flatMap { doc ->
+            val snapshot = tx.get(doc.reference)
+            if (!snapshot.exists()) emptyList()
+            else checkNotNull(BookingScheduleRepository.fromSnapshot(snapshot)).getBookings()
+        }
     }
 
     /** Checks that an ID can be used as one Firestore document path segment. */

@@ -28,6 +28,11 @@ import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_BOOKING_PERIODS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.AdminReservationAccessDenied
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ManageBookingPeriodsScreen
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationCategory
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationMenuScreen
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservationScreen
@@ -46,7 +51,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 internal const val WELCOME_ROUTE = "HomeScreen"
 internal const val DASHBOARD_ROUTE = "MainScreen"
+internal const val CAMPSITE_DETAILS_ROUTE = "CampsiteDetails"
 private const val SCREEN_TRANSITION_DURATION_MILLIS = 160
+private const val CAMPSITE_REVIEW_ROUTE = "CampsiteReview"
 
 /**
  * Creates the app's navigation controller and registers the destinations in its [NavHost].
@@ -137,17 +144,69 @@ fun CampsiteApp(
                 onBack = goBack
             )
         }
-
-        composable("Reservations") {
-            ReservationMenuScreen(navController)
+        composable("$CAMPSITE_DETAILS_ROUTE/{campsiteName}") { entry ->
+            val campsiteName = entry.arguments?.getString("campsiteName") ?: return@composable
+            CampsiteRoute(
+                user = currentProfile,
+                ownedOnly = false,
+                campsiteRepository = campsiteRepository,
+                lotteryRepository = lotteryRepository,
+                userRepository = userRepository,
+                feedbackRepository = feedbackRepository,
+                onBack = goBack,
+                initialCampsiteName = campsiteName
+            )
+        }
+        composable("$CAMPSITE_REVIEW_ROUTE/{campsiteName}") { entry ->
+            val campsiteName = entry.arguments?.getString("campsiteName") ?: return@composable
+            CampsiteRoute(
+                user = currentProfile,
+                ownedOnly = false,
+                campsiteRepository = campsiteRepository,
+                lotteryRepository = lotteryRepository,
+                userRepository = userRepository,
+                feedbackRepository = feedbackRepository,
+                onBack = goBack,
+                reviewCampsiteName = campsiteName
+            )
         }
 
-        composable("Reservations/{category}") { entry ->
-            val category = ReservationCategory.entries.firstOrNull { it.route == entry.arguments?.getString("category") }
-            if (category != null) ReservationScreen(
-                navController, user, campsites, reservationRepository, scheduleRepository,
-                users = users, lotteryRepository = lotteryRepository, category = category
-            )
+        for (route in listOf(RESERVATIONS_ROUTE, ADMIN_RESERVATIONS_ROUTE)) {
+            val adminManagement = route == ADMIN_RESERVATIONS_ROUTE
+            composable(route) {
+                if (adminManagement && currentProfile?.userType?.trim()?.equals("admin", ignoreCase = true) != true) {
+                    AdminReservationAccessDenied(goBack)
+                } else {
+                    ReservationMenuScreen(navController, adminManagement)
+                }
+            }
+            composable("$route/{category}") { entry ->
+                val category = ReservationCategory.entries.firstOrNull {
+                    it.route == entry.arguments?.getString("category")
+                }
+                if (category != null) ReservationScreen(
+                    navController, currentProfile, campsites, reservationRepository, scheduleRepository,
+                    users = users,
+                    lotteryRepository = lotteryRepository.takeUnless { adminManagement },
+                    category = category,
+                    adminManagement = adminManagement,
+                    onReviewCampsite = feedbackRepository?.let {
+                        { campsiteId ->
+                            navController.navigate("$CAMPSITE_REVIEW_ROUTE/${Uri.encode(campsiteId)}") {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        composable(ADMIN_BOOKING_PERIODS_ROUTE) {
+            val profile = currentProfile
+            if (profile?.userType?.trim()?.equals("admin", ignoreCase = true) == true) {
+                ManageBookingPeriodsScreen(profile, campsites, lotteryRepository, scheduleRepository, onBack = goBack)
+            } else {
+                AdminReservationAccessDenied(goBack)
+            }
         }
 
         for ((destination, view) in listOf(

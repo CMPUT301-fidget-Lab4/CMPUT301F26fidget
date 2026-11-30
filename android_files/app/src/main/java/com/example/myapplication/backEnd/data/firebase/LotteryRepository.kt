@@ -71,7 +71,8 @@ class LotteryRepository(
     private val campsiteLookup: (String) -> Campsite? = { null },
     private val userLookup: (String) -> User? = { null },
     private val clock: Clock = Clock.system(AlbertaTime.zone),
-    private val drawRandom: Random = Random.Default
+    private val drawRandom: Random = Random.Default,
+    private val sessionProfileId: String? = null
 ) {
     private val campsitesCollection = db.collection("campsites")
 
@@ -642,7 +643,6 @@ class LotteryRepository(
         return null
     }
 
-    // Creating and saving
 
     /**
      * Creates all lottery copies and their shared booking schedule in one transaction.
@@ -790,12 +790,20 @@ class LotteryRepository(
     ): Task<BookingSchedule<Lottery>> {
         if (!isValidDocumentId(campsiteName)) return Tasks.forException(IllegalArgumentException("Invalid campsite ID."))
         if (lotteryId != null && !isValidDocumentId(lotteryId)) return Tasks.forException(IllegalArgumentException("Invalid lottery ID."))
+        val role = user.userType.trim()
+        val admin = role.equals("admin", ignoreCase = true)
         if (!isValidDocumentId(user.deviceID) ||
-            (!user.userType.equals("admin", true) && !user.userType.equals("campsite owner", true))) {
+            (!admin && !role.equals("campsite owner", ignoreCase = true))) {
             return Tasks.forException(IllegalArgumentException("Only a signed-in campsite owner or admin may change booking periods."))
         }
         val periods = campsitePeriods.toMap()
         return db.runTransaction<BookingSchedule<Lottery>> { transaction ->
+            if (admin) {
+                check(sessionProfileId == user.deviceID &&
+                    transaction.get(db.collection("users").document(user.deviceID)).getString("userType")
+                        ?.trim()?.equals("admin", ignoreCase = true) == true
+                ) { "Only a signed-in admin can override booking periods." }
+            }
             val copies = checkNotNull(readLotteryCopies(transaction, campsiteName, expectedLotteryId = lotteryId, includeHistory = true)) { "Lottery copies are missing or inconsistent." }
             val lottery = checkNotNull(parseLottery(copies.primarySnapshot))
             val campsites = copies.campsiteIds.map { transaction.get(campsitesCollection.document(it)) }
@@ -806,16 +814,21 @@ class LotteryRepository(
             check(periods.all { (id, booking) -> booking.entrantId == null && booking.campsiteId == id }) {
                 "Campsite stay windows must be unassigned bookings for their campsite."
             }
-            check(Booking.validationError(bookingStart, bookingEnd, lottery.period.registrationEnd) == null) { "Choose a valid default period after registration, including a full night." }
+            val requiredRegistrationEnd = lottery.period.registrationEnd.takeUnless { admin }
+            Booking.validationError(bookingStart, bookingEnd, requiredRegistrationEnd)
+                ?.let { error("Default booking period. $it") }
             periods.forEach { (id, period) ->
-                check(period.validationError(lottery.period.registrationEnd) == null) { "$id: Choose a valid booking period after registration, including a full night." }
+                period.validationError(requiredRegistrationEnd)
+                    ?.let { error("$id. $it") }
             }
             val updated = BookingSchedule(lottery, bookingStart, bookingEnd, periods)
             saved.getBookings().forEach { booking ->
-                check(updated.periodFor(booking.campsiteId).contains(booking.startDate, booking.endDate)) { "The new period excludes an existing reservation at ${booking.campsiteId}." }
+                if (!admin && saved.periodFor(booking.campsiteId).contains(booking.startDate, booking.endDate)) {
+                    check(updated.periodFor(booking.campsiteId).contains(booking.startDate, booking.endDate)) { "The new period excludes an existing reservation at ${booking.campsiteId}." }
+                }
                 updated.restoreBooking(booking)
             }
-            checkBookingConflicts(transaction, copies.campsiteIds, lottery.id, bookingStart, bookingEnd, periods)
+            if (!admin) checkBookingConflicts(transaction, copies.campsiteIds, lottery.id, bookingStart, bookingEnd, periods)
             transaction.set(document, BookingScheduleRepository.toMap(updated))
             // Creation reads these parents too, so concurrent period edits and creations retry safely.
             copies.campsiteIds.forEach { id ->

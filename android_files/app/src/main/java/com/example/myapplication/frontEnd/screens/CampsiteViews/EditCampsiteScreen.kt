@@ -18,7 +18,7 @@ import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.normalizeCampsiteTags
 
 /**
- * Edits the owner's campsite using drafts initialized from [campsite]. A null campsite shows
+ * Edits a campsite using drafts initialized from [campsite]. A null campsite shows
  * the access message. Save passes the address, description, occupancy text, tags and policies
  * to [onSave]. The route supplies [errorMessage] and [isSaving] as the request progresses.
  */
@@ -32,7 +32,7 @@ internal fun EditCampsiteScreen(
 ) {
     if (campsite == null) {
         CampsiteFormLayout {
-            Text("You can only edit your own campsites")
+            Text("You don't have access to edit this campsite.")
             Button(
                 onClick = onBack,
                 modifier = Modifier.testTag("editCampsiteErrorReturn")

@@ -25,7 +25,7 @@ import com.example.myapplication.features.campsite.CampsiteQrLink
 import com.google.zxing.common.BitMatrix
 
 /**
- * Shows a campsite's QR code so the owner can display or print it (US 02.02.01).
+ * Shows the shareable campsite QR code (US 02.02.01).
  *
  * Entrants scan the code from the main screen to open this campsite's details
  * (see ScanCampsiteButton). The code is drawn on the device; no network is needed.
@@ -50,7 +50,7 @@ fun CampsiteQrCode(campsiteName: String, modifier: Modifier = Modifier) {
     ) {
         Text("Campsite QR code", fontWeight = FontWeight.Bold)
         Text(
-            text = "Entrants can scan this to open $campsiteName's details.",
+            text = "Scan this code from the dashboard to open this campsite.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

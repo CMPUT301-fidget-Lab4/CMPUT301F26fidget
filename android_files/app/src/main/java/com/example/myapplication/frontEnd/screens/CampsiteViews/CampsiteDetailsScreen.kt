@@ -46,8 +46,8 @@ import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistStatus
  * controller rechecks the displayed lottery and the viewer's eligibility before requesting entry.
  *
  * @param feedback Optional ratings and reviews shown below the campsite's details.
- * @param onEdit Opens editing when supplied for the owner.
- * @param onPhotoChosen Receives the processed photo when the owner has a photo-update action.
+ * @param onEdit Opens editing when the viewer can manage the campsite.
+ * @param onPhotoChosen Receives the processed photo when the viewer can replace it.
  * @param onBack Returns to the previous destination.
  */
 @Composable
@@ -76,36 +76,15 @@ internal fun CampsiteDetailsScreen(
             )
         } else {
 
-            CampsiteDetails(campsite)
+            CampsiteDetails(campsite, onEdit, onPhotoChosen)
             feedback?.invoke()
             if (waitlist != null) {
                 Spacer(modifier = Modifier.height(AppLayout.Medium))
                 CampsiteWaitlist(waitlist, onWaitlistAction)
             }
 
-            if (onEdit != null) {
-                Spacer(modifier = Modifier.height(AppLayout.Medium))
-
-                if (onPhotoChosen != null) {
-                    CampsitePhotoPicker(
-                        photo = campsite.photo,
-                        onPhotoChosen = onPhotoChosen,
-                        showPreview = false
-                    )
-                    Spacer(modifier = Modifier.height(AppLayout.Small))
-                }
-
-                Button(
-                    onClick = onEdit,
-                    modifier = Modifier.testTag(
-                        "editCampsiteButton"
-                    )
-                ) {
-                    Text("Edit Campsite")
-                }
-                Spacer(modifier = Modifier.height(AppLayout.Medium))
-                CampsiteQrCode(campsite.name)
-            }
+            Spacer(modifier = Modifier.height(AppLayout.Medium))
+            CampsiteQrCode(campsite.name)
         }
 
         Spacer(modifier = Modifier.height(AppLayout.Medium))
@@ -207,7 +186,7 @@ private fun WaitlistStatus(message: String) {
  * @param campsite Campsite whose listing details are displayed.
  */
 @Composable
-private fun CampsiteDetails(campsite: Campsite) {
+private fun CampsiteDetails(campsite: Campsite, onEdit: (() -> Unit)?, onPhotoChosen: ((String) -> Unit)?) {
 
     val photo = rememberCampsitePhoto(campsite.photo)
 
@@ -216,6 +195,13 @@ private fun CampsiteDetails(campsite: Campsite) {
         style = MaterialTheme.typography.headlineSmall,
         modifier = Modifier.testTag("campsiteDetailsName")
     )
+
+    if (onEdit != null) {
+        Spacer(Modifier.height(AppLayout.Small))
+        Button(onClick = onEdit, modifier = Modifier.testTag("editCampsiteButton")) {
+            Text("Edit campsite")
+        }
+    }
 
     Spacer(modifier = Modifier.height(AppLayout.Medium))
 
@@ -231,6 +217,11 @@ private fun CampsiteDetails(campsite: Campsite) {
             )
             is CampsitePhotoState.Ready -> CampsitePhoto(photo.bitmap, campsite.name)
         }
+    }
+
+    if (onPhotoChosen != null) {
+        Spacer(Modifier.height(AppLayout.Small))
+        CampsitePhotoPicker(photo = campsite.photo, onPhotoChosen = onPhotoChosen, showPreview = false)
     }
 
     Spacer(modifier = Modifier.height(AppLayout.Medium))
@@ -260,7 +251,7 @@ private fun CampsiteDetails(campsite: Campsite) {
     DetailRow(
         label = "Rating",
         value = if (campsite.rating > 0.0) {
-            "%.1f / 5".format(campsite.rating)
+            formatCampsiteRating(campsite.rating)
         } else {
             "No ratings yet"
         },

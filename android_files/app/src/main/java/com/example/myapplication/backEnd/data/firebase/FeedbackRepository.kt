@@ -13,12 +13,16 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.firestore
+import java.time.LocalDateTime
+import java.util.Locale
 
 /**
  * Saves, loads and removes campsite ratings and reviews.
@@ -51,21 +55,30 @@ class FeedbackRepository(
     // Eligibility
     // ---------------------------------------------------------------
 
-    /**
-     * Checks whether a user can rate or review a campsite: they need a
-     * reserved stay there that has already started.
-     *
-     * @param onResult true if they can.
-     */
-    fun canGiveFeedback(
+    /** Observes the first confirmed check-in so changes to a stay update the review form. */
+    internal fun listenForCheckIn(
         user: User,
         campsiteId: String,
-        onResult: (Boolean) -> Unit
-    ) {
-        findEligibleStays(user, campsiteId)
-            .addOnSuccessListener { stays -> onResult(stays.isNotEmpty()) }
-            .addOnFailureListener { onResult(false) }
+        onResult: (Result<LocalDateTime?>) -> Unit
+    ): ListenerRegistration {
+        if (!isValidDocumentId(user.deviceID) || !isValidDocumentId(campsiteId)) {
+            onResult(Result.success(null))
+            return ListenerRegistration {}
+        }
+        return viewerStays(user.deviceID, campsiteId).addSnapshotListener { snapshot, error ->
+            if (error != null || snapshot == null) {
+                onResult(Result.failure(error ?: IllegalStateException("Could not load the reservation.")))
+            } else {
+                val reservations = snapshot.documents.mapNotNull { it.readReservation() }
+                onResult(Result.success(FeedbackEligibility.earliestCheckIn(reservations, user.deviceID, campsiteId)))
+            }
+        }
     }
+
+    private fun viewerStays(entrantId: String, campsiteId: String): Query =
+        reservationsCollection.whereEqualTo("entrantId", entrantId)
+            .whereEqualTo("campsiteId", campsiteId)
+            .whereEqualTo("status", ReservationStatus.RESERVED.name)
 
     /** Finds reserved stays that already qualify the user to give feedback. */
     private fun findEligibleStays(user: User, campsiteId: String): Task<List<DocumentReference>> {
@@ -73,10 +86,7 @@ class FeedbackRepository(
             return Tasks.forResult(emptyList())
         }
 
-        return reservationsCollection
-            .whereEqualTo("entrantId", user.deviceID)
-            .whereEqualTo("campsiteId", campsiteId)
-            .whereEqualTo("status", ReservationStatus.RESERVED.name)
+        return viewerStays(user.deviceID, campsiteId)
             .get()
             .continueWith { task ->
                 task.result.documents.mapNotNull { document ->
@@ -86,14 +96,17 @@ class FeedbackRepository(
     }
 
     private fun DocumentSnapshot.hasEligibleStay(entrantId: String, campsiteId: String): Boolean {
-        val reservation = try {
+        val reservation = readReservation()
+        return reservation != null && FeedbackEligibility.hasStayStarted(listOf(reservation), entrantId, campsiteId)
+    }
+
+    private fun DocumentSnapshot.readReservation(): Reservation? =
+        try {
             toObject(Reservation::class.java)
         } catch (e: RuntimeException) {
             Log.w(TAG, "Skipping unreadable reservation $id", e)
             null
         }
-        return reservation != null && FeedbackEligibility.hasStayStarted(listOf(reservation), entrantId, campsiteId)
-    }
 
     /** Rechecks the stay and campsite in the same transaction that saves the feedback. */
     private fun saveWithEligibleStay(
@@ -122,16 +135,17 @@ class FeedbackRepository(
     // ---------------------------------------------------------------
 
     /**
-     * Saves or changes an entrant's rating, and updates the campsite's average
-     * in the same transaction (US 01.13.01).
+     * Saves an entrant's stars, optional review, and any change to the campsite's
+     * average in one transaction. A blank review removes any previously saved text.
      *
      * @param stars From 1 to 5.
      * @param onResult null if saved, otherwise a message to show the user.
      */
-    fun submitRating(
+    fun submitFeedback(
         user: User,
         campsiteId: String,
         stars: Int,
+        text: String,
         onResult: (String?) -> Unit
     ) {
         val rating = Rating.create(campsiteId, user, stars)
@@ -139,133 +153,162 @@ class FeedbackRepository(
             onResult("Choose a rating from ${Rating.MIN_STARS} to ${Rating.MAX_STARS} stars.")
             return
         }
-
-        saveWithEligibleStay(user, campsiteId) { transaction, campsite ->
-            val ratingDocument = ratingsCollection.document(rating.id)
-            val saved = transaction.get(ratingDocument)
-            val oldStars = if (saved.exists()) saved.getLong("stars")?.toInt() else null
-            val totals = readTotals(campsite).replace(oldStars, rating.stars)
-            val toSave = if (saved.exists()) {
-                rating.copy(createdAt = saved.getLong("createdAt") ?: rating.createdAt)
-            } else {
-                rating
-            }
-
-            transaction.set(ratingDocument, toSave)
-            transaction.update(campsite.reference, totalsFields(totals))
-        }
-            .addOnSuccessListener { onResult(null) }
-            .addOnFailureListener { error ->
-                onResult(messageFor(error, "rating", "You can rate this campsite once your stay there has started."))
-            }
-    }
-
-    /**
-     * Posts or edits an entrant's review (US 01.13.02).
-     *
-     * @param onResult null if saved, otherwise a message to show the user.
-     */
-    fun submitReview(
-        user: User,
-        campsiteId: String,
-        text: String,
-        onResult: (String?) -> Unit
-    ) {
-        if (Review.create(campsiteId, user, text) == null || !isValidDocumentId(campsiteId)) {
+        val body = text.trim()
+        if (body.length > Review.MAX_LENGTH) {
             onResult("Write a review of up to ${Review.MAX_LENGTH} characters.")
             return
         }
 
-        saveWithEligibleStay(user, campsiteId) { transaction, _ ->
+        saveWithEligibleStay(user, campsiteId) { transaction, campsite ->
+            val ratingDocument = ratingsCollection.document(rating.id)
             val reviewDocument = reviewsCollection.document(Review.idFor(campsiteId, user.deviceID))
-            val saved = transaction.get(reviewDocument)
+            val savedRating = transaction.get(ratingDocument)
+            val savedReview = transaction.get(reviewDocument)
+            val oldStars = savedRating.getLong("stars")?.toInt()
 
-            val review = checkNotNull(
-                Review.create(
-                    campsiteId, user, text,
-                    createdAt = if (saved.exists()) saved.getLong("createdAt") else null
-                )
-            )
-            transaction.set(reviewDocument, review)
+            if (oldStars != rating.stars) {
+                val totals = readTotals(campsite).replace(oldStars, rating.stars)
+                val updatedRating = rating.copy(createdAt = savedRating.getLong("createdAt") ?: rating.createdAt)
+                transaction.set(ratingDocument, updatedRating)
+                transaction.update(campsite.reference, totalsFields(totals))
+            }
+
+            when {
+                body.isEmpty() && savedReview.exists() -> transaction.delete(reviewDocument)
+                body.isNotEmpty() && body != savedReview.getString("text") -> {
+                    val review = checkNotNull(Review.create(campsiteId, user, body, now = rating.updatedAt))
+                    if (savedReview.exists()) {
+                        transaction.update(reviewDocument, "text", review.text, "updatedAt", review.updatedAt)
+                    } else {
+                        transaction.set(reviewDocument, review)
+                    }
+                }
+                else -> Unit
+            }
         }
             .addOnSuccessListener { onResult(null) }
             .addOnFailureListener { error ->
-                onResult(messageFor(error, "review", "You can review this campsite once your stay there has started."))
+                onResult(messageFor(error, "feedback", "You can rate and review this campsite once your stay has started."))
             }
     }
 
+
+    /** Sets the viewer's single like without changing other viewers' reactions. */
+    internal fun setReviewLike(user: User, reviewId: String, liked: Boolean, onResult: (String?) -> Unit) {
+        if (!isValidDocumentId(reviewId) || !isValidDocumentId(user.deviceID)) {
+            onResult("Sign in and reopen the review to react.")
+            return
+        }
+        reviewsCollection.document(reviewId).update(
+            FieldPath.of("likes", user.deviceID),
+            if (liked) true else FieldValue.delete()
+        )
+            .addOnSuccessListener { onResult(null) }
+            .addOnFailureListener { onResult(messageFor(it, "reaction", null)) }
+    }
+
+    /** Saves the viewer's reply. Firestore checks the current campsite ownership and profile role. */
+    internal fun saveReviewReply(user: User, reviewId: String, text: String, onResult: (String?) -> Unit) {
+        val role = user.userType.trim().lowercase(Locale.ROOT)
+        if (role != "admin" && role != "campsite owner") {
+            onResult("Only the campsite owner or an admin can reply.")
+            return
+        }
+        val body = text.trim()
+        if (body.isEmpty() || body.length > Review.MAX_LENGTH) {
+            onResult("Write a reply of up to ${Review.MAX_LENGTH} characters.")
+            return
+        }
+        if (!isValidDocumentId(reviewId) || !isValidDocumentId(user.deviceID)) {
+            onResult("Reopen the review to reply.")
+            return
+        }
+        reviewsCollection.document(reviewId).update(
+            FieldPath.of("replies", user.deviceID),
+            mapOf("text" to body, "authorRole" to role, "updatedAt" to FieldValue.serverTimestamp())
+        )
+            .addOnSuccessListener { onResult(null) }
+            .addOnFailureListener { error ->
+                onResult(
+                    if ((error as? FirebaseFirestoreException)?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        "Only the campsite owner or an admin can reply."
+                    } else messageFor(error, "reply", null)
+                )
+            }
+    }
 
     // ---------------------------------------------------------------
     // Admin actions
     // ---------------------------------------------------------------
 
-    /**
-     * Removes a rating that violates app policy, and takes it out of the
-     * campsite's average in the same transaction (US 03.09.01).
-     * The entrant's review, if any, is kept.
-     *
-     * @param admin The user removing it. Must be an admin.
-     * @param onResult null if removed, otherwise a message to show the user.
-     */
-    fun removeRating(
+    /** Edits or removes the selected parts of one entrant's feedback in a single transaction. */
+    internal fun editFeedback(
         admin: User,
-        ratingId: String,
+        rating: Rating?,
+        review: Review?,
+        stars: Int?,
+        text: String,
         onResult: (String?) -> Unit
     ) {
         if (!isAdmin(admin)) {
-            onResult("Only admins can remove ratings.")
+            onResult("Only admins can edit another entrant's feedback.")
             return
         }
-        if (!isValidDocumentId(ratingId)) {
-            onResult("That rating could not be found.")
+
+        val body = text.trim()
+        val ratingEdit = rating?.takeIf { it.stars != stars }
+        val reviewEdit = review?.takeIf { it.text != body }
+        if (ratingEdit != null && stars != null && !Rating.isValidStars(stars)) {
+            onResult("Choose a rating from ${Rating.MIN_STARS} to ${Rating.MAX_STARS} stars.")
+            return
+        }
+        if (reviewEdit != null && body.length > Review.MAX_LENGTH) {
+            onResult("Write a review of up to ${Review.MAX_LENGTH} characters.")
             return
         }
 
         db.runTransaction<Void> { transaction ->
-            val ratingDocument = ratingsCollection.document(ratingId)
-            val saved = transaction.get(ratingDocument)
-            check(saved.exists()) { "That rating was already removed." }
+            val savedRating = ratingEdit?.let { original ->
+                val saved = transaction.get(ratingsCollection.document(original.id))
+                check(saved.getLong("stars") == original.stars.toLong() &&
+                    saved.getString("campsiteId") == original.campsiteId &&
+                    saved.getString("entrantId") == original.entrantId
+                ) { "This rating changed. Reopen the editor to see the latest stars." }
+                saved
+            }
+            val savedReview = reviewEdit?.let { original ->
+                val saved = transaction.get(reviewsCollection.document(original.id))
+                check(saved.getString("text") == original.text &&
+                    saved.getString("campsiteId") == original.campsiteId &&
+                    saved.getString("entrantId") == original.entrantId
+                ) { "This review changed. Reopen the editor to see the latest text." }
+                saved
+            }
+            val campsite = ratingEdit?.let { transaction.get(campsitesCollection.document(it.campsiteId)) }
+            val now = System.currentTimeMillis()
 
-            val campsiteId = saved.getString("campsiteId").orEmpty()
-            val oldStars = saved.getLong("stars")?.toInt()
-            val campsiteDocument = campsitesCollection.document(campsiteId)
-            val campsite = if (isValidDocumentId(campsiteId)) transaction.get(campsiteDocument) else null
-
-            transaction.delete(ratingDocument)
-            if (campsite != null && campsite.exists()) {
-                val totals = readTotals(campsite).replace(oldStars, null)
-                transaction.update(campsiteDocument, totalsFields(totals))
+            if (savedRating != null && campsite != null) {
+                if (stars == null) {
+                    transaction.delete(savedRating.reference)
+                } else {
+                    check(campsite.exists() && Rating.isValidStars(ratingEdit.stars)) {
+                        "That rating or its campsite could not be loaded."
+                    }
+                    transaction.update(savedRating.reference, "stars", stars, "updatedAt", now)
+                }
+                if (campsite.exists()) {
+                    val totals = readTotals(campsite).replace(ratingEdit.stars, stars)
+                    transaction.update(campsite.reference, totalsFields(totals))
+                }
+            }
+            if (savedReview != null) {
+                if (body.isEmpty()) transaction.delete(savedReview.reference)
+                else transaction.update(savedReview.reference, "text", body, "updatedAt", now)
             }
             null
         }
             .addOnSuccessListener { onResult(null) }
-            .addOnFailureListener { error -> onResult(messageFor(error, "rating removal", null)) }
-    }
-
-    /**
-     * Removes a review that violates app policy (US 03.10.01).
-     * The entrant's rating, if any, is kept.
-     *
-     * @param admin The user removing it. Must be an admin.
-     * @param onResult null if removed, otherwise a message to show the user.
-     */
-    fun removeReview(
-        admin: User,
-        reviewId: String,
-        onResult: (String?) -> Unit
-    ) {
-        if (!isAdmin(admin)) {
-            onResult("Only admins can remove reviews.")
-            return
-        }
-        if (!isValidDocumentId(reviewId)) {
-            onResult("That review could not be found.")
-            return
-        }
-
-        reviewsCollection.document(reviewId).delete()
-            .addOnSuccessListener { onResult(null) }
-            .addOnFailureListener { error -> onResult(messageFor(error, "review removal", null)) }
+            .addOnFailureListener { error -> onResult(messageFor(error, "feedback changes", null)) }
     }
 
 
@@ -274,7 +317,7 @@ class FeedbackRepository(
     // ---------------------------------------------------------------
 
     /**
-     * Listens to a campsite's reviews, most recently updated first.
+     * Listens to a campsite's reviews, with the most liked first and newer posts breaking ties.
      *
      * @return Call remove() on this to stop listening.
      */
@@ -283,7 +326,9 @@ class FeedbackRepository(
         onChange: (List<Review>) -> Unit
     ): ListenerRegistration =
         listen(reviewsCollection.whereEqualTo("campsiteId", campsiteId), Review::class.java) { reviews ->
-            onChange(reviews.sortedByDescending { it.updatedAt })
+            onChange(reviews.sortedWith(compareByDescending<Review> { it.likes.size }
+                .thenByDescending { it.createdAt }
+                .thenBy { it.id }))
         }
 
     /**

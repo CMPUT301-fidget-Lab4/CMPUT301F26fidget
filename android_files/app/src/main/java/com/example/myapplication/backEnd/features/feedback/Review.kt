@@ -1,13 +1,14 @@
 package com.example.myapplication.features.feedback
 
 import com.example.myapplication.features.profile.User
+import com.google.firebase.Timestamp
 
 /**
  * One entrant's written review of one campsite (US 01.13.02).
  *
- * Separate from [Rating]: an entrant can rate without reviewing, or review
- * without rating. Each entrant has at most one review per campsite; posting
- * again edits it. The document ID is "<campsiteId>_<entrantId>".
+ * Stored separately from [Rating] so an entrant can leave stars with optional text.
+ * Each entrant has at most one written review per campsite. The document ID is
+ * "<campsiteId>_<entrantId>".
  *
  * Every field has a default so Firestore's toObject() works.
  *
@@ -24,7 +25,9 @@ data class Review(
     var entrantId: String = "",
     var text: String = "",
     var createdAt: Long = System.currentTimeMillis(),
-    var updatedAt: Long = createdAt
+    var updatedAt: Long = createdAt,
+    var likes: Map<String, Boolean> = emptyMap(),
+    var replies: Map<String, ReviewReply> = emptyMap()
 ) {
     /** true if the review has been edited since it was posted. */
     val edited: Boolean
@@ -67,3 +70,10 @@ data class Review(
         }
     }
 }
+
+/** One owner or admin reply. Its key in [Review.replies] is the author's profile ID. */
+data class ReviewReply(
+    var text: String = "",
+    var authorRole: String = "",
+    var updatedAt: Timestamp? = null
+)

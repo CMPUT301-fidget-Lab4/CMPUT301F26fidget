@@ -6,6 +6,8 @@ import com.example.myapplication.core.datetime.AlbertaTime
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.TreeMap
 
 /**
  * All the bookings that came out of one lottery.
@@ -68,8 +70,8 @@ class BookingSchedule<RegistrationType : Any>(
             require(endDate.isAfter(startDate)) { "End date must be after start date." }
         }
 
-        /** Checks this stay window against the lottery deadline and the full-night requirement. */
-        fun validationError(registrationEnd: LocalDateTime): String? =
+        /** Checks this stay window. An admin override passes null to check only its time range. */
+        fun validationError(registrationEnd: LocalDateTime?): String? =
             validationError(startDate, endDate, registrationEnd)
 
         /** True when the whole positive-length stay fits within this window, including an exact checkout at its end. */
@@ -82,8 +84,13 @@ class BookingSchedule<RegistrationType : Any>(
 
         companion object {
             /** Checks raw dates too, so invalid form values can be reported before constructing a Booking. */
-            fun validationError(start: LocalDateTime, end: LocalDateTime, registrationEnd: LocalDateTime): String? {
+            fun validationError(
+                start: LocalDateTime,
+                end: LocalDateTime,
+                registrationEnd: LocalDateTime?
+            ): String? {
                 if (!end.isAfter(start)) return "Booking must end after it starts."
+                if (registrationEnd == null) return null
                 if (start.isBefore(registrationEnd)) return "Booking cannot start before registration closes."
                 val midnight = start.toLocalDate().atStartOfDay()
                 val firstNight = if (midnight.isBefore(start)) midnight.plusDays(1) else midnight
@@ -113,7 +120,7 @@ class BookingSchedule<RegistrationType : Any>(
      * @param occupancy Maximum number of people the campsite holds.
      * @return true if the booking was added.
      */
-    fun addBooking(booking: Booking, occupancy: Int): Boolean {
+    fun addBooking(booking: Booking, occupancy: Int, otherBookings: List<Booking> = emptyList()): Boolean {
 
         // Available windows belong in campsitePeriods, never in the confirmed-booking list.
         if (booking.entrantId.isNullOrBlank() || booking.campsiteId.isBlank()) return false
@@ -123,7 +130,7 @@ class BookingSchedule<RegistrationType : Any>(
             return false
         }
 
-        if (!isStayAvailable(booking.campsiteId, booking.startDate, booking.endDate, occupancy)) {
+        if (!isStayAvailable(booking.campsiteId, booking.startDate, booking.endDate, occupancy, otherBookings)) {
             return false
         }
 
@@ -135,8 +142,25 @@ class BookingSchedule<RegistrationType : Any>(
         campsiteId: String,
         start: LocalDateTime,
         end: LocalDateTime,
-        occupancy: Int
-    ): Boolean = periodFor(campsiteId).contains(start, end) && hasRoom(campsiteId, start, end, occupancy)
+        occupancy: Int,
+        otherBookings: List<Booking> = emptyList()
+    ): Boolean = periodFor(campsiteId).contains(start, end) &&
+        hasRoom(campsiteId, start, end, occupancy, otherBookings)
+
+    /** Changes a confirmed stay without applying the lottery's window, while honoring campsite capacity. */
+    internal fun rescheduleBooking(
+        previous: Booking,
+        start: LocalDateTime,
+        end: LocalDateTime,
+        occupancy: Int,
+        otherBookings: List<Booking>
+    ): Boolean {
+        val index = bookings.indexOf(previous)
+        if (index < 0 || !end.isAfter(start)) return false
+        if (!hasRoom(previous.campsiteId, start, end, occupancy, otherBookings, previous)) return false
+        bookings[index] = previous.copy(startDate = start, endDate = end)
+        return true
+    }
 
     /**
      * Puts back a booking that was already saved in Firestore.
@@ -196,17 +220,33 @@ class BookingSchedule<RegistrationType : Any>(
         campsiteId: String,
         start: LocalDateTime,
         end: LocalDateTime,
-        occupancy: Int
+        occupancy: Int,
+        otherBookings: List<Booking> = emptyList(),
+        excludedBooking: Booking? = null
     ): Boolean {
-        var day = start.toLocalDate()
-        while (day.atStartOfDay().isBefore(end)) {
-            if (bookingsOn(campsiteId, day).size >= occupancy) {
-                return false
+        if (occupancy <= 0 || !end.isAfter(start)) return false
+        val firstDay = start.toLocalDate().toEpochDay()
+        val endDay = end.exclusiveBookingDay()
+        // Any part of a calendar day counts toward capacity, as it does in bookingsOn().
+        val changes = TreeMap<Long, Int>()
+        val existing = bookings.asSequence().filter { it != excludedBooking } + otherBookings.asSequence()
+        for (booking in existing.filter { it.campsiteId == campsiteId }) {
+            val arrival = maxOf(firstDay, booking.startDate.toLocalDate().toEpochDay())
+            val departure = minOf(endDay, booking.endDate.exclusiveBookingDay())
+            if (arrival < departure) {
+                changes.merge(arrival, 1, Int::plus)
+                changes.merge(departure, -1, Int::plus)
             }
-            day = day.plusDays(1)
         }
-        return true
+        var count = 0
+        return changes.values.none { change ->
+            count += change
+            count >= occupancy
+        }
     }
+
+    private fun LocalDateTime.exclusiveBookingDay(): Long =
+        toLocalDate().toEpochDay() + if (toLocalTime() == LocalTime.MIDNIGHT) 0L else 1L
 
     /**
      * Days in the booking period where the campsite still has room.
@@ -214,8 +254,10 @@ class BookingSchedule<RegistrationType : Any>(
      *
      * @param occupancy Maximum number of people the campsite holds.
      */
-    fun availableDates(campsiteId: String, occupancy: Int): List<LocalDate> =
-        daysInPeriod(campsiteId).filter { bookingsOn(campsiteId, it).size < occupancy }
+    fun availableDates(campsiteId: String, occupancy: Int, otherBookings: List<Booking> = emptyList()): List<LocalDate> =
+        daysInPeriod(campsiteId).filter { day ->
+            bookingsOn(campsiteId, day).size + otherBookings.count { it.campsiteId == campsiteId && it.covers(day) } < occupancy
+        }
 
     /**
      * Days in the booking period where the campsite has at least one booking.

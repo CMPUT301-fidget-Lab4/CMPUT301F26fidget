@@ -11,6 +11,7 @@ import org.junit.Test
 import org.mockito.ArgumentMatchers.*
 import org.mockito.Mockito.*
 import java.time.LocalDateTime
+import java.util.concurrent.TimeUnit
 
 /** Actual reserve transaction; external snapshots and final commit delivery are controlled locally. */
 class ReservationRepositoryContractTest {
@@ -100,12 +101,58 @@ class ReservationRepositoryContractTest {
         f.assertNoWrites()
     }
 
+    @Test fun adminReschedulesOutsideTheLotteryWindowInBothRecords() {
+        val f = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin")
+        val start = f.start.minusDays(1).withHour(15)
+        val end = f.start.withHour(10)
+        f.reschedule(start, end)
+
+        assertEquals(true, f.result)
+        val saved = f.savedReservation()!!
+        assertEquals(ReservationStatus.RESERVED, saved.status)
+        assertEquals(start.toString(), saved.bookingStart)
+        assertEquals(end.toString(), saved.bookingEnd)
+        assertEquals(listOf(mapOf(
+            "entrantId" to "entrant", "campsiteId" to "camp", "start" to start.toString(), "end" to end.toString()
+        )), f.savedSchedule()?.get("bookings"))
+        assertEquals(f.start.toString(), f.savedSchedule()?.get("bookingStart"))
+    }
+
+    @Test fun aNonAdminCannotRescheduleAConfirmedStay() {
+        val f = Fixture(status = ReservationStatus.RESERVED, actorRole = "campsite owner")
+        f.reschedule(f.start.minusDays(1), f.start)
+        assertEquals(false, f.result)
+        f.assertNoWrites()
+    }
+
+    @Test fun bothBookingPathsHonorCapacityUsedByAnotherLottery() {
+        val admin = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin", peerBooking = true)
+        admin.reschedule(admin.start.plusDays(3), admin.start.plusDays(4))
+        assertEquals(false, admin.result)
+        admin.assertNoWrites()
+
+        val entrant = Fixture(peerBooking = true)
+        entrant.reserve(callerCapacity = 100, start = entrant.start.plusDays(3), end = entrant.start.plusDays(4))
+        assertEquals(false, entrant.result)
+        entrant.assertNoWrites()
+    }
+
+    @Test fun staleAdminEditDoesNotOverwriteAConcurrentReschedule() {
+        val f = Fixture(status = ReservationStatus.RESERVED, actorRole = "admin")
+        f.persisted.bookingEnd = f.start.plusDays(3).toString()
+        f.reschedule(f.start.minusDays(1), f.start)
+        assertEquals(false, f.result)
+        f.assertNoWrites()
+    }
+
     private class Fixture(
         campExists: Boolean = true,
         reason: String = "",
         private val commitFails: Boolean = false,
         status: ReservationStatus = ReservationStatus.INVITED,
-        malformedBookings: Boolean = false
+        malformedBookings: Boolean = false,
+        actorRole: String? = null,
+        peerBooking: Boolean = false
     ) {
         val start = LocalDateTime.of(2035, 1, 5, 0, 0)
         val persisted = Reservation(
@@ -120,18 +167,30 @@ class ReservationRepositoryContractTest {
         private val scheduleRef = mock(DocumentReference::class.java)
         private val repo: ReservationRepository
         @Suppress("UNCHECKED_CAST") private val task = mock(Task::class.java) as Task<Boolean>
+        @Suppress("UNCHECKED_CAST") private val scheduleQueryTask = mock(Task::class.java) as Task<QuerySnapshot>
+        private val scheduleQueryResult = mock(QuerySnapshot::class.java)
 
         init {
             val reservations = mock(CollectionReference::class.java)
             val schedules = mock(CollectionReference::class.java)
             val campsites = mock(CollectionReference::class.java)
+            val users = mock(CollectionReference::class.java)
+            val actorRef = mock(DocumentReference::class.java)
+            val actor = mock(DocumentSnapshot::class.java)
             val campRef = mock(DocumentReference::class.java)
             val camp = mock(DocumentSnapshot::class.java)
             val reservation = mock(DocumentSnapshot::class.java)
             val schedule = mock(DocumentSnapshot::class.java)
+            val scheduleQuery = mock(Query::class.java)
             `when`(db.collection("reservations")).thenReturn(reservations)
             `when`(db.collection("bookingSchedules")).thenReturn(schedules)
             `when`(db.collection("campsites")).thenReturn(campsites)
+            `when`(db.collection("users")).thenReturn(users)
+            `when`(users.document("actor")).thenReturn(actorRef)
+            `when`(tx.get(actorRef)).thenReturn(actor)
+            `when`(actor.getString("userType")).thenReturn(actorRole)
+            `when`(schedules.whereArrayContains("campsiteIds", "camp")).thenReturn(scheduleQuery)
+            `when`(scheduleQuery.get(Source.SERVER)).thenReturn(scheduleQueryTask)
             `when`(reservations.document("r")).thenReturn(reservationRef)
             `when`(reservationRef.id).thenReturn("r")
             `when`(schedules.document("lot")).thenReturn(scheduleRef)
@@ -150,11 +209,29 @@ class ReservationRepositoryContractTest {
             `when`(schedule.getString("bookingEnd")).thenReturn(start.plusDays(8).toString())
             `when`(schedule.get("campsiteIds")).thenReturn(listOf("camp"))
             val storedBookings = listOf(
-                mapOf("entrantId" to "other", "campsiteId" to "camp", "start" to start.toString(), "end" to start.plusDays(2).toString())
+                mapOf("entrantId" to if (actorRole == null) "other" else "entrant",
+                    "campsiteId" to "camp", "start" to start.toString(), "end" to start.plusDays(2).toString())
             )
             `when`(schedule.get("bookings")).thenReturn(
                 if (malformedBookings) storedBookings + "malformed booking" else storedBookings
             )
+            val otherSchedule = mock(DocumentSnapshot::class.java)
+            val otherRef = mock(DocumentReference::class.java)
+            `when`(scheduleQueryResult.documents).thenReturn(if (peerBooking) listOf(schedule, otherSchedule) else listOf(schedule))
+            if (peerBooking) {
+                `when`(otherSchedule.reference).thenReturn(otherRef)
+                `when`(tx.get(otherRef)).thenReturn(otherSchedule)
+                `when`(otherSchedule.exists()).thenReturn(true)
+                `when`(otherSchedule.id).thenReturn("other-lottery")
+                `when`(otherSchedule.getString("lotteryId")).thenReturn("other-lottery")
+                `when`(otherSchedule.getString("bookingStart")).thenReturn(start.plusDays(3).toString())
+                `when`(otherSchedule.getString("bookingEnd")).thenReturn(start.plusDays(4).toString())
+                `when`(otherSchedule.get("campsiteIds")).thenReturn(listOf("camp"))
+                `when`(otherSchedule.get("bookings")).thenReturn(listOf(mapOf(
+                    "entrantId" to "other", "campsiteId" to "camp",
+                    "start" to start.plusDays(3).toString(), "end" to start.plusDays(4).toString()
+                )))
+            }
             var computed = false
             var bodyFailure: Exception? = null
             doAnswer { call ->
@@ -171,10 +248,22 @@ class ReservationRepositoryContractTest {
                 if (error != null) call.getArgument<OnFailureListener>(0).onFailure(error)
                 task
             }.`when`(task).addOnFailureListener(any())
-            repo = ReservationRepository(BookingScheduleRepository(db), db)
+            repo = ReservationRepository(BookingScheduleRepository(db), db, sessionProfileId = "actor")
         }
-        fun reserve(callerCapacity: Int, start: LocalDateTime = this.start, end: LocalDateTime = this.start.plusDays(1)) {
+        fun reserve(callerCapacity: Int, start: LocalDateTime = this.start, end: LocalDateTime = this.start.plusDays(1)) = withScheduleQuery {
             repo.reserve(stale, "camp", start, end, callerCapacity) { result = it }
+        }
+        fun reschedule(start: LocalDateTime, end: LocalDateTime) = withScheduleQuery {
+            repo.reschedule(stale, start, end)
+                .addOnSuccessListener { result = it }
+                .addOnFailureListener { result = false }
+        }
+        private fun withScheduleQuery(action: () -> Unit) {
+            mockStatic(Tasks::class.java).use { tasks ->
+                tasks.`when`<QuerySnapshot> { Tasks.await(scheduleQueryTask, 15, TimeUnit.SECONDS) }
+                    .thenReturn(scheduleQueryResult)
+                action()
+            }
         }
         fun cancel() = repo.cancel(stale) { result = it }
         fun reject() = repo.reject(stale) { result = it }

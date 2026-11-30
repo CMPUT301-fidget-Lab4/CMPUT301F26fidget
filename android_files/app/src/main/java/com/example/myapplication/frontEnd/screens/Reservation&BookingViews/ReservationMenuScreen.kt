@@ -17,6 +17,10 @@ import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import java.time.LocalDateTime
 
+internal const val RESERVATIONS_ROUTE = "Reservations"
+internal const val ADMIN_RESERVATIONS_ROUTE = "AdminReservations"
+internal const val ADMIN_BOOKING_PERIODS_ROUTE = "AdminBookingPeriods"
+
 /** Named reservation groups shared by the menu, its navigation arguments, and the reservation list. */
 enum class ReservationCategory(val route: String, val title: String) {
     CURRENT("current", "Current reservations"),
@@ -33,7 +37,8 @@ enum class ReservationCategory(val route: String, val title: String) {
 
 /** Opens the reservation list for the current, past, or cancelled category selected on the menu. */
 @Composable
-fun ReservationMenuScreen(navController: NavController) {
+fun ReservationMenuScreen(navController: NavController, adminManagement: Boolean = false) {
+    val route = if (adminManagement) ADMIN_RESERVATIONS_ROUTE else RESERVATIONS_ROUTE
     AdaptiveContent(maxWidth = AppLayout.FormWidth) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(
@@ -41,17 +46,39 @@ fun ReservationMenuScreen(navController: NavController) {
                 verticalArrangement = Arrangement.spacedBy(AppLayout.Medium),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("View reservations", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    if (adminManagement) "Manage all reservations" else "My Reservations",
+                    style = MaterialTheme.typography.headlineMedium
+                )
                 ReservationCategory.entries.forEach { category ->
                     Button(
-                        onClick = { navController.navigate("Reservations/${category.route}") { launchSingleTop = true } },
+                        onClick = { navController.navigate("$route/${category.route}") { launchSingleTop = true } },
                         modifier = Modifier.fillMaxWidth().testTag("${category.route}Reservations")
                     ) { Text(category.title) }
+                }
+                if (adminManagement) {
+                    Button(
+                        onClick = { navController.navigate(ADMIN_BOOKING_PERIODS_ROUTE) { launchSingleTop = true } },
+                        modifier = Modifier.fillMaxWidth().testTag("manageBookingPeriods")
+                    ) { Text("Manage booking periods") }
                 }
                 Button(onClick = { navController.popBackStack() }, modifier = Modifier.testTag("reservationMenuBack")) {
                     Text("Back")
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AdminReservationAccessDenied(onBack: () -> Unit) {
+    AdaptiveContent(maxWidth = AppLayout.FormWidth) {
+        Column(
+            Modifier.fillMaxSize().padding(AppLayout.Medium),
+            verticalArrangement = Arrangement.spacedBy(AppLayout.Medium)
+        ) {
+            Text("Only admins can manage all reservations.")
+            Button(onClick = onBack) { Text("Back") }
         }
     }
 }

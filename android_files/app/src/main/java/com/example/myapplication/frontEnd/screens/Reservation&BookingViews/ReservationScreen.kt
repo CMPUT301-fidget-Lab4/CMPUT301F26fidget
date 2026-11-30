@@ -1,6 +1,8 @@
 package com.example.myapplication.frontEnd.screens.ReservationBookingViews
 
 import android.util.Log
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import com.example.myapplication.core.datetime.AlbertaTime
 
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,19 +56,24 @@ import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.features.booking.ReservationStatus
 import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.screens.LotteryViews.LotteryDateTimeFields
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
+private val stayDateTimeFormat = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a")
+
+private data class StayTimeEdit(val reservation: Reservation, val initialCheckIn: LocalDateTime?)
 
 /**
  * Listens for the signed-in user's reservations and groups them by invitation, stay, or cancellation.
  * Entrants can respond to invitations and manage their stays. Owners see their hosted and personal
- * reservations. Admins can manage all reservations. Cached results include a connection status.
+ * reservations. Admins use a separate management view for all reservations.
  *
  * @param category Optional category selected from the reservations menu.
  * @param campsites Catalog used for occupancy, available campsites and their policies.
@@ -73,6 +81,8 @@ private val dateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")
  * @param scheduleRepository Loads the schedule for an invitation so the winner can choose available dates.
  * @param users Loaded profiles used to identify entrants.
  * @param lotteryRepository Enables the booking-period editor for owners and admins when provided.
+ * @param adminManagement Opens the global reservation feed and admin actions for a signed-in admin.
+ * @param onReviewCampsite Opens feedback for the campsite in a confirmed personal reservation.
  * @param navController Opens a reservation conversation or returns to the previous screen.
  */
 @Composable
@@ -84,7 +94,9 @@ fun ReservationScreen(
     scheduleRepository: BookingScheduleRepository,
     users: List<User> = emptyList(),
     lotteryRepository: LotteryRepository? = null,
-    category: ReservationCategory? = null
+    category: ReservationCategory? = null,
+    adminManagement: Boolean = false,
+    onReviewCampsite: ((String) -> Unit)? = null
 ) {
     if (user == null) {
         AdaptiveContent {
@@ -95,18 +107,20 @@ fun ReservationScreen(
         return
     }
 
-    val isAdmin = user.userType.trim().equals("admin", ignoreCase = true)
+    val isAdmin = adminManagement && user.userType.trim().equals("admin", ignoreCase = true)
+    if (adminManagement && !isAdmin) {
+        AdminReservationAccessDenied { navController.popBackStack() }
+        return
+    }
     val isOwner = user.userType.trim().equals("campsite owner", ignoreCase = true)
     val canManage = isOwner || isAdmin
     fun manages(reservation: Reservation): Boolean =
         reservation.entrantId != user.deviceID && (isAdmin || (isOwner && reservation.ownerId == user.deviceID))
 
-    var managingPeriods by remember(user.deviceID) { mutableStateOf(false) }
-    if (canManage && managingPeriods && lotteryRepository != null) {
-        ManageBookingPeriodsDialog(user, campsites, lotteryRepository) { managingPeriods = false }
-    }
+    var editSuccess by remember(user.deviceID, user.userType) { mutableStateOf<String?>(null) }
+    var managingPeriods by rememberSaveable(user.deviceID, user.userType) { mutableStateOf(false) }
 
-    var reservations by remember(user.deviceID, user.userType) { mutableStateOf<List<Reservation>>(emptyList()) }
+    var reservations by remember(user.deviceID, user.userType, isAdmin) { mutableStateOf<List<Reservation>>(emptyList()) }
     var errorMessage by remember(user.deviceID, user.userType) { mutableStateOf<String?>(null) }
     var loadError by remember(user.deviceID, user.userType) { mutableStateOf<String?>(null) }
     var loading by remember(user.deviceID, user.userType) { mutableStateOf(true) }
@@ -114,9 +128,10 @@ fun ReservationScreen(
     var retryCount by remember(user.deviceID, user.userType) { mutableStateOf(0) }
     var reserving by remember(user.deviceID, user.userType) { mutableStateOf<Reservation?>(null) }
     var notice by remember(user.deviceID, user.userType) { mutableStateOf<Pair<String, String>?>(null) }
+    var editingStay by remember(user.deviceID, user.userType) { mutableStateOf<StayTimeEdit?>(null) }
 
     // Listen while the screen is open
-    DisposableEffect(user.deviceID, user.userType, reservationRepository, retryCount) {
+    DisposableEffect(user.deviceID, user.userType, isAdmin, reservationRepository, retryCount) {
         loading = true
         loadError = null
         var listening = true
@@ -152,6 +167,19 @@ fun ReservationScreen(
         }
     }
 
+    val listState = rememberLazyListState()
+    if (canManage && managingPeriods && lotteryRepository != null) {
+        ManageBookingPeriodsScreen(
+            user, campsites, lotteryRepository, scheduleRepository,
+            onSaved = {
+                managingPeriods = false
+                editSuccess = "Booking periods updated."
+            },
+            onBack = { managingPeriods = false }
+        )
+        return
+    }
+
     val onResult: (Boolean) -> Unit = { saved ->
         errorMessage = if (saved) null
         else "That didn't work. The reservation may have changed, or those dates are full."
@@ -180,9 +208,8 @@ fun ReservationScreen(
                 displayedReservations.filter { it.status in ended }
     )
 
-    val listState = rememberLazyListState()
-    LaunchedEffect(errorMessage, loadError) {
-        if (errorMessage != null || loadError != null) listState.scrollToItem(0)
+    LaunchedEffect(errorMessage, loadError, editSuccess) {
+        if (errorMessage != null || loadError != null || editSuccess != null) listState.scrollToItem(0)
     }
     AdaptiveContent {
         Column(
@@ -203,10 +230,19 @@ fun ReservationScreen(
                 }
                 if (canManage && lotteryRepository != null) {
                     item(key = "manage") {
-                        TextButton(onClick = { managingPeriods = true }, modifier = Modifier.testTag("manageBookingPeriods")) {
+                        Button(
+                            onClick = {
+                                editSuccess = null
+                                managingPeriods = true
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("manageBookingPeriods")
+                        ) {
                             Text("Manage booking periods")
                         }
                     }
+                }
+                editSuccess?.let { message ->
+                    item(key = "edit-success") { Text(message, modifier = Modifier.testTag("reservationEditSuccess")) }
                 }
                 errorMessage?.let { message ->
                     item(key = "action-error") { Text(message, color = MaterialTheme.colorScheme.error) }
@@ -278,6 +314,19 @@ fun ReservationScreen(
                             },
                             onReject = { reservationRepository.reject(reservation, onResult) },
                             onUnreject = { reservationRepository.unreject(reservation, onResult) },
+                            onReview = onReviewCampsite?.takeIf {
+                                reservation.entrantId == user.deviceID &&
+                                    reservation.status == ReservationStatus.RESERVED &&
+                                    reservation.campsiteId.isNotBlank()
+                            }?.let { openReview -> { openReview(reservation.campsiteId) } },
+                            onEditStay = if (isAdmin && reservation.status == ReservationStatus.RESERVED &&
+                                reservation.bookingStart.isNotBlank() && reservation.bookingEnd.isNotBlank()
+                            ) {
+                                { initialCheckIn ->
+                                    editSuccess = null
+                                    editingStay = StayTimeEdit(reservation, initialCheckIn)
+                                }
+                            } else null,
                             onMessage = if (user.deviceID == reservation.ownerId ||
                                 user.deviceID == reservation.entrantId
                             ) {
@@ -354,6 +403,28 @@ fun ReservationScreen(
             modifier = Modifier.testTag("reservationNotice")
         )
     }
+
+    val edit = editingStay
+    if (isAdmin && edit != null) {
+        val selectedStay = edit.reservation
+        val currentStay = reservations.firstOrNull { it.id == selectedStay.id }
+        if (currentStay?.status == ReservationStatus.RESERVED) {
+            EditReservationTimeDialog(
+                reservation = selectedStay,
+                changedSinceOpened = currentStay.campsiteId != selectedStay.campsiteId ||
+                    currentStay.bookingStart != selectedStay.bookingStart || currentStay.bookingEnd != selectedStay.bookingEnd,
+                repository = reservationRepository,
+                initialCheckIn = edit.initialCheckIn,
+                onSaved = {
+                    if (editingStay == edit) editingStay = null
+                    editSuccess = if (edit.initialCheckIn != null) "Check-in time updated." else "Booking time updated."
+                },
+                onDismiss = { editingStay = null }
+            )
+        } else {
+            LaunchedEffect(selectedStay.id) { editingStay = null }
+        }
+    }
 }
 
 /**
@@ -373,6 +444,8 @@ private fun ReservationCard(
     onCancel: () -> Unit,
     onReject: () -> Unit,
     onUnreject: () -> Unit,
+    onReview: (() -> Unit)?,
+    onEditStay: ((LocalDateTime?) -> Unit)?,
     onMessage: (() -> Unit)? = null
 ) {
     val start = reservation.bookingStartDate
@@ -403,8 +476,8 @@ private fun ReservationCard(
             }
 
             if (start != null && end != null) {
-                Text("Check-in: ${start.format(dateFormat)}")
-                Text("Check-out: ${end.format(dateFormat)}")
+                Text("Check-in: ${start.format(stayDateTimeFormat)}")
+                Text("Check-out: ${end.format(stayDateTimeFormat)}")
             }
 
             if (isOwner) {
@@ -422,6 +495,26 @@ private fun ReservationCard(
                 horizontalArrangement = Arrangement.spacedBy(AppLayout.Small),
                 verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
             ) {
+                if (onReview != null) {
+                    OutlinedButton(onClick = onReview, modifier = Modifier.testTag("reviewReservationCampsite")) {
+                        Text("Rate and review")
+                    }
+                }
+                if (onEditStay != null) {
+                    if (start != null && end != null && start.isAfter(now) && end.isAfter(start)) {
+                        Button(
+                            onClick = {
+                                onEditStay(LocalDateTime.now(AlbertaTime.zone).truncatedTo(ChronoUnit.MINUTES))
+                            },
+                            modifier = Modifier.testTag("checkInNow")
+                        ) {
+                            Text("Check in now")
+                        }
+                    }
+                    OutlinedButton(onClick = { onEditStay(null) }, modifier = Modifier.testTag("editReservationTime")) {
+                        Text("Edit booking time")
+                    }
+                }
                 val canAct = reservation.status == ReservationStatus.INVITED ||
                         (reservation.status == ReservationStatus.RESERVED && reservation.isActive(now))
 
@@ -525,10 +618,13 @@ private fun ReserveDialog(
     val now = LocalDateTime.now(AlbertaTime.zone)
     val start = firstNight?.atStartOfDay()
     val end = (lastNight ?: firstNight)?.plusDays(1)?.atStartOfDay()
+    val otherBookings = selectedCampsite?.bookingSchedules.orEmpty()
+        .filter { (it.registration as? Lottery)?.id != reservation.lotteryId }
+        .flatMap { it.getBookings() }
     val stayAvailable = loaded != null && chosenCampsite != null && start != null && end != null &&
-        start.isAfter(now) && loaded.isStayAvailable(chosenCampsite, start, end, occupancy)
+        start.isAfter(now) && loaded.isStayAvailable(chosenCampsite, start, end, occupancy, otherBookings)
     val available = if (loaded != null && chosenCampsite != null) {
-        loaded.availableDates(chosenCampsite, occupancy).filter {
+        loaded.availableDates(chosenCampsite, occupancy, otherBookings).filter {
             it.atStartOfDay().isAfter(now)
         }
     } else {
@@ -680,3 +776,79 @@ private fun ReserveDialog(
 /** Formats a reservation status for display on its card. */
 private fun statusLabel(status: ReservationStatus): String =
     status.name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** Prefills the confirmed stay's dates and saves an admin edit as one reservation change. */
+@Composable
+private fun EditReservationTimeDialog(
+    reservation: Reservation,
+    changedSinceOpened: Boolean,
+    repository: ReservationRepository,
+    initialCheckIn: LocalDateTime?,
+    onSaved: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var start by remember(reservation.id, reservation.bookingStart, initialCheckIn) {
+        mutableStateOf(initialCheckIn?.toString() ?: reservation.bookingStart)
+    }
+    var end by remember(reservation.id, reservation.bookingEnd) { mutableStateOf(reservation.bookingEnd) }
+    var saving by remember(reservation.id) { mutableStateOf(false) }
+    var error by remember(reservation.id) { mutableStateOf<String?>(null) }
+    val checkIn = runCatching { LocalDateTime.parse(start) }.getOrNull()
+    val checkOut = runCatching { LocalDateTime.parse(end) }.getOrNull()
+    val valid = checkIn != null && checkOut != null && checkOut.isAfter(checkIn)
+    val changed = start != reservation.bookingStart || end != reservation.bookingEnd
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (initialCheckIn == null) "Edit booking time" else "Confirm check-in") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+            ) {
+                Text("${reservation.campsiteId} · Alberta time")
+                LotteryDateTimeFields("Check-in", start, { start = it; error = null }, "editStayCheckIn", !saving)
+                LotteryDateTimeFields("Check-out", end, { end = it; error = null }, "editStayCheckOut", !saving)
+                val message = when {
+                    !saving && changedSinceOpened -> "This reservation changed. Close and reopen it to edit the latest times."
+                    !valid -> "Check-out must be after check-in."
+                    else -> error
+                }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = valid && changed && !saving && !changedSinceOpened,
+                modifier = Modifier.testTag("saveReservationTime"),
+                onClick = {
+                    if (saving || checkIn == null || checkOut == null) return@Button
+                    saving = true
+                    error = null
+                    repository.reschedule(reservation, checkIn, checkOut)
+                        .addOnSuccessListener { saved ->
+                            saving = false
+                            if (saved) onSaved()
+                            else error = "This reservation is no longer available."
+                        }
+                        .addOnFailureListener { failure ->
+                            Log.w("Reservations", "Could not update booking time", failure)
+                            saving = false
+                            error = when ((failure as? FirebaseFirestoreException)?.code) {
+                                FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Your account cannot save changes to this reservation."
+                                FirebaseFirestoreException.Code.UNAVAILABLE -> "Could not connect. Check your connection and try again."
+                                else -> failure.cause?.message ?: failure.message ?: "Could not save the new booking time."
+                            }
+                        }
+                }
+            ) {
+                Text(when {
+                    saving -> "Saving…"
+                    initialCheckIn != null -> "Save check-in"
+                    else -> "Save changes"
+                })
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Close") } }
+    )
+}

@@ -18,6 +18,7 @@ import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedbackState
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -64,15 +65,22 @@ internal class CampsiteController(
     /** Campsite owners and admins may register a new site. */
     fun canRegister(user: User?): Boolean = user?.userType == "campsite owner" || user?.userType == "admin"
 
-    /** The details screen offers editing and photo replacement to the campsite's owner. */
-    fun isOwner(campsite: Campsite?, user: User?): Boolean =
+    private fun isOwner(campsite: Campsite?, user: User?): Boolean =
         campsite != null && user != null && campsite.ownerID == user.deviceID
 
-    /** Loads the latest campsite details for an owner opening or submitting the edit form. */
-    fun editableCampsite(name: String, user: User?): Campsite? =
-        findCampsite(name)?.takeIf { isOwner(it, user) }
+    private fun isAdmin(user: User?): Boolean =
+        user?.userType?.trim().equals("admin", ignoreCase = true)
 
-    /** Rechecks ownership before passing the encoded photo to the repository. */
+    /** Matches the owners and admins who can update this campsite in Firestore. */
+    fun canManageCampsite(campsite: Campsite?, user: User?): Boolean =
+        campsite != null && (isAdmin(user) ||
+            (user?.userType?.trim().equals("campsite owner", ignoreCase = true) && isOwner(campsite, user)))
+
+    /** Loads the latest record for a user who can edit it. */
+    fun editableCampsite(name: String, user: User?): Campsite? =
+        findCampsite(name)?.takeIf { canManageCampsite(it, user) }
+
+    /** Rechecks edit access before passing the encoded photo to the repository. */
     fun updatePhoto(name: String, user: User?, photo: String) {
         if (editableCampsite(name, user) != null) campsiteRepository.updateCampsitePhoto(name, photo)
     }
@@ -126,7 +134,7 @@ internal class CampsiteController(
     }
 
     /**
-     * Checks that [user] owns [campsiteName] and validates the editor's raw field values.
+     * Checks that [user] can manage [campsiteName] and validates the editor's raw field values.
      * Reuses the coordinates when the address is unchanged. A new address must resolve before
      * the repository saves the details. Validation and write errors travel back to the form.
      */
@@ -139,7 +147,8 @@ internal class CampsiteController(
         tags: List<String>,
         policies: String
     ) {
-        val campsite = requireNotNull(editableCampsite(campsiteName, user)) { "You can only edit your own campsites" }
+        val accessError = "You don't have access to edit this campsite."
+        val campsite = requireNotNull(editableCampsite(campsiteName, user)) { accessError }
         val newAddress = address.trim()
         val newDescription = description.trim()
         require(newAddress.isNotEmpty() && newDescription.isNotEmpty()) { "Fill in the address and description" }
@@ -149,7 +158,7 @@ internal class CampsiteController(
             currentLocation
         } else {
             val coordinates = requireNotNull(geocoder.findCoordinates(newAddress)) { "Could not find that address" }
-            requireNotNull(editableCampsite(campsiteName, user)) { "You can only edit your own campsites" }
+            requireNotNull(editableCampsite(campsiteName, user)) { accessError }
             CampsiteLocation(newAddress).withCoordinates(coordinates)
         }
         campsiteRepository.updateCampsiteDetails(
@@ -318,18 +327,26 @@ internal class CampsiteController(
         private var reviews by mutableStateOf(emptyList<Review>())
         private var ratings by mutableStateOf(emptyList<Rating>())
         private var message by mutableStateOf<CampsiteFeedbackState.Message?>(null)
+        private var submitting by mutableStateOf(false)
+        private var checkInResult by mutableStateOf<Result<LocalDateTime?>?>(null)
         private var active = false
+
+        val checkIn: LocalDateTime? get() = checkInResult?.getOrNull()
 
         /** A reserved stay at this campsite must have started before the viewer can post. */
         var canSubmit by mutableStateOf(false)
             private set
 
-        /** Admins may remove ratings and reviews, including feedback left by other users. */
-        val canModerate = user?.userType?.trim().equals("admin", ignoreCase = true)
+        /** Admins may edit and remove feedback left by other users. */
+        val canModerate = isAdmin(user)
+
+        /** The current campsite owner and admins may reply to reviews. */
+        val canReply: Boolean
+            get() = canManageCampsite(findCampsite(campsiteName), user)
 
         val state: CampsiteFeedbackState
             get() {
-                val authorIds = reviews.map { it.entrantId } + ratings.map { it.entrantId }
+                val authorIds = reviews.flatMap { it.replies.keys + it.entrantId } + ratings.map { it.entrantId }
                 val authorNames = buildMap {
                     for (id in authorIds.distinct()) {
                         val name = findUser(id)?.name?.trim()
@@ -342,8 +359,16 @@ internal class CampsiteController(
                     authorNames = authorNames,
                     ownRating = ratings.firstOrNull { it.entrantId == user?.deviceID },
                     ownReview = reviews.firstOrNull { it.entrantId == user?.deviceID },
-                    showStayRequired = user != null && !canSubmit && !canModerate,
-                    message = message
+                    eligibilityMessage = when {
+                        user == null || canSubmit || canModerate -> null
+                        checkInResult == null -> "Checking your reservation…"
+                        checkInResult?.isFailure == true -> "Could not check your reservation. Reopen this screen to try again."
+                        else -> checkIn?.let {
+                            "Reviews open at check-in on ${it.format(reviewCheckInFormat)} Alberta time. You can post during your stay."
+                        } ?: "You can rate and review a campsite during or after a confirmed stay."
+                    },
+                    message = message,
+                    submitting = submitting
                 )
             }
 
@@ -356,38 +381,65 @@ internal class CampsiteController(
             active = true
             val reviewListener = repository.listenToReviews(campsiteName) { if (active) reviews = it }
             val ratingListener = repository.listenToRatings(campsiteName) { if (active) ratings = it }
-            if (user != null) {
-                repository.canGiveFeedback(user, campsiteName) { if (active) canSubmit = it }
+            val checkInListener = user?.let { viewer ->
+                repository.listenForCheckIn(viewer, campsiteName) { result ->
+                    if (active) {
+                        checkInResult = result
+                        refreshCheckIn()
+                    }
+                }
             }
             return {
                 active = false
                 reviewListener.remove()
                 ratingListener.remove()
+                checkInListener?.remove()
             }
         }
 
-        /** Saves the viewer's stars. The repository rechecks eligibility before writing. */
-        fun submitRating(stars: Int) {
-            if (!active || !canSubmit || user == null) return
-            repository.submitRating(user, campsiteName, stars) { showResult(it, "Thanks! Your rating was saved.") }
+        fun refreshCheckIn() {
+            if (active) canSubmit = checkIn?.let { !LocalDateTime.now(AlbertaTime.zone).isBefore(it) } == true
+
         }
 
-        /** Posts or updates the viewer's written review for this campsite. */
-        fun submitReview(draft: String) {
-            if (!active || !canSubmit || user == null) return
-            repository.submitReview(user, campsiteName, draft) { showResult(it, "Thanks! Your review was posted.") }
+
+
+        /** Saves the viewer's stars and optional review after rechecking stay eligibility. */
+        fun submitFeedback(stars: Int, draft: String) {
+            if (!active || !canSubmit || user == null || submitting) return
+            submitting = true
+            message = null
+            repository.submitFeedback(user, campsiteName, stars, draft) { error ->
+                submitting = false
+                showResult(error, "Thanks! Your feedback was saved.")
+            }
         }
 
-        /** Removes a rating by its document ID when the viewer is an admin. */
-        fun removeRating(ratingId: String) {
-            if (!active || !canModerate || user == null) return
-            repository.removeRating(user, ratingId) { showResult(it, "Rating removed.") }
+        fun editFeedback(rating: Rating?, review: Review?, stars: Int?, text: String, onResult: (String?) -> Unit) {
+            if (!active || !canModerate || user == null) {
+                onResult("Only admins can edit another entrant's feedback.")
+                return
+            }
+            repository.editFeedback(user, rating, review, stars, text) { error ->
+                if (error == null) showResult(null, "Feedback updated.")
+                onResult(error)
+            }
         }
 
-        /** Removes a review by its document ID when the viewer is an admin. */
-        fun removeReview(reviewId: String) {
-            if (!active || !canModerate || user == null) return
-            repository.removeReview(user, reviewId) { showResult(it, "Review removed.") }
+        fun setReviewLike(reviewId: String, liked: Boolean, onResult: (String?) -> Unit) {
+            if (!active || user == null) {
+                onResult("Sign in to like a review.")
+                return
+            }
+            repository.setReviewLike(user, reviewId, liked, onResult)
+        }
+
+        fun saveReviewReply(reviewId: String, text: String, onResult: (String?) -> Unit) {
+            if (!active || user == null || !canReply) {
+                onResult("Only the campsite owner or an admin can reply.")
+                return
+            }
+            repository.saveReviewReply(user, reviewId, text, onResult)
         }
 
         private fun showResult(error: String?, confirmation: String) {
@@ -395,6 +447,8 @@ internal class CampsiteController(
         }
     }
 }
+
+private val reviewCheckInFormat = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a")
 
 /**
  * Drives the waitlist section of the campsite details screen. [CampsiteController.waitlistState]

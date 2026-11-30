@@ -226,7 +226,13 @@ internal fun matchesDate(
     schedules: Map<String, List<BookingSchedule<Lottery>>>?
 ): Boolean {
     if (date == null || schedules == null) return true // no date chosen, or schedules not loaded yet
-    return schedules[id].orEmpty().any { it.availableDates(id, campsite.occupancy).contains(date) }
+    val campsiteSchedules = schedules[id].orEmpty()
+    val start = date.atStartOfDay()
+    val end = date.plusDays(1).atStartOfDay()
+    return campsiteSchedules.any { schedule ->
+        val otherBookings = campsiteSchedules.filter { it !== schedule }.flatMap { it.getBookings() }
+        schedule.isStayAvailable(id, start, end, campsite.occupancy, otherBookings)
+    }
 }
 
 /** Edits [draft] and emits separate Apply and Reset events so typing alone keeps the currently displayed results. */
