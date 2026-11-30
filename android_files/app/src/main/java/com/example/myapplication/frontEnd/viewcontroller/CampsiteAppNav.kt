@@ -87,7 +87,9 @@ fun CampsiteApp(
     val currentProfileState = rememberUpdatedState(user)
     val currentProfile by currentProfileState
     val currentUsers = rememberUpdatedState(users)
-    val campsites by rememberUpdatedState(campsiteRepository.campsitesMap)
+    val currentFindUser by rememberUpdatedState(findUser)
+    val campsiteSnapshot by campsiteRepository.snapshots.collectAsState()
+    val campsites by rememberUpdatedState(campsiteSnapshot.campsitesMap)
     val notificationPreviews by rememberUpdatedState(rememberNotificationPreviews(user?.deviceID))
     val goBack: () -> Unit = { navController.popBackStack() }
     val openConversation: (String) -> Unit = { reservationId ->
@@ -111,7 +113,7 @@ fun CampsiteApp(
             val inbox by notificationRepository.inbox.collectAsState()
             MainScreen(navController, currentProfile, notificationPreviews.unseen(inbox))
         }
-        composable("AdminProfilesView") { AdminProfilesView(navController, users, onDeleteUser) }
+        composable("AdminProfilesView") { AdminProfilesView(navController, currentUsers.value, onDeleteUser) }
         composable("ProfileScreen") {
             ProfileScreen(
                 navController,
@@ -186,7 +188,7 @@ fun CampsiteApp(
                 }
                 if (category != null) ReservationScreen(
                     navController, currentProfile, campsites, reservationRepository, scheduleRepository,
-                    users = users,
+                    users = currentUsers.value,
                     lotteryRepository = lotteryRepository.takeUnless { adminManagement },
                     category = category,
                     adminManagement = adminManagement,
@@ -274,25 +276,26 @@ fun CampsiteApp(
         composable("NotificationLogs") {
             NotificationLogScreen(
                 user = currentProfile,
-                users = users,
+                users = currentUsers.value,
                 notificationRepository = notificationRepository,
                 onBack = goBack
             )
         }
 
         composable("Messages") {
-            ConversationListScreen(navController, user, findUser, messageRepository)
+            ConversationListScreen(navController, currentProfile, currentFindUser, messageRepository)
         }
         composable("Conversation/{reservationId}") { backStackEntry ->
             val reservationId = backStackEntry.arguments?.getString("reservationId") ?: ""
+            val lotterySnapshot by lotteryRepository.snapshots.collectAsState()
             ConversationScreen(
-                navController, reservationId, currentProfile, findUser, messageRepository,
+                navController, reservationId, currentProfile, currentFindUser, messageRepository,
                 reservationRepository, scheduleRepository,
-                findLottery = { id -> lotteryRepository.allLotteries[id] }
+                findLottery = { id -> lotterySnapshot.allLotteries[id] }
             )
         }
         composable("MessageLog") {
-            MessageLogScreen(navController, user, findUser, messageRepository)
+            MessageLogScreen(navController, currentProfile, currentFindUser, messageRepository)
         }
     }
 }

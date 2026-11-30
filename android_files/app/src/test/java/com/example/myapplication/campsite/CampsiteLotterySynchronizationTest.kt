@@ -1,11 +1,19 @@
 package com.example.myapplication.campsite
 
-import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.campsite.AddressGeocoder
+import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.frontEnd.screens.campsiteViews.availabilityMessage
+import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
 import com.google.firebase.firestore.*
 import com.google.firebase.firestore.util.CustomClassMapper
+import java.time.LocalDateTime
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.mockito.ArgumentMatchers.*
@@ -13,6 +21,40 @@ import org.mockito.Mockito.*
 
 /** Both real repositories react to simulated Firestore snapshots; no repository logic is mocked. */
 class CampsiteLotterySynchronizationTest {
+    @Test fun scheduleUpdatesReplaceTheDetailsRecordWithoutChangingTheEarlierSnapshot() = runBlocking {
+        Fixture().use { f ->
+            val controller = CampsiteController(f.campsites, mock(AddressGeocoder::class.java))
+            val snapshots = Channel<CampsiteRepository.Snapshot>(Channel.UNLIMITED)
+            val collector = launch(start = CoroutineStart.UNDISPATCHED) {
+                controller.snapshots.collect { snapshots.send(it) }
+            }
+            suspend fun nextSnapshot() = withTimeout(5_000) { snapshots.receive() }
+            fun details(snapshot: CampsiteRepository.Snapshot) =
+                checkNotNull(controller.detailsState(snapshot, null, "a", null).campsite)
+            try {
+                nextSnapshot()
+                f.emitCampsites("a")
+                val beforeSchedule = details(nextSnapshot())
+                assertTrue(beforeSchedule.bookingSchedules.isEmpty())
+
+                f.emitSchedules(start = "2035-01-05T00:00")
+                val firstSchedule = nextSnapshot()
+                f.emitSchedules(start = "2035-01-06T00:00")
+                val updatedSchedule = nextSnapshot()
+
+                val firstStart = LocalDateTime.parse("2035-01-05T00:00")
+                val updatedStart = LocalDateTime.parse("2035-01-06T00:00")
+                assertEquals(firstStart, details(firstSchedule).bookingSchedules.single().bookingStart)
+                assertEquals(updatedStart, details(updatedSchedule).bookingSchedules.single().bookingStart)
+                val updatedList = controller.listState(updatedSchedule, null, ownedOnly = false)
+                assertEquals(updatedStart, updatedList.bookingSchedules.byCampsite?.get("a")?.single()?.bookingStart)
+                assertTrue(beforeSchedule.bookingSchedules.isEmpty())
+            } finally {
+                collector.cancel()
+            }
+        }
+    }
+
     @Test fun aScheduleFailureNeverLooksVerifiedAndRetryReplacesThePreviousListener() {
         Fixture().use { f ->
             assertTrue(f.campsites.bookingSchedules.checking)
@@ -192,10 +234,10 @@ class CampsiteLotterySynchronizationTest {
 
         fun emitNoLotteries() { lotteryListener.onEvent(snapshot(emptyList()), null) }
 
-        fun emitSchedules(cached: Boolean = false) {
+        fun emitSchedules(cached: Boolean = false, start: String = "2035-01-05T00:00") {
             scheduleListener.onEvent(snapshot(listOf(document("lot", mapOf(
                 "lotteryId" to "lot", "ownerId" to "owner-a", "campsiteIds" to listOf("a", "b"),
-                "bookingStart" to "2035-01-05T00:00", "bookingEnd" to "2035-01-10T00:00",
+                "bookingStart" to start, "bookingEnd" to "2035-01-10T00:00",
                 "campsitePeriods" to emptyMap<String, Any>(), "bookings" to emptyList<Any>()))), cached), null)
         }
 

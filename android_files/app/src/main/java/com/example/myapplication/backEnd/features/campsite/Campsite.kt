@@ -16,9 +16,7 @@ import com.google.firebase.firestore.IgnoreExtraProperties
  * The lotteries and booking schedules a campsite is part of are attached by the
  * repository after loading. They are not stored in the campsite's own document.
  *
- * This is a regular class rather than a data class on purpose: campsites and lotteries
- * refer to each other, and each campsite is one shared object that the repository
- * updates in place, so campsites are compared by identity.
+ * Campsites are compared by identity because campsites and lotteries can refer to each other.
  *
  * Outstanding issues:
  * - The campsite name is used as its document ID, so renaming a campsite breaks its
@@ -73,6 +71,26 @@ class Campsite(
      */
     @get:Exclude
     var bookingSchedules: List<BookingSchedule<*>> = emptyList()
+
+    /** Captures the listing and its current relations for a repository snapshot. */
+    internal fun copyWithRelations(lotteries: List<Lottery>, schedules: List<BookingSchedule<*>>): Campsite =
+        Campsite(
+            name = name,
+            location = location,
+            description = description,
+            occupancy = occupancy,
+            photo = photo,
+            tags = tags,
+            ownerID = ownerID,
+            rating = rating,
+            termsAndConditions = termsAndConditions,
+            inLottery = inLottery,
+            ratingTotal = ratingTotal,
+            ratingCount = ratingCount
+        ).also {
+            it.lotteryCollection = lotteries
+            it.bookingSchedules = schedules
+        }
 }
 
 /** Cleans up tag labels while retaining the order and spelling of each first entry. */

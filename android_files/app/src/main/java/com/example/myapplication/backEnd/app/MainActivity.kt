@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 
@@ -18,14 +20,15 @@ class MainActivity : ComponentActivity() {
     private fun showApp(repositories: AppRepositories) {
         val userRepository = repositories.userRepository
         setContent {
+            val profiles by userRepository.userSnapshots.collectAsState()
             MyApplicationTheme {
                 CampsiteApp(
-                    user = userRepository.currentUser,
-                    users = userRepository.users,
+                    user = profiles.currentUser,
+                    users = profiles.users,
                     onAddUser = userRepository::addUser,
                     onDeleteUser = userRepository::deleteUser,
                     onUpdateUser = userRepository::updateUser,
-                    findUser = userRepository::findUser,
+                    findUser = profiles::findUser,
                     userRepository = userRepository,
                     getAndroidId = { repositories.profileId },
                     authState = userRepository.authState,

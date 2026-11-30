@@ -15,6 +15,7 @@ import com.google.android.gms.tasks.Tasks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -31,6 +32,7 @@ class CampsitePolicyEditingTest {
         var backCount = 0
         val policies = "No fires.\nhttps://example.com/rules"
         val repository = mockk<CampsiteRepository>()
+        every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(mapOf(campsite.name to campsite)))
         every { repository.findCampsite("Pine") } returns campsite
         every {
             repository.updateCampsiteDetails("Pine", CampsiteLocation("Existing address"), "Forest", 5, tags, policies)
@@ -63,15 +65,17 @@ class CampsitePolicyEditingTest {
         )
         val admin = User(userType = "admin", deviceID = "admin")
         val repository = mockk<CampsiteRepository>()
-        var savedCampsite = campsite
-        every { repository.findCampsite(campsite.name) } answers { savedCampsite }
+        val snapshots = MutableStateFlow(CampsiteRepository.Snapshot(mapOf(campsite.name to campsite)))
+        every { repository.snapshots } returns snapshots
+        every { repository.findCampsite(campsite.name) } answers { snapshots.value.campsitesMap[campsite.name] }
         every {
             repository.updateCampsiteDetails(campsite.name, location, "Updated amenities", 5, emptyList(), "No fires.")
         } answers {
-            savedCampsite = Campsite(
+            val savedCampsite = Campsite(
                 name = campsite.name, location = location, description = "Updated amenities",
                 occupancy = 5, ownerID = campsite.ownerID, termsAndConditions = "No fires."
             )
+            snapshots.value = CampsiteRepository.Snapshot(mapOf(campsite.name to savedCampsite))
             Tasks.forResult(null)
         }
         val controller = CampsiteController(campsiteRepository = repository, geocoder = mockk())

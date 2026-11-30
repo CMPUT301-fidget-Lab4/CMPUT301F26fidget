@@ -35,6 +35,7 @@ import com.example.myapplication.frontEnd.screens.ReservationBookingViews.*
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.ListenerRegistration
 import io.mockk.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,9 +87,9 @@ class ReservationAccessTests {
         every { schedules.getSchedule(any(), any()) } answers {
             secondArg<(BookingSchedule<Lottery>?) -> Unit>()(schedule)
         }
-        every { lotteries.allLotteries } returns mapOf(lottery.id to lottery)
-        every { lotteries.lotteriesLoaded } returns true
-        every { lotteries.listenerError } returns null
+        every { lotteries.snapshots } returns MutableStateFlow(
+            LotteryRepository.Snapshot(mapOf(lottery.id to lottery), lotteriesLoaded = true)
+        )
         val campsites = if (liveCampsite) mapOf("camp" to Campsite(name = "camp", ownerID = "owner", occupancy = 2).apply {
             lotteryCollection = listOf(lottery)
         }) else emptyMap()

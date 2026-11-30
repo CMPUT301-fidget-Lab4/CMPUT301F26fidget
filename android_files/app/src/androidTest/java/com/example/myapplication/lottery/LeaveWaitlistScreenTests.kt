@@ -3,7 +3,6 @@ package com.example.myapplication.lottery
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.Registration
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -18,6 +17,7 @@ import com.example.myapplication.frontEnd.screens.LotteryViews.LotteryInformatio
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteController
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteDetailsStep
 import io.mockk.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -26,10 +26,6 @@ import java.time.LocalDateTime
 
 /**
  * Tag-based tests for both leave entry points, using local fixtures instead of Firebase.
- *
- * Campsite is a plain model, so changing its lotteries does not redraw the screen by itself.
- * Like CampsiteRepository's revision counter, the details fixture bumps [revision] after each
- * change, and the screen's campsite lookup reads it so the screen redraws.
  */
 @RunWith(AndroidJUnit4::class)
 class LeaveWaitlistScreenTests {
@@ -37,12 +33,16 @@ class LeaveWaitlistScreenTests {
     private val user = User(userType = "entrant", deviceID = "entrant", name = "Alex", joinedLotteries = listOf(JoinedLottery("lot", "Pine")))
     private val camp = Campsite(name = "Pine", ownerID = "owner", occupancy = 4)
     private val campsites = mapOf("Pine" to camp)
-    private val revision = mutableIntStateOf(0)
+    private val campsiteSnapshots = MutableStateFlow(CampsiteRepository.Snapshot(campsites))
 
     private fun publishLottery(lottery: Lottery) {
-        camp.lotteryCollection = listOf(lottery)
-        revision.intValue++
+        val updated = Campsite(name = camp.name, ownerID = camp.ownerID, occupancy = camp.occupancy).apply {
+            lotteryCollection = listOf(lottery)
+        }
+        campsiteSnapshots.value = CampsiteRepository.Snapshot(mapOf(updated.name to updated))
     }
+
+    private fun displayedLottery() = campsiteSnapshots.value.campsitesMap.getValue(camp.name).lotteryCollection.single()
 
     private fun lottery() = Lottery(id = "lot", ownerId = "owner", campsiteIds = listOf("Pine"),
         waitlist = listOf("entrant"), period = Registration(LocalDateTime.now(AlbertaTime.zone).minusDays(1), LocalDateTime.now(AlbertaTime.zone).plusDays(1)))
@@ -55,11 +55,12 @@ class LeaveWaitlistScreenTests {
         updateProjection: Boolean = true
     ): LotteryRepository {
         val repository = mockk<LotteryRepository>()
+        every { repository.snapshots } returns MutableStateFlow(LotteryRepository.Snapshot(lotteriesLoaded = true))
         every { repository.lotteriesLoaded } returns true
         every { repository.listenerError } returns null
         var saved = lottery().copy(drawn = drawn, waitlistCapacity = 1)
         if (closed) saved = saved.copy(period = Registration(LocalDateTime.now(AlbertaTime.zone).minusDays(2), LocalDateTime.now(AlbertaTime.zone).minusDays(1)))
-        camp.lotteryCollection = listOf(saved)
+        publishLottery(saved)
         every { repository.leaveLotteryWaitlist(any(), any(), any(), any()) } answers {
             assertEquals("lot", arg<String>(2))
             if (success && updateProjection) {
@@ -77,8 +78,8 @@ class LeaveWaitlistScreenTests {
             arg<(JoinWaitlistResult) -> Unit>(3)(JoinWaitlistResult.JOINED)
         }
         val campsiteRepository = mockk<CampsiteRepository>()
-        // Reading the revision makes the screen redraw when it changes.
-        every { campsiteRepository.findCampsite("Pine") } answers { revision.intValue.let { camp } }
+        every { campsiteRepository.snapshots } returns campsiteSnapshots
+        every { campsiteRepository.findCampsite("Pine") } answers { campsiteSnapshots.value.campsitesMap["Pine"] }
         val controller = CampsiteController(campsiteRepository, geocoder = mockk(), lotteryRepository = repository)
         compose.setContent {
             CampsiteDetailsStep("Pine", user, controller, onBack = {})
@@ -106,7 +107,7 @@ class LeaveWaitlistScreenTests {
         node("joinWaitlistButton").assertIsNotEnabled()
 
         compose.runOnIdle {
-            publishLottery(camp.lotteryCollection.single().copy(waitlist = emptyMap()))
+            publishLottery(displayedLottery().copy(waitlist = emptyMap()))
         }
         node("joinWaitlistButton").performScrollTo().assertIsEnabled().performClick()
         node("waitlistJoinMessage").assertTextEquals("Successfully joined the waitlist.")
@@ -114,7 +115,7 @@ class LeaveWaitlistScreenTests {
         node("leaveWaitlistButton").assertIsNotEnabled()
 
         compose.runOnIdle {
-            publishLottery(camp.lotteryCollection.single().copy(waitlist = mapOf("entrant" to user)))
+            publishLottery(displayedLottery().copy(waitlist = mapOf("entrant" to user)))
         }
         node("leaveWaitlistButton").assertIsEnabled()
         verify(exactly = 1) { repository.leaveLotteryWaitlist("Pine", user, "lot", any()) }

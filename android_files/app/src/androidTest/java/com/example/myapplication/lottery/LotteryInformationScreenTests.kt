@@ -384,14 +384,13 @@ class LotteryInformationScreenTests {
         results: List<AppNotification> = emptyList(),
         sites: Map<String, Campsite> = campsites
     ) {
-        val repository = remember { mockk<LotteryRepository>(relaxed = true) }
-        every { repository.allLotteries } returns records.associateBy { it.id }
-        every { repository.listenerError } returns null
-        every { repository.getOwnedLotteries(any(), any()) } answers {
-            val current = firstArg<User?>()
-            if (current?.userType?.trim()?.equals("campsite owner", true) == true)
-                records.filter { LotteryRepository.canViewLotteryWaitlist(current, it, sites) }
-            else emptyList()
+        val repository = remember(records) {
+            mockk<LotteryRepository>(relaxed = true).also { repository ->
+                every { repository.snapshots } returns MutableStateFlow(
+                    LotteryRepository.Snapshot(records.associateBy { it.id }, lotteriesLoaded = true)
+                )
+                every { repository.getOwnedLotteries(any(), any(), any()) } answers { callOriginal() }
+            }
         }
         val userRepository = remember(profile) {
             val db = mockk<FirebaseFirestore>()
@@ -426,7 +425,7 @@ class LotteryInformationScreenTests {
             userRepository = userRepository,
             campsiteRepository = remember(sites) {
                 mockk<CampsiteRepository>().also { repository ->
-                    every { repository.campsitesMap } returns sites
+                    every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(sites))
                     every { repository.findCampsite(any()) } answers { sites[firstArg<String>()] }
                     every { repository.bookingSchedules } returns BookingScheduleRepository.Catalog()
                 }

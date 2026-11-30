@@ -24,6 +24,7 @@ import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.data.firebase.UserRepository
+import com.example.myapplication.data.firebase.UserSnapshot
 import com.example.myapplication.features.booking.Reservation
 import com.example.myapplication.features.booking.ReservationStatus
 import com.example.myapplication.features.campsite.Campsite
@@ -303,14 +304,18 @@ class WaitlistNotificationUiTest {
                 findUser = { id -> listOf(profile, alex, sam).firstOrNull { it.deviceID == id } },
                 userRepository = remember {
                     mockk<UserRepository>().also { repository ->
-                        every { repository.getLotteryWaitlist(record, campsites) } returns record
+                        val profiles = listOf(profile, alex, sam).associateBy { it.deviceID }
+                        every { repository.userSnapshots } returns MutableStateFlow(
+                            UserSnapshot(profiles, profile.deviceID)
+                        )
+                        every { repository.getLotteryWaitlist(record, campsites, any()) } returns record
                     }
                 },
                 getAndroidId = { profile.deviceID },
                 authState = remember { MutableStateFlow<AuthState>(AuthState.LoggedIn(profile)) },
                 campsiteRepository = remember {
                     mockk<CampsiteRepository>().also { repository ->
-                        every { repository.campsitesMap } returns campsites
+                        every { repository.snapshots } returns MutableStateFlow(CampsiteRepository.Snapshot(campsites))
                         every { repository.bookingSchedules } returns BookingScheduleRepository.Catalog()
                     }
                 },
@@ -325,9 +330,10 @@ class WaitlistNotificationUiTest {
                 scheduleRepository = remember { mockk(relaxed = true) },
                 lotteryRepository = remember {
                     mockk<LotteryRepository>().also { repository ->
-                        every { repository.allLotteries } returns mapOf(record.id to record)
-                        every { repository.getOwnedLotteries(owner, campsites) } returns listOf(record)
-                        every { repository.listenerError } returns null
+                        every { repository.snapshots } returns MutableStateFlow(
+                            LotteryRepository.Snapshot(mapOf(record.id to record), lotteriesLoaded = true)
+                        )
+                        every { repository.getOwnedLotteries(owner, campsites, any()) } returns listOf(record)
                     }
                 },
                 notificationRepository = notifications,

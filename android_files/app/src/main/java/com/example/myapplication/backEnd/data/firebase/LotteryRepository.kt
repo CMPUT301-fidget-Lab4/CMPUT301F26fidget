@@ -2,10 +2,6 @@ package com.example.myapplication.data.firebase
 
 import com.example.myapplication.core.datetime.AlbertaTime
 
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.booking.BookingSchedule.Booking
@@ -30,10 +26,15 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.format.DateTimeParseException
+import java.util.Collections
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -76,27 +77,39 @@ class LotteryRepository(
 ) {
     private val campsitesCollection = db.collection("campsites")
 
-    private val _allLotteries = mutableStateMapOf<String, Lottery>()
-    /** Locally observed lotteries keyed by lottery ID. Shared campsites resolve to the same lottery entry. */
-    val allLotteries: Map<String, Lottery> get() = java.util.Collections.unmodifiableMap(_allLotteries)
-    /** True once a lottery snapshot has been processed, including a snapshot containing zero listings. */
-    var lotteriesLoaded by mutableStateOf(false)
-        private set
-    /** Most recent failure while listening to or reading lottery records. Previously loaded records can still be displayed. */
-    var listenerError: Exception? by mutableStateOf(null)
-        private set
+    /**
+     * Latest lottery index and listener status. Shared campsites resolve to the same lottery entry.
+     * The previous index remains available when a refresh fails.
+     */
+    class Snapshot internal constructor(
+        val allLotteries: Map<String, Lottery> = emptyMap(),
+        val lotteriesLoaded: Boolean = false,
+        val listenerError: Exception? = null,
+        internal val currentCampsitesByLottery: Map<String, List<String>> = emptyMap()
+    )
+
+    private val currentSnapshot = MutableStateFlow(Snapshot())
+    val snapshots = currentSnapshot.asStateFlow()
+
+    val allLotteries: Map<String, Lottery> get() = snapshots.value.allLotteries
+    val lotteriesLoaded: Boolean get() = snapshots.value.lotteriesLoaded
+    val listenerError: Exception? get() = snapshots.value.listenerError
+
     private var lotteryListener: ListenerRegistration? = null
     private val collectionListeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
-    private var currentCampsitesByLottery = emptyMap<String, List<String>>()
 
     /** Listings managed by this campsite owner, separate from personal joined membership. */
-    fun getOwnedLotteries(user: User?, campsites: Map<String, Campsite>): List<Lottery> {
+    fun getOwnedLotteries(
+        user: User?,
+        campsites: Map<String, Campsite>,
+        snapshot: Snapshot = snapshots.value
+    ): List<Lottery> {
         if (user?.userType?.trim()?.equals("campsite owner", true) != true) return emptyList()
-        return allLotteries.values.filter { canViewLotteryWaitlist(user, it, campsites) }
+        return snapshot.allLotteries.values.filter { canViewLotteryWaitlist(user, it, campsites) }
             .distinctBy { it.id }.sortedByDescending { it.period.registrationStart }
     }
 
-    /** Reuses the Firestore listener for derived campsite collections, even without a Compose screen. */
+    /** Delivers changes synchronously to the derived campsite collection. */
     internal fun observeLotteries(onChange: () -> Unit): ListenerRegistration {
         collectionListeners.add(onChange)
         return ListenerRegistration { collectionListeners.remove(onChange) }
@@ -112,15 +125,17 @@ class LotteryRepository(
         if (lotteryListener != null) return
         lotteryListener = db.collectionGroup("lottery").addSnapshotListener { snapshot, error ->
             if (error != null) {
-                listenerError = error
                 close()
-                collectionListeners.forEach { it() }
+                reportListenerError(error)
                 return@addSnapshotListener
             }
-            if (snapshot == null) { listenerError = IllegalStateException("No lottery snapshot returned."); return@addSnapshotListener }
+            if (snapshot == null) {
+                reportListenerError(IllegalStateException("No lottery snapshot returned."))
+                return@addSnapshotListener
+            }
             try {
                 var parseError: Exception? = null
-                currentCampsitesByLottery = snapshot.documents.mapNotNull { document ->
+                val currentCampsitesByLottery = snapshot.documents.mapNotNull { document ->
                     if (document.id != "current") return@mapNotNull null
                     val lotteryId = document.getString("id") ?: return@mapNotNull null
                     val campsiteId = document.reference.parent.parent?.id ?: return@mapNotNull null
@@ -135,27 +150,49 @@ class LotteryRepository(
                     } catch (exception: Exception) { parseError = exception; null }
                 }.associateBy { it.id }
                 // A malformed record must not hide unrelated lotteries or erase its last valid value.
-                _allLotteries.keys.retainAll(knownIds)
-                _allLotteries.putAll(loaded)
-                lotteriesLoaded = true
-                listenerError = parseError
-                collectionListeners.forEach { it() }
-            } catch (exception: Exception) { listenerError = exception }
+                currentSnapshot.update { previous ->
+                    val lotteries = previous.allLotteries.filterKeys { it in knownIds } + loaded
+                    Snapshot(Collections.unmodifiableMap(lotteries), true, parseError, currentCampsitesByLottery)
+                }
+            } catch (exception: Exception) {
+                reportListenerError(exception)
+                return@addSnapshotListener
+            }
+            collectionListeners.forEach { it() }
         }
+    }
+
+    private fun reportListenerError(error: Exception) {
+        currentSnapshot.update { previous ->
+            Snapshot(previous.allLotteries, previous.lotteriesLoaded, error, previous.currentCampsitesByLottery)
+        }
+        collectionListeners.forEach { it() }
     }
 
     /** Called when canonical campsite/user listeners change, never as a write-success shortcut. */
     fun refreshReferences() {
-        var changed = false
-        _allLotteries.toMap().forEach { (id, lottery) ->
-            val campsites = lottery.campsites.keys.associateWith(campsiteLookup)
-            val entrants = lottery.waitlist.keys.associateWith(userLookup)
-            if (campsites != lottery.campsites || entrants != lottery.waitlist) {
-                _allLotteries[id] = lottery.copy(campsites = campsites, waitlist = entrants)
-                changed = true
+        val previous = currentSnapshot.getAndUpdate { snapshot ->
+            val lotteries = snapshot.allLotteries.mapValues { (_, lottery) ->
+                val campsites = lottery.campsites.keys.associateWith(campsiteLookup)
+                val entrants = lottery.waitlist.keys.associateWith(userLookup)
+                if (campsites != lottery.campsites || entrants != lottery.waitlist) {
+                    lottery.copy(campsites = campsites, waitlist = entrants)
+                } else {
+                    lottery
+                }
+            }
+            if (lotteries == snapshot.allLotteries) {
+                snapshot
+            } else {
+                Snapshot(
+                    Collections.unmodifiableMap(lotteries),
+                    snapshot.lotteriesLoaded,
+                    snapshot.listenerError,
+                    snapshot.currentCampsitesByLottery
+                )
             }
         }
-        if (changed) collectionListeners.forEach { it() }
+        if (previous !== currentSnapshot.value) collectionListeners.forEach { it() }
     }
 
     /** Removes the Firestore lottery listener and leaves the last loaded records available to readers. */
@@ -177,8 +214,9 @@ class LotteryRepository(
     /** A null delay means there is no current work. Zero means a draw or flag repair is due. */
     internal fun timeUntilNextDrawMillis(activeCampsiteIds: Set<String>): Long? {
         val now = LocalDateTime.now(clock)
-        return currentCampsitesByLottery.mapNotNull { (lotteryId, campsiteIds) ->
-            val lottery = _allLotteries[lotteryId] ?: return@mapNotNull null
+        val snapshot = snapshots.value
+        return snapshot.currentCampsitesByLottery.mapNotNull { (lotteryId, campsiteIds) ->
+            val lottery = snapshot.allLotteries[lotteryId] ?: return@mapNotNull null
             drawCandidateDelayMillis(lottery, campsiteIds.any { it in activeCampsiteIds }, now)
         }.minOrNull()
     }
@@ -186,8 +224,9 @@ class LotteryRepository(
     /** Finds due candidates in the shared projection, then rechecks every decision at commit. */
     internal fun drawClosedLotteries(activeCampsiteIds: Set<String>): Task<List<LotteryDrawOutcome>> {
         val now = LocalDateTime.now(clock)
-        val draws = currentCampsitesByLottery.toSortedMap().mapNotNull { (lotteryId, campsiteIds) ->
-            val lottery = _allLotteries[lotteryId] ?: return@mapNotNull null
+        val snapshot = snapshots.value
+        val draws = snapshot.currentCampsitesByLottery.toSortedMap().mapNotNull { (lotteryId, campsiteIds) ->
+            val lottery = snapshot.allLotteries[lotteryId] ?: return@mapNotNull null
             val delay = drawCandidateDelayMillis(lottery, campsiteIds.any { it in activeCampsiteIds }, now)
             if (delay != 0L) return@mapNotNull null
             val campsiteId = lottery.campsiteIds.firstOrNull()?.takeIf { it in campsiteIds }

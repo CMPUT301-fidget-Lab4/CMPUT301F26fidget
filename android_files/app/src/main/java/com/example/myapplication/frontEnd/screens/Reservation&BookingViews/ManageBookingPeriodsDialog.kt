@@ -53,7 +53,8 @@ internal fun ManageBookingPeriodsScreen(
     val role = user.userType.trim().lowercase()
     if (role !in setOf("admin", "campsite owner")) return
     val admin = role == "admin"
-    val lotteries = repository.allLotteries.values
+    val lotterySnapshot by repository.snapshots.collectAsState()
+    val lotteries = lotterySnapshot.allLotteries.values
         .filter { lottery ->
             lottery.campsiteIds.isNotEmpty() && lottery.campsiteIds.all { id -> admin || campsites[id]?.ownerID == user.deviceID }
         }
@@ -106,11 +107,11 @@ internal fun ManageBookingPeriodsScreen(
                     savedMessage?.let { Text(it, modifier = Modifier.testTag("bookingPeriodsSaved")) }
                     when {
                         lotteries.isNotEmpty() -> Text("Choose a lottery to edit its booking window.")
-                        repository.listenerError != null -> {
+                        lotterySnapshot.listenerError != null -> {
                             Text("Couldn't load lotteries.")
                             TextButton(onClick = { repository.startListening() }) { Text("Retry") }
                         }
-                        !repository.lotteriesLoaded -> Text("Loading lotteries…")
+                        !lotterySnapshot.lotteriesLoaded -> Text("Loading lotteries…")
                         else -> Text("No lotteries available to edit.")
                     }
                     lotteries.forEach { item ->
