@@ -37,7 +37,7 @@ fun EditCampsiteScreen(
     navController: NavController,
     userProfile: User?,
     campsite: Campsite?,
-    onUpdateCampsite: (String, CampsiteLocation, String, Int, String, String) -> Unit
+    onUpdateCampsite: (String, CampsiteLocation, String, Int, List<String>, String) -> Unit
 ) {
     if (userProfile == null || campsite == null || campsite.ownerID != userProfile.deviceID) {
         Column(
@@ -58,7 +58,7 @@ fun EditCampsiteScreen(
     var address by remember { mutableStateOf(campsite.location?.address ?: "") }
     var description by remember { mutableStateOf(campsite.description) }
     var occupancy by remember { mutableStateOf(campsite.occupancy.toString()) }
-    var tags by remember { mutableStateOf(campsite.tags) }
+    var tags by remember { mutableStateOf(campsite.tags.joinToString(", ")) }
     var policies by remember { mutableStateOf(campsite.termsAndConditions) }
     var errorMessage by remember { mutableStateOf("") }
     var isSaving by remember { mutableStateOf(false) }
@@ -145,7 +145,7 @@ fun EditCampsiteScreen(
                             errorMessage = "Could not find that address"
                             isSaving = false
                         } else {
-                            onUpdateCampsite(campsite.name, location, newDescription, newOccupancy, tags.trim(), policies.trim())
+                            onUpdateCampsite(campsite.name, location, newDescription, newOccupancy, tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }, policies.trim())
                             navController.popBackStack()
                         }
                     }

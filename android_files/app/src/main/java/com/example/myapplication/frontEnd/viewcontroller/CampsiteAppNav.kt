@@ -47,7 +47,7 @@ fun CampsiteApp(
     campsites: Map<String, Campsite>,
     findCampsite: (String) -> Campsite? = { null },
     onAddCampsite: (Campsite) -> Unit = {},
-    onUpdateCampsite: (String, CampsiteLocation, String, Int, String, String) -> Unit = { _, _, _, _, _, _ -> },
+    onUpdateCampsite: (String, CampsiteLocation, String, Int, List<String>, String) -> Unit = { _, _, _, _, _, _ -> },
     reservationRepository: ReservationRepository,
     scheduleRepository: BookingScheduleRepository,
     lotteryRepository: LotteryRepository,

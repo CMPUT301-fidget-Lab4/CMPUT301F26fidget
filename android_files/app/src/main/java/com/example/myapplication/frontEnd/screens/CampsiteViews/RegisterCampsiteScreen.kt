@@ -264,7 +264,7 @@ private fun RegisterCampsiteForm(
                                 description = newDescription,
                                 occupancy = newOccupancy,
                                 photo = "",
-                                tags = tags.trim(),
+                                tags = tags.split(",").map { it.trim() }.filter { it.isNotEmpty() },
                                 termsAndConditions = policies.trim(),
                                 ownerID = userProfile.deviceID
                             )

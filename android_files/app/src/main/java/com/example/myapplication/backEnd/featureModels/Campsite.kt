@@ -28,7 +28,7 @@ class Campsite(
     val description: String = "",
     val occupancy: Int = 0,
     val photo: String = "",
-    val tags: String = "",
+    val tags: List<String> = emptyList(),
     val ownerID: String = "",
     var rating: Double = 0.0,
     var termsAndConditions: String = ""

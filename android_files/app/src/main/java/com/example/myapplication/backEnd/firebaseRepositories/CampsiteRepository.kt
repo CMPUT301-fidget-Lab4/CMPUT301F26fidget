@@ -163,7 +163,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
         location: CampsiteLocation,
         description: String,
         occupancy: Int,
-        tags: String,
+        tags: List<String>,
         termsAndConditions: String? = null
     ): Boolean {
         if (!campsiteExists(campsiteName)) return false
@@ -172,7 +172,7 @@ class CampsiteRepository(private val db: FirebaseFirestore = Firebase.firestore,
                 "location" to location,
                 "description" to description,
                 "occupancy" to occupancy,
-                "tags" to tags
+                "tags" to tags.toList()
             ) + (termsAndConditions?.let { mapOf("termsAndConditions" to it) } ?: emptyMap())
         )
         return true

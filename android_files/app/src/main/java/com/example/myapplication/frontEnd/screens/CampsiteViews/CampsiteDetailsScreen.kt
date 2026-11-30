@@ -412,10 +412,10 @@ private fun CampsiteDetails(campsite: Campsite) {
         tag = "campsiteDetailsRating"
     )
 
-    if (campsite.tags.isNotBlank()) {
+    if (campsite.tags.isNotEmpty()) {
         DetailRow(
             label = "Tags",
-            value = campsite.tags,
+            value = campsite.tags.joinToString(", "),
             tag = "campsiteDetailsTags"
         )
     }
