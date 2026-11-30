@@ -100,7 +100,8 @@ private fun CampsiteReviewPage(campsiteName: String, user: User?, controller: Ca
 private enum class CampsiteStep { LIST, DETAILS, EDIT, REGISTER }
 
 /**
- * Connects the campsite screens. Both dashboard buttons start at LIST. A row opens DETAILS,
+ * Connects the campsite screens. Both dashboard entries start at LIST. The public route enables
+ * name search, shared filters, and a map. Selecting a campsite from a row or pin opens DETAILS.
  * Edit opens EDIT for that same campsite, and Register opens REGISTER from the list.
  * Back returns to the preceding screen, keeping the list's filters and scroll position.
  * Screen callbacks call [CampsiteController] for validation and repository work.
@@ -152,7 +153,8 @@ private fun CampsiteFlow(
                 onRegisterCampsite = if (controller.canRegister(user)) {
                     { step = CampsiteStep.REGISTER }
                 } else null,
-                onBack = onBack
+                onBack = onBack,
+                enableSearch = !ownedOnly
             )
         }
         CampsiteStep.DETAILS -> screenState.SaveableStateProvider(CampsiteStep.DETAILS.name) {
