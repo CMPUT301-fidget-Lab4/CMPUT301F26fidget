@@ -25,6 +25,8 @@ import org.junit.runner.RunWith
  *
  * Uses a small navigation graph rather than starting the entire CampsiteApp.
  * Keeps a real Compose state list so deleting a profile recomposes the screen.
+ * The main screen lists admin tools in an Admin dropdown ("adminMenu"), which is
+ * opened before choosing View Profiles.
  */
 @RunWith(AndroidJUnit4::class)
 class AdminProfileScreenTests {
@@ -70,6 +72,10 @@ class AdminProfileScreenTests {
     }
 
     private fun openAdminProfiles() {
+        composeTestRule.onNodeWithTag("adminMenu")
+            .assertExists()
+            .performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("adminProfileBrowse")
             .assertExists()
             .performClick()
