@@ -42,6 +42,7 @@ import com.example.myapplication.frontEnd.screens.MessageViews.ConversationListS
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
 import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservedDatesScreen
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
@@ -145,6 +146,14 @@ fun CampsiteApp(
             if (category != null) ReservationScreen(
                 navController, user, campsites, reservationRepository, scheduleRepository,
                 users = users, lotteryRepository = lotteryRepository, category = category
+            )
+        }
+        composable("Reservations/Dates") {
+            ReservedDatesScreen(
+                navController,
+                user = currentProfile,
+                reservationRepository = reservationRepository,
+                users = users
             )
         }
 

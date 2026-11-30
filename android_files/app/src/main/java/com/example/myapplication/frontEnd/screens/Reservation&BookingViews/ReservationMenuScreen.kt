@@ -48,6 +48,9 @@ fun ReservationMenuScreen(navController: NavController) {
                         modifier = Modifier.fillMaxWidth().testTag("${category.route}Reservations")
                     ) { Text(category.title) }
                 }
+                Button(onClick = { navController.navigate("Reservations/Dates"){ launchSingleTop = true } }, modifier = Modifier.testTag("reservedDatesButton")) {
+                    Text("View Reserved Dates")
+                }
                 Button(onClick = { navController.popBackStack() }, modifier = Modifier.testTag("reservationMenuBack")) {
                     Text("Back")
                 }
