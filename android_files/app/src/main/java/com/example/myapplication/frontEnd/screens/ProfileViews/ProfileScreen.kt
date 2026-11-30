@@ -236,10 +236,8 @@ fun ProfileScreen(
             }
 
             Button(
-                onClick = {
-                    //TODO Implement app guidelines
-                },
-                modifier = Modifier.testTag("appGuidelines")
+                onClick = { navController.navigate("ProfileScreen/AppPolicy") { launchSingleTop = true } },
+                modifier = Modifier.testTag("guidelinesScreen")
             ) {
                 Text("App Policy & Guidelines")
             }

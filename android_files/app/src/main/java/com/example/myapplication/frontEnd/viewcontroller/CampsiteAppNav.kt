@@ -50,6 +50,7 @@ import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.frontEnd.screens.campsiteViews.AdminCampsiteImageView
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservedDatesScreen
 import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationLogScreen
+import com.example.myapplication.frontEnd.screens.profileViews.AppPolicyScreen
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
@@ -131,6 +132,12 @@ fun CampsiteApp(
                 onDeleteUser
             )
         }
+
+        composable("ProfileScreen/AppPolicy") {
+            AppPolicyScreen(
+                navController,
+            )
+        }
         // "Search for campsites" shows the whole catalog.
         composable("CampsiteList") {
             CampsiteRoute(
@@ -185,6 +192,8 @@ fun CampsiteApp(
                 onAdminImageView = { navController.navigate("AdminCampsiteImageView") }
             )
         }
+
+        
 
         for (route in listOf(RESERVATIONS_ROUTE, ADMIN_RESERVATIONS_ROUTE)) {
             val adminManagement = route == ADMIN_RESERVATIONS_ROUTE
