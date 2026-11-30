@@ -28,13 +28,13 @@ Related views include [Source packages](#source-packages).
 
 ### Source packages
 
-Start at `app.MainActivity` for startup and lifecycle wiring, then open `frontEnd.viewcontroller.CampsiteAppNav` to find the Compose screens. Nested tabs show Kotlin namespaces. Follow dashed arrows from the package that uses a dependency to the package that supplies it.
+Start at `app.MainActivity` for startup and lifecycle wiring, then follow `frontEnd.viewcontroller.CampsiteAppNav` to the Compose screens. On disk, `app`, `data`, `features`, and `core` sit under `backEnd`. The diagram groups the declared Kotlin packages and points dashed arrows from each consumer to its supplier.
 
-App and UI operations reach Cloud Firestore through the repositories in `data.firebase`. Look there for queries, snapshot listeners and transactions, and in `features` for models and policies. Some models use SDK types or annotations directly, and the reservation screen handles a Firestore SDK exception.
+App and UI operations reach Cloud Firestore through `data.firebase`, which handles queries, snapshot listeners, and transactions. The `features` packages hold models and policies. Some models use Firestore types or annotations directly, and the reservation screen handles a Firestore exception.
 
-The campsite forms supply context to `data.geocoding.AndroidAddressGeocoder`, which uses the Android application context and implements the lookup contract in `features.campsite`. This replaces the former dependency from `features` to `app`. `features.campsite` also holds `CampsiteLocation`, whose address and coordinates are persisted by `CampsiteRepository`.
+The campsite route in `frontEnd.viewcontroller` creates the adapter in `data.geocoding`. The adapter uses Android's geocoder and implements the lookup contract in `features.campsite`. The repository saves the resulting campsite location. Screens share the photo codec in `features.media`, and campsite views use `backEnd.features.qr` to render QR codes.
 
-[SVG preview](rendered/package-diagram.svg) · [Editable PlantUML](02-packages/package-diagram.puml) · [Kotlin packages](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication)
+[SVG preview](rendered/package-diagram.svg) · [Editable PlantUML](02-packages/package-diagram.puml) · [Kotlin source folders](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/5370d3ecf1f9cd0b0bed56510f2d7c16caf4eea6/android_files/app/src/main/java/com/example/myapplication)
 
 Related views include [Runtime components](#runtime-components).
 
@@ -43,9 +43,13 @@ Related views include [Runtime components](#runtime-components).
 
 ### Core classes
 
-This diagram shows how the app’s main features fit together. Entrants join campsite lotteries, winners receive reservation invitations, and booking schedules define available dates and hold confirmed stays. A campsite can have a location that holds a street address and an optional coordinate point. See [Runtime components](#runtime-components) for how the campsite forms look up coordinates.
+The package tabs group the main Kotlin models for profiles, campsites, lotteries, and booking. A campsite can hold a location with an address and optional coordinates. The open diamond shows that relationship. See [Runtime components](#runtime-components) for address lookup.
 
-[SVG preview](rendered/system-classes.svg) · [Editable PlantUML](03-class-diagrams/system-classes.puml) · [Feature models](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/4e10dd896a791b8115334c9b9ea3ebdb34ee0759/android_files/app/src/main/java/com/example/myapplication/features)
+Users and lotteries are linked by waitlist membership. Profiles store joined-lottery IDs, and lotteries hold waitlist IDs and any loaded profiles. A reservation can link to a profile for each of its entrant and owner roles. A draw creates reservation invitations for winners. Confirming a stay checks the booking window and campsite capacity and updates the reservation and schedule together.
+
+Filled diamonds show the stored parts of profiles, lotteries, and schedules. A schedule document is keyed by lottery ID and loads a lightweight lottery with the ID, owner, and participating campsite IDs.
+
+[SVG preview](rendered/system-classes.svg) · [Editable PlantUML](03-class-diagrams/system-classes.puml) · [Feature models](https://github.com/CMPUT301-fidget-Lab4/CMPUT301F26fidget/tree/5370d3ecf1f9cd0b0bed56510f2d7c16caf4eea6/android_files/app/src/main/java/com/example/myapplication/backEnd/features)
 
 Related views include [Lottery and booking model](#lottery-and-booking-model).
 
