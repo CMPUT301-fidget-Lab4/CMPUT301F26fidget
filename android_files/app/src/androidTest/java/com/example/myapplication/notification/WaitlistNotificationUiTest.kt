@@ -53,7 +53,12 @@ import java.io.IOException
 import java.time.LocalDateTime
 import java.util.UUID
 
-/** Exercises the production Compose screens and routes with a fake Firebase boundary. */
+/**
+ * Exercises the production Compose screens and routes with a fake Firebase boundary.
+ *
+ * Owners reach their lotteries through the main screen's Lotteries dropdown, so those
+ * tests open "lotteriesMenu" before "viewOwnedLotteries".
+ */
 @RunWith(AndroidJUnit4::class)
 class WaitlistNotificationUiTest {
     @get:Rule val compose = createComposeRule()
@@ -83,7 +88,7 @@ class WaitlistNotificationUiTest {
         }
         compose.setContent { app(owner, notifications) }
 
-        node("viewOwnedLotteries").performClick()
+        openOwnedLotteries()
         node("viewWaitlist_${lottery.id}").performScrollTo().performClick()
         node("waitlistTitle").assertIsDisplayed()
         node("waitlistEntrantName_alex").assertTextEquals("Alex Entrant")
@@ -112,7 +117,7 @@ class WaitlistNotificationUiTest {
     fun emptyAndWhitespaceMessagesAreDisabledAndCancelDiscardsTheDraft() {
         val notifications = repository(owner)
         compose.setContent { app(owner, notifications) }
-        node("viewOwnedLotteries").performClick()
+        openOwnedLotteries()
         node("viewWaitlist_${lottery.id}").performScrollTo().performClick()
         openComposer("alex")
 
@@ -183,7 +188,7 @@ class WaitlistNotificationUiTest {
         val messages = mockk<MessageRepository>(relaxed = true)
         compose.setContent { app(owner, notifications, drawn, listOf(winningReservation, otherReservation), messages) }
 
-        node("viewOwnedLotteries").performClick()
+        openOwnedLotteries()
         node("viewWaitlist_${drawn.id}").performScrollTo().performClick()
         node("waitlistTitle").assertIsDisplayed()
         node("waitlistEntrantName_alex").assertIsDisplayed()
@@ -272,6 +277,13 @@ class WaitlistNotificationUiTest {
     }
 
     private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+
+    /** Opens the owner's lotteries from the main screen's Lotteries dropdown. */
+    private fun openOwnedLotteries() {
+        node("lotteriesMenu").performClick()
+        compose.waitForIdle()
+        node("viewOwnedLotteries").performClick()
+    }
 
     private fun openComposer(recipientId: String) {
         node("waitlistEntrant_$recipientId").performClick().assertIsSelected()

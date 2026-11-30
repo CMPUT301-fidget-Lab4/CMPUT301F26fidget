@@ -55,6 +55,10 @@ import androidx.compose.runtime.referentialEqualityPolicy
  * Tag-based UI tests for lottery information, owner/admin waitlists, and search counts.
  * Fixtures use in-memory state, so the tests require no Firebase data or account.
  * Unmerged semantics expose tagged text inside clickable campsite rows and cards.
+ *
+ * The main screen groups owner and admin destinations into dropdown menus, so those
+ * tests open the menu (e.g. "lotteriesMenu") before clicking an item. Entrant groups
+ * have one item each and stay plain buttons.
  */
 @RunWith(AndroidJUnit4::class)
 class LotteryInformationScreenTests {
@@ -67,6 +71,13 @@ class LotteryInformationScreenTests {
     private fun lottery() = Lottery(id = "lot", ownerId = "owner", campsites = mapOf("Pine" to camp),
         waitlist = mapOf("entrant" to entrant), waitlistCapacity = 5,
         period = Registration(LocalDateTime.of(2035, 1, 1, 0, 0), LocalDateTime.of(2035, 1, 3, 0, 0)))
+
+    /** Opens a main-screen dropdown, then clicks one of its items. */
+    private fun openFromMenu(menuTag: String, itemTag: String) {
+        node(menuTag).performScrollTo().performClick()
+        compose.waitForIdle()
+        node(itemTag).performClick()
+    }
 
     @Test fun ownerCanReadEntrantNameAndContactInformation() {
         compose.setContent { LotteryWaitlistScreen(owner, lottery(), campsites, {}) }
@@ -148,7 +159,7 @@ class LotteryInformationScreenTests {
         val sites = listOf(site, otherSite).associateBy { it.name }
         compose.setContent { app(profile, emptyList(), sites = sites) }
 
-        node("viewMyCampsites").performScrollTo().performClick()
+        openFromMenu("campsitesMenu", "viewMyCampsites")
         compose.onNodeWithText("Displaying 1 campsite").assertExists()
         val rowTag = "campsiteRow_${site.name}"
         node("campsiteListScroll").performScrollToNode(hasTestTag(rowTag))
@@ -170,7 +181,7 @@ class LotteryInformationScreenTests {
         node(rowTag).assertExists()
         pressBack()
 
-        node("campsiteSearch").performScrollTo().performClick()
+        openFromMenu("campsitesMenu", "campsiteSearch")
         compose.onNodeWithText("Displaying 2 campsites").assertExists()
         node("campsiteListScroll").performScrollToNode(hasTestTag("campsiteRow_Birch"))
         node("campsiteRow_Birch").performClick()
@@ -306,7 +317,7 @@ class LotteryInformationScreenTests {
     @Test fun adminPersonalScreenShowsOnlySavedJoinedLotteries() {
         val admin = User(userType = "admin", deviceID = "admin", joinedLotteries = listOf(JoinedLottery("lot", "Pine")))
         compose.setContent { app(admin, listOf(lottery(), lottery().copy(id = "unrelated"))) }
-        node("viewLotteryInformation").performClick()
+        openFromMenu("lotteriesMenu", "viewLotteryInformation")
         node("lotteryInformationTitle").assertTextEquals("My joined lotteries")
         node("lotteryInfo_lot").assertExists()
         node("lotteryInfo_unrelated").assertDoesNotExist()
@@ -315,7 +326,7 @@ class LotteryInformationScreenTests {
     @Test fun adminAllActiveScreenIncludesUnjoinedAndExcludesDrawnLotteries() {
         val admin = User(userType = "admin", deviceID = "admin")
         compose.setContent { app(admin, listOf(lottery(), lottery().copy(id = "drawn", drawn = true))) }
-        node("viewAllActiveLotteries").performClick()
+        openFromMenu("lotteriesMenu", "viewAllActiveLotteries")
         node("lotteryInformationTitle").assertTextEquals("All active lotteries")
         node("lotteryInfo_lot").assertExists()
         node("lotteryInfo_drawn").assertDoesNotExist()
@@ -324,7 +335,7 @@ class LotteryInformationScreenTests {
     @Test fun entrantsAndOwnersCannotOpenAllActiveScreen() {
         val profile = mutableStateOf(User(userType = "admin", deviceID = "admin"))
         compose.setContent { app(profile.value, listOf(lottery())) }
-        node("viewAllActiveLotteries").performClick()
+        openFromMenu("lotteriesMenu", "viewAllActiveLotteries")
         node("lotteryInfo_lot").assertExists()
         compose.runOnIdle { profile.value = entrant }
         node("lotteryInformationDenied").assertIsDisplayed()
@@ -343,6 +354,8 @@ class LotteryInformationScreenTests {
                 composable("AllActiveLotteries") { Text("All active destination", modifier = Modifier.testTag("allActiveDestination")) }
             }
         }
+        node("lotteriesMenu").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("viewLotteryInformation").assertTextEquals("My joined lotteries")
         node("viewAllActiveLotteries").performClick()
         node("allActiveDestination").assertExists()
@@ -458,7 +471,7 @@ class LotteryInformationScreenTests {
             waitlist = mapOf(profile.deviceID to profile)
         )
         compose.setContent { app(profile, listOf(lottery(), joined)) }
-        node("viewLotteryInformation").performClick()
+        openFromMenu("lotteriesMenu", "viewLotteryInformation")
         node("lotteryInfo_joined").assertExists()
         node("lotteryInfo_lot").assertDoesNotExist()
         node("viewWaitlist_joined").assertDoesNotExist()
@@ -468,7 +481,7 @@ class LotteryInformationScreenTests {
     @Test fun ownerControllerSuppliesOnlyOwnedListingsToTheSharedScreen() {
         val unrelated = lottery().copy(id = "other", ownerId = "otherOwner", campsites = mapOf("Other camp" to null))
         compose.setContent { app(owner, listOf(lottery(), unrelated)) }
-        node("viewOwnedLotteries").performClick()
+        openFromMenu("lotteriesMenu", "viewOwnedLotteries")
         node("lotteryInfo_lot").assertExists()
         node("lotteryInfo_other").assertDoesNotExist()
         node("viewWaitlist_lot").assertExists()

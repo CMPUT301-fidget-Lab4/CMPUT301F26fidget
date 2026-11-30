@@ -1,6 +1,8 @@
 package com.example.myapplication.frontEnd.screens.mainViews
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,41 +10,65 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.navigation.NavController
+import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ADMIN_RESERVATIONS_ROUTE
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.RESERVATIONS_ROUTE
+import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
-import android.net.Uri
-import com.example.myapplication.features.campsite.Campsite
-import com.example.myapplication.frontEnd.screens.campsiteViews.ScanCampsiteButton
 import com.example.myapplication.frontEnd.viewcontroller.CAMPSITE_DETAILS_ROUTE
 
-/** Associates a dashboard button's label with its navigation destination and Compose test tag. */
+/** Associates a dashboard item's label with its navigation destination and Compose test tag. */
 private data class MainDestination(val label: String, val route: String, val testTag: String)
 
 /**
+ * A group of related destinations shown as one dropdown button.
+ * A group with a single destination is shown as a plain button instead.
+ */
+private data class MainGroup(val label: String, val testTag: String, val items: List<MainDestination>)
+
+/**
  * Builds the dashboard for [userProfile] and previews their latest received notification.
- * Search for campsites opens the full catalog. Owners and admins also see View my campsites,
- * which opens the listings they own. Selecting a row in either list leads to the same details screen.
+ *
+ * Related destinations are grouped into dropdown menus (Campsites, Lotteries, Reservations,
+ * Admin) so the screen shows a few buttons instead of one per destination. Which items a
+ * group contains depends on the user's role; empty groups are hidden, and a group with one
+ * item becomes a plain button. Scanning a campsite QR code stays a direct action.
+ *
+ * Menu items keep the test tags the old buttons had, so UI tests only need to open the
+ * group first (its tag ends in "Menu", e.g. "lotteriesMenu").
+ *
+ * Citation: grouped into dropdowns with help from Claude (Anthropic), November 2026.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,41 +80,56 @@ fun MainScreen(
 ) {
     if (userProfile == null) return
 
-    val destinations = buildList {
-        add(MainDestination("Search for campsites", "CampsiteList", "campsiteSearch"))
+    val role = userProfile.userType.trim().lowercase()
+    val isAdmin = role == "admin"
+    val isOwner = role == "campsite owner"
 
-        if (userProfile.userType == "admin" || userProfile.userType == "campsite owner") {
-            add(MainDestination("Create Lottery", "CreateLotteryScreen", "createLotteryButton"))
-        }
-        if (userProfile.userType == "admin") {
-            add(MainDestination("View Profiles", "AdminProfilesView", "adminProfileBrowse"))
-            add(MainDestination("Review notification logs", "NotificationLogs", "reviewNotificationLogs"))
-        }
+    val groups = listOf(
+        MainGroup("Campsites", "campsitesMenu", buildList {
+            add(MainDestination("Search for campsites", "CampsiteList", "campsiteSearch"))
+            if (isOwner || isAdmin) {
+                add(MainDestination("View my campsites", "MyCampsiteList", "viewMyCampsites"))
+            }
+        }),
+        MainGroup("Lotteries", "lotteriesMenu", buildList {
+            add(MainDestination("My joined lotteries", "LotteryInformation", "viewLotteryInformation"))
+            if (isOwner || isAdmin) {
+                add(MainDestination("Create Lottery", "CreateLotteryScreen", "createLotteryButton"))
+            }
+            if (isOwner) {
+                add(MainDestination("My campsite lotteries", "MyCampsiteLotteries", "viewOwnedLotteries"))
+            }
+            if (isAdmin) {
+                add(MainDestination("All active lotteries", "AllActiveLotteries", "viewAllActiveLotteries"))
+            }
+        }),
+        MainGroup("Reservations", "reservationsMenu", buildList {
+            add(MainDestination("My Reservations", RESERVATIONS_ROUTE, "viewReservations"))
+            if (isAdmin) {
+                add(MainDestination("Manage all reservations", ADMIN_RESERVATIONS_ROUTE, "manageAllReservations"))
+            }
+        }),
+        MainGroup("Messages", "messagesMenu", listOf(
+            MainDestination("View Messages", "Messages", "viewMessages")
+        )),
+        MainGroup("Admin", "adminMenu", buildList {
+            if (isAdmin) {
+                add(MainDestination("View Profiles", "AdminProfilesView", "adminProfileBrowse"))
+                add(MainDestination("Review notification logs", "NotificationLogs", "reviewNotificationLogs"))
+            }
+        }),
+        MainGroup("Profile", "profileMenu", listOf(
+            MainDestination("Profile", "ProfileScreen", "ProfileScreen")
+        ))
+    ).filter { it.items.isNotEmpty() }
 
-        add(MainDestination("My joined lotteries", "LotteryInformation", "viewLotteryInformation"))
-        if (userProfile.userType.trim().equals("campsite owner", true)) {
-            add(MainDestination("My campsite lotteries", "MyCampsiteLotteries", "viewOwnedLotteries"))
-        }
-        if (userProfile.userType.trim().equals("admin", true)) {
-            add(MainDestination("All active lotteries", "AllActiveLotteries", "viewAllActiveLotteries"))
-        }
-
-        add(MainDestination("My Reservations", RESERVATIONS_ROUTE, "viewReservations"))
-        if (userProfile.userType.trim().equals("admin", true)) {
-            add(MainDestination("Manage all reservations", ADMIN_RESERVATIONS_ROUTE, "manageAllReservations"))
-        }
-        add(MainDestination("View Messages", "Messages", "viewMessages"))
-        if (userProfile.userType == "campsite owner" || userProfile.userType == "admin") {
-            add(MainDestination("View my campsites", "MyCampsiteList", "viewMyCampsites"))
-        }
-        add(MainDestination("Profile", "ProfileScreen", "ProfileScreen"))
+    val navigate: (String) -> Unit = { route ->
+        navController.navigate(route) { launchSingleTop = true }
     }
 
     Column(Modifier.fillMaxSize()) {
         IconButton(
-            onClick = {
-                navController.navigate(NOTIFICATIONS_ROUTE) { launchSingleTop = true }
-            },
+            onClick = { navigate(NOTIFICATIONS_ROUTE) },
             modifier = Modifier
                 .align(Alignment.End)
                 .padding(end = AppLayout.Small)
@@ -136,25 +177,95 @@ fun MainScreen(
                     ) {
                         ScanCampsiteButton(
                             onCampsiteFound = { name ->
-                                navController.navigate("$CAMPSITE_DETAILS_ROUTE/${Uri.encode(name)}") {
-                                    launchSingleTop = true
-                                }
+                                navigate("$CAMPSITE_DETAILS_ROUTE/${Uri.encode(name)}")
                             },
                             campsiteExists = findCampsite?.let { find -> { name: String -> find(name) != null } },
                             modifier = Modifier.weight(1f)
                         )
-                        destinations.forEach { destination ->
-                            Button(
-                                onClick = {
-                                    navController.navigate(destination.route) { launchSingleTop = true }
-                                },
-                                modifier = Modifier.weight(1f).testTag(destination.testTag)
-                            ) {
-                                Text(destination.label, textAlign = TextAlign.Center)
+
+                        groups.forEach { group ->
+                            val single = group.items.singleOrNull()
+                            if (single != null) {
+                                // One item: a plain button, no menu
+                                Button(
+                                    onClick = { navigate(single.route) },
+                                    modifier = Modifier.weight(1f).testTag(single.testTag)
+                                ) {
+                                    Text(single.label, textAlign = TextAlign.Center)
+                                }
+                            } else {
+                                DestinationMenu(
+                                    group = group,
+                                    onSelect = navigate,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
-
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A button that opens a dropdown of related destinations.
+ *
+ * The opened menu is as wide as the button and lists each destination as a regular
+ * button, so it looks like the rest of the main screen.
+ *
+ * @param group The destinations to list.
+ * @param onSelect Called with the chosen destination's route.
+ */
+@Composable
+private fun DestinationMenu(
+    group: MainGroup,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    // Width of the button, so the menu can match it
+    var buttonWidth by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+
+    Box(
+        modifier = modifier.onSizeChanged { size ->
+            buttonWidth = with(density) { size.width.toDp() }
+        }
+    ) {
+        Button(
+            onClick = { expanded = !expanded },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(group.testTag)
+        ) {
+            Text(group.label, textAlign = TextAlign.Center)
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = null,
+                // Points up while the menu is open
+                modifier = Modifier.rotate(if (expanded) 180f else 0f)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(buttonWidth),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            group.items.forEach { destination ->
+                Button(
+                    onClick = {
+                        expanded = false
+                        onSelect(destination.route)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppLayout.Small, vertical = AppLayout.Small / 2)
+                        .testTag(destination.testTag)
+                ) {
+                    Text(destination.label, textAlign = TextAlign.Center)
                 }
             }
         }

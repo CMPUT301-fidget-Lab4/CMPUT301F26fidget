@@ -102,8 +102,12 @@ class NotificationsNavigationTest {
         openInbox()
         pressBack()
 
+        // Owner lottery actions are grouped in the Lotteries dropdown on the dashboard.
+        compose.onNodeWithTag("lotteriesMenu").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("createLotteryButton").assertExists()
         compose.onNodeWithTag("viewOwnedLotteries").assertExists()
+        compose.onNodeWithTag("adminMenu").assertDoesNotExist()
         compose.onNodeWithTag("adminProfileBrowse").assertDoesNotExist()
     }
 
