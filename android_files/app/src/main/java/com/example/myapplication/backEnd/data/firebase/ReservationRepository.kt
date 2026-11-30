@@ -14,6 +14,9 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.firestore
 import java.time.LocalDateTime
+import com.example.myapplication.features.notification.buildReservationCancellation
+import com.example.myapplication.features.notification.buildReservationConfirmation
+import com.example.myapplication.features.notification.AppNotification
 
 /**
  * Reads and updates reservations in Firestore.
@@ -28,10 +31,19 @@ import java.time.LocalDateTime
  */
 class ReservationRepository(
     private val scheduleRepository: BookingScheduleRepository = BookingScheduleRepository(),
-    private val db: FirebaseFirestore = Firebase.firestore
+    private val db: FirebaseFirestore = Firebase.firestore,
+    notificationSender: NotificationRepository? = null
 ) {
 
     private val reservationRef = db.collection("reservations")
+
+    // Built on first use, so creating a ReservationRepository never touches the notifications collections.
+    private val notificationRepository by lazy { notificationSender ?: NotificationRepository(db) }
+
+    /** The reservation is already saved at this point, so a notification problem must not turn it into a failure. */
+    private fun notifyEntrant(notification: AppNotification) {
+        runCatching { notificationRepository.send(notification) }
+    }
 
 
     // ---------------------------------------------------------------
@@ -118,17 +130,33 @@ class ReservationRepository(
         end: LocalDateTime,
         occupancy: Int,
         onResult: (Boolean) -> Unit
-    ) = update(reservation.id, onResult) { tx, current ->
-        if (!isDocumentId(campsiteId)) return@update false
-        // Check the live campsite again on every retry, before staging any writes.
-        val campsite = tx.get(db.collection("campsites").document(campsiteId))
-        if (!campsite.exists()) return@update false
-        val currentOccupancy = campsite.getLong("occupancy") ?: return@update false
-        if (currentOccupancy !in 1L..Int.MAX_VALUE.toLong()) return@update false
-        updateBooking(tx, current) { schedule ->
-            current.reserve(schedule, campsiteId, start, end, currentOccupancy.toInt())
+    ) {
+        var address = ""   // set from the live campsite inside the transaction
+        update(reservation.id, onResult, onSaved = { saved ->
+                notifyEntrant(
+                    buildReservationConfirmation(
+                        entrantId = saved.entrantId,
+                        lotteryId = saved.lotteryId,
+                        campsiteName = campsiteId,
+                        checkIn = saved.bookingStartDate,
+                        checkOut = saved.bookingEndDate,
+                        address = address
+                    )
+                )
+        }) { tx, current ->
+            if (!isDocumentId(campsiteId)) return@update false
+            // Check the live campsite again on every retry, before staging any writes.
+            val campsite = tx.get(db.collection("campsites").document(campsiteId))
+            if (!campsite.exists()) return@update false
+            val currentOccupancy = campsite.getLong("occupancy") ?: return@update false
+            if (currentOccupancy !in 1L..Int.MAX_VALUE.toLong()) return@update false
+            address = campsite.getString("location.address").orEmpty()
+            updateBooking(tx, current) { schedule ->
+                current.reserve(schedule, campsiteId, start, end, currentOccupancy.toInt())
+            }
         }
     }
+
 
     /**
      * Entrant says no to their invitation.
@@ -146,7 +174,17 @@ class ReservationRepository(
     fun cancel(
         reservation: Reservation,
         onResult: (Boolean) -> Unit
-    ) = update(reservation.id, onResult) { tx, current ->
+    ) = update(reservation.id, onResult, onSaved = { saved ->
+        notifyEntrant(
+            buildReservationCancellation(
+                entrantId = saved.entrantId,
+                lotteryId = saved.lotteryId,
+                campsiteName = saved.campsiteId,
+                checkIn = saved.bookingStartDate,
+                checkOut = saved.bookingEndDate
+            )
+        )
+    }) { tx, current ->
         current.status == ReservationStatus.RESERVED &&
             updateBooking(tx, current) { schedule -> current.cancel(schedule) }
     }
@@ -187,7 +225,8 @@ class ReservationRepository(
     private fun update(
         reservationId: String,
         onResult: (Boolean) -> Unit,
-        action: (Transaction, Reservation) -> Boolean
+        onSaved: (Reservation) -> Unit = {},
+        action: (Transaction, Reservation) -> Boolean,
     ) {
         if (!isDocumentId(reservationId)) {
             onResult(false)
@@ -195,6 +234,7 @@ class ReservationRepository(
         }
 
         val reservationDoc = reservationRef.document(reservationId)
+        var savedReservation: Reservation? = null // copy from the run that committed
 
         db.runTransaction { tx ->
             val current = tx.get(reservationDoc)
@@ -204,6 +244,7 @@ class ReservationRepository(
 
             if (!action(tx, current)) return@runTransaction false
             tx.set(reservationDoc, current)
+            savedReservation = current
             true
         }
             .addOnSuccessListener { saved ->
@@ -212,6 +253,7 @@ class ReservationRepository(
                 // TODO(notifications): If saved, on owner/admin rejection notify the entrant and owner.
                 // TODO(notifications): If saved, on unreject notify the entrant and owner that the invitation is restored and dates must be selected again.
                 // Dispatch only after a successful commit, never inside the retried transaction.
+                if (saved) savedReservation?.let(onSaved)
                 onResult(saved)
             }
             .addOnFailureListener { onResult(false) }

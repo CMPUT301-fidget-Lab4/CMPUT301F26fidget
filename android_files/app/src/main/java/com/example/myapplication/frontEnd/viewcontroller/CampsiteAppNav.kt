@@ -40,6 +40,7 @@ import com.example.myapplication.frontEnd.screens.MessageViews.ConversationListS
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
 import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationLogScreen
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
@@ -208,6 +209,15 @@ fun CampsiteApp(
                 notificationRepository = notificationRepository,
                 previews = notificationPreviews,
                 onOpenConversation = openConversation
+            )
+        }
+
+        composable("NotificationLogs") {
+            NotificationLogScreen(
+                user = currentProfile,
+                users = users,
+                notificationRepository = notificationRepository,
+                onBack = goBack
             )
         }
 

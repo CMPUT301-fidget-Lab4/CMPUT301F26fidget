@@ -59,6 +59,7 @@ fun MainScreen(
         }
         if (userProfile.userType == "admin") {
             add(MainDestination("View Profiles", "AdminProfilesView", "adminProfileBrowse"))
+            add(MainDestination("Review notification logs", "NotificationLogs", "reviewNotificationLogs"))
         }
 
         add(MainDestination("My joined lotteries", "LotteryInformation", "viewLotteryInformation"))

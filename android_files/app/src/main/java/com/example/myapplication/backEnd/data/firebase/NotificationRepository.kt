@@ -14,6 +14,7 @@ import com.example.myapplication.features.notification.WAITLIST_NOTIFICATIONS
 import com.example.myapplication.features.notification.WAITLIST_NOTIFICATION_TYPE
 import com.example.myapplication.features.notification.buildResultNotifications
 import android.util.Log
+import com.example.myapplication.features.notification.mergeNotificationLogs
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.DocumentReference
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import com.google.firebase.firestore.ListenerRegistration
 
 private const val TAG = "LotteryNotifications"
 private const val RETRY_DELAY_MS = 5_000L
@@ -239,6 +241,66 @@ class NotificationRepository(
             remainingAfterCommit.isNotEmpty()
         }
 
+    /** Saves one notification under a new id. */
+    fun send(notification: AppNotification, onResult: (Boolean) -> Unit = {}) {
+        val doc = notifications.document()
+        doc.set(notification.copy(id = doc.id))
+            .addOnSuccessListener { onResult(true) }
+            .addOnFailureListener { onResult(false) }
+    }
+
+    /**
+     * The 200 most recent notifications for the admin log, newest first: system notifications
+     * plus waitlist messages from owners. Private conversation messages are not included.
+     * Firestore rules must let admins read both collections.
+     */
+    fun listenForLogs(
+        onError: (Exception) -> Unit,
+        onChange: (List<AppNotification>) -> Unit
+    ): ListenerRegistration {
+        var system = emptyList<AppNotification>()
+        var waitlist = emptyList<AppNotification>()
+        fun publish() = onChange(mergeNotificationLogs(system, waitlist))
+
+        val systemRegistration = notifications
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error)
+                    return@addSnapshotListener
+                }
+                system = snapshot?.documents.orEmpty().mapNotNull { document ->
+                    try {
+                        document.toObject(AppNotification::class.java)?.copy(id = document.id)
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                }
+                publish()
+            }
+
+        val waitlistRegistration = db.collection(WAITLIST_NOTIFICATIONS)
+            .orderBy("sentAt", Query.Direction.DESCENDING).limit(200)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    onError(error)
+                    return@addSnapshotListener
+                }
+                waitlist = snapshot?.documents.orEmpty().mapNotNull { document ->
+                    try {
+                        document.waitlistNotification()?.copy(id = "waitlist_${document.id}")
+                    } catch (_: RuntimeException) {
+                        null
+                    }
+                }
+                publish()
+            }
+
+        return ListenerRegistration {
+            systemRegistration.remove()
+            waitlistRegistration.remove()
+        }
+    }
     /**
      * One lifecycle-bound subscription feeds received notifications and optional device alerts.
      * A disabled presenter leaves the persisted results available in the inbox.

@@ -1,8 +1,12 @@
 package com.example.myapplication.features.notification
 
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import com.google.firebase.firestore.Exclude
-
 internal const val PROFILE_CLEANUP_NOTIFICATION_TYPE = "PROFILE_CLEANUP"
+internal const val RESERVATION_CONFIRMED_NOTIFICATION_TYPE = "RESERVATION_CONFIRMED"
+internal const val RESERVATION_CANCELLED_NOTIFICATION_TYPE = "RESERVATION_CANCELLED"
 internal const val WAITLIST_NOTIFICATION_TYPE = "WAITLIST_MESSAGE"
 internal const val MESSAGE_NOTIFICATION_TYPE = "RESERVATION_MESSAGE"
 internal const val MAX_WAITLIST_NOTIFICATION_LENGTH = 2000
@@ -22,6 +26,8 @@ data class AppNotification(
     internal fun displayTitle(): String = when (type) {
         "WIN" -> "You won!"
         PROFILE_CLEANUP_NOTIFICATION_TYPE -> "Campsite and lottery update"
+        RESERVATION_CONFIRMED_NOTIFICATION_TYPE -> "Reservation confirmed"
+        RESERVATION_CANCELLED_NOTIFICATION_TYPE -> "Reservation cancelled"
         WAITLIST_NOTIFICATION_TYPE -> "Waitlist update"
         MESSAGE_NOTIFICATION_TYPE -> "New message"
         else -> "Lottery result"
@@ -43,6 +49,49 @@ fun buildResultNotifications(
     )
     return winners.map { make(it, "WIN", "You won the lottery for $campsiteName! Check your invitations.") } +
             losers.map { make(it, "LOSE", "You weren't selected in the lottery for $campsiteName.") }
+}
+
+private val stayDateFormat = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.CANADA)
+
+/** Tells the entrant their reservation is booked, with the dates and the campsite's address. */
+fun buildReservationConfirmation(
+    entrantId: String,
+    lotteryId: String,
+    campsiteName: String,
+    checkIn: LocalDateTime?,
+    checkOut: LocalDateTime?,
+    address: String
+): AppNotification {
+    val dates = if (checkIn != null && checkOut != null) {
+        " Check-in: ${checkIn.format(stayDateFormat)}. Check-out: ${checkOut.format(stayDateFormat)}."
+    } else ""
+    val where = if (address.isBlank()) "" else " Address: $address."
+    return AppNotification(
+        userId = entrantId,
+        lotteryId = lotteryId,
+        type = RESERVATION_CONFIRMED_NOTIFICATION_TYPE,
+        message = "Your reservation at $campsiteName is booked.$dates$where"
+    )
+}
+
+/** Tells the entrant their reservation was cancelled. */
+fun buildReservationCancellation(
+    entrantId: String,
+    lotteryId: String,
+    campsiteName: String,
+    checkIn: LocalDateTime?,
+    checkOut: LocalDateTime?
+): AppNotification {
+    val place = campsiteName.takeIf { it.isNotBlank() }?.let { " at $it" }.orEmpty()
+    val dates = if (checkIn != null && checkOut != null) {
+        " (${checkIn.format(stayDateFormat)} to ${checkOut.format(stayDateFormat)})"
+    } else ""
+    return AppNotification(
+        userId = entrantId,
+        lotteryId = lotteryId,
+        type = RESERVATION_CANCELLED_NOTIFICATION_TYPE,
+        message = "Your reservation$place$dates was cancelled."
+    )
 }
 
 /**
@@ -75,3 +124,11 @@ data class SentNotificationHistory(
     val loadFailed: Boolean = false,
     val fromCache: Boolean = false
 )
+
+/** Combines notification sources into one log, newest first, keeping at most [limit]. */
+/** this is really just for testing */
+fun mergeNotificationLogs(
+    vararg sources: List<AppNotification>,
+    limit: Int = 200
+): List<AppNotification> =
+    sources.flatMap { it }.sortedByDescending { it.createdAt }.take(limit)
