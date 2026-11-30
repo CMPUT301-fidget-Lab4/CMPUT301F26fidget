@@ -1,4 +1,4 @@
-package com.example.myapplication.frontEnd.screens.profileViews
+package com.example.myapplication.frontEnd.screens.ProfileViews
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,6 +63,15 @@ fun AdminProfilesView(
                         HorizontalDivider()
                 }
             }
+        }
+
+        Button(
+            onClick = {
+                navController.navigate("AdminImageView")
+            },
+            modifier = Modifier.testTag("AdminImageViewNav")
+        ) {
+            Text("Browse Entrant Images")
         }
 
         Button(
