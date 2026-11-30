@@ -579,7 +579,7 @@ class CampsiteDetailsTests {
     fun delete_Campsite() {
         showScreen(makeCampsite(), adminTestUser)
 
-        composeTestRule.onNodeWithTag("deleteCampsiteButton").performClick()
+        composeTestRule.onNodeWithTag("deleteCampsiteButton").performScrollTo().performClick()
 
         composeTestRule.onNodeWithTag("confirmDeleteCampsite").performClick()
 
@@ -593,7 +593,7 @@ class CampsiteDetailsTests {
 
         showScreen(makeCampsite(), adminTestUser)
 
-        composeTestRule.onNodeWithTag("deleteCampsiteButton").performClick()
+        composeTestRule.onNodeWithTag("deleteCampsiteButton").performScrollTo().performClick()
 
         composeTestRule.onNodeWithTag("cancelCampsiteDelete").performClick()
 
