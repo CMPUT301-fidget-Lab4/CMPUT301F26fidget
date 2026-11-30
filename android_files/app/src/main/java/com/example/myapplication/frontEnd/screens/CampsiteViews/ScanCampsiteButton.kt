@@ -1,7 +1,14 @@
 package com.example.myapplication.frontEnd.screens.campsiteViews
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,12 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import com.example.myapplication.features.campsite.CampsiteScanResult
 import com.example.myapplication.features.campsite.resolveCampsiteScan
+import com.example.myapplication.frontEnd.theme.AppIcons
 import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
-import androidx.activity.compose.rememberLauncherForActivityResult
 
 /**
  * A button that scans a campsite's QR code and opens its details (US 01.12.01).
@@ -77,9 +85,17 @@ fun ScanCampsiteButton(
                         .setOrientationLocked(false)
                 )
             },
-            modifier = Modifier.testTag("scanCampsiteButton")
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("scanCampsiteButton")
         ) {
-            Text("Scan campsite QR code")
+            Icon(
+                AppIcons.QrCode,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize)
+            )
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Scan campsite QR code", textAlign = TextAlign.Center)
         }
 
         errorMessage?.let {
