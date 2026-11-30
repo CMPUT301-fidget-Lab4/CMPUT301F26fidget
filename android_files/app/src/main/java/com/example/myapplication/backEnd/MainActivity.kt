@@ -10,6 +10,7 @@ import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
 import com.example.myapplication.backEnd.firebaseRepositories.BookingScheduleRepository
 import com.example.myapplication.backEnd.firebaseRepositories.CampsiteRepository
+import com.example.myapplication.backEnd.firebaseRepositories.ImageRepository
 import com.example.myapplication.backEnd.firebaseRepositories.LotteryRepository
 import com.example.myapplication.backEnd.firebaseRepositories.NotificationRepository
 import com.example.myapplication.backEnd.firebaseRepositories.ReservationRepository
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
         val scheduleRepository = BookingScheduleRepository()
         val reservationRepository = ReservationRepository(scheduleRepository)
         val userRepository = UserRepository(currentDeviceID)
+        val imageRepository = ImageRepository()
         val notificationRepository = NotificationRepository()
         val messageRepository = MessageRepository()
         lateinit var campsiteRepository: CampsiteRepository
@@ -57,7 +59,10 @@ class MainActivity : ComponentActivity() {
                     scheduleRepository = scheduleRepository,
                     lotteryRepository = lotteryRepository,
                     notificationRepository = notificationRepository,
-                    messageRepository = messageRepository
+                    messageRepository = messageRepository,
+                    entrantsWithImage = userRepository.entrantWithImages,
+                    deleteImage = userRepository::deleteImage,
+                    updateImage = userRepository::updateImage
                 )
             }
         }

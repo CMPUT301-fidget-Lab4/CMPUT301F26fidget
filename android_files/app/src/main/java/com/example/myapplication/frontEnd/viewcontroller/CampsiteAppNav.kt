@@ -1,6 +1,7 @@
 package com.example.myapplication.frontEnd.viewcontroller
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.runtime.Composable
@@ -27,19 +28,21 @@ import com.example.myapplication.frontEnd.screens.campsiteViews.RegisterCampsite
 import com.example.myapplication.frontEnd.screens.mainViews.HomeScreen
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
 import com.example.myapplication.frontEnd.screens.mainViews.Signup
-import com.example.myapplication.frontEnd.screens.profileViews.AdminProfilesView
-import com.example.myapplication.frontEnd.screens.profileViews.ProfileScreen
+import com.example.myapplication.frontEnd.screens.ProfileViews.AdminProfilesView
+import com.example.myapplication.frontEnd.screens.ProfileViews.ProfileScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationListScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
+import com.example.myapplication.frontEnd.screens.ProfileViews.AdminImageView
+import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun CampsiteApp(
     user: User?,
     users: List<User>,
-    onAddUser: (User) -> Unit,
-    onDeleteUser: (User) -> com.google.android.gms.tasks.Task<Void>,
+    onAddUser: (User, Uri?) -> Task<Void>,
+    onDeleteUser: (User) -> Task<Void>,
     onUpdateUser: (User, User) -> Unit,
     findUser: (String) -> User?,
     getAndroidId: (Context) -> String,
@@ -52,8 +55,11 @@ fun CampsiteApp(
     scheduleRepository: BookingScheduleRepository,
     lotteryRepository: LotteryRepository,
     notificationRepository: NotificationRepository,
-    messageRepository: MessageRepository
-)  {
+    messageRepository: MessageRepository,
+    entrantsWithImage: List<User>,
+    deleteImage: (User) -> Task<Void>,
+    updateImage: (User, Uri) -> Task<User>
+) {
 
     val navController = rememberNavController()
 
@@ -69,14 +75,7 @@ fun CampsiteApp(
         composable("Signup") { Signup(navController, onAddUser, getAndroidId) }
         composable("MainScreen") { MainScreen(navController, user) }
         composable("AdminProfilesView") { AdminProfilesView(navController, users, onDeleteUser) }
-        composable("ProfileScreen") {
-            ProfileScreen(
-                navController,
-                user,
-                onUpdateUser,
-                onDeleteUser
-            )
-        }
+        composable("ProfileScreen") { ProfileScreen(navController, user, onUpdateUser, onDeleteUser, deleteImage, updateImage) }
         composable("CampsiteList") {
             CampsiteListScreen(
                 navController,
@@ -155,6 +154,10 @@ fun CampsiteApp(
         }
         composable("MessageLog") {
             MessageLogScreen(navController, user, findUser, messageRepository)
+        }
+
+        composable("AdminImageView") {
+            AdminImageView(navController, entrantsWithImage, deleteImage)
         }
     }
 }
