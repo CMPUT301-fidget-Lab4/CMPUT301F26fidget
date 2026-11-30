@@ -18,6 +18,8 @@ import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedbackState
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.Tasks
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.tasks.await
@@ -86,6 +88,17 @@ internal class CampsiteController(
 
     /** Looks up the selected campsite by its name, which is also its document ID. */
     fun findCampsite(name: String): Campsite? = campsiteRepository.findCampsite(name)
+
+    /**
+     * Delete campsite
+     */
+    fun deleteCampsite(name: String, user: User?): Task<Void> {
+        val campsite = findCampsite(name)
+        if (campsite == null || !isAdmin(user)) {
+            return Tasks.forException(IllegalStateException("Only admins can delete campsites."))
+        }
+        return campsiteRepository.deleteCampsite(campsite)
+    }
 
     /** Supplies the current undrawn lottery summary for a campsite row. */
     fun currentLottery(campsite: Campsite): Lottery? = LotteryRepository.currentCampsiteLottery(campsite)

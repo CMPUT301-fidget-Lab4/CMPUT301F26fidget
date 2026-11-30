@@ -174,7 +174,8 @@ private fun CampsiteFlow(
                 user = user,
                 controller = controller,
                 onBack = returnToList,
-                onEditCampsite = { step = CampsiteStep.EDIT }
+                onEditCampsite = { step = CampsiteStep.EDIT },
+                onDeleted = returnToList
             )
         }
         CampsiteStep.EDIT -> EditCampsiteStep(campsiteName, user, controller, returnToDetails)
@@ -194,8 +195,12 @@ internal fun CampsiteDetailsStep(
     user: User?,
     controller: CampsiteController,
     onBack: () -> Unit,
-    onEditCampsite: (String) -> Unit = {}
+    onEditCampsite: (String) -> Unit = {},
+    onDeleted: () -> Unit = {}
 ) {
+
+    var deleteError by remember(campsiteName) { mutableStateOf<String?>(null) }
+
     val snapshot by controller.snapshots.collectAsState()
     val lotterySnapshot = controller.lotterySnapshots?.collectAsState()?.value
     val (campsite, waitlist, canEdit) = controller.detailsState(snapshot, lotterySnapshot, campsiteName, user)
@@ -208,6 +213,12 @@ internal fun CampsiteDetailsStep(
         campsite = campsite,
         waitlist = waitlist,
         onBack = onBack,
+        onDelete = {
+                controller.deleteCampsite(campsiteName, user).addOnCompleteListener { task ->
+                    if (task.isSuccessful) onDeleted() else deleteError = "Could not delete the campsite. Try again."
+                }
+            },
+        currentUser = user,
         onWaitlistAction = { action -> controller.changeWaitlist(action, campsiteName, user, waitlist?.lotteryId) },
         onEdit = if (canEdit) { { onEditCampsite(campsiteName) } } else null,
         onPhotoChosen = if (canEdit) { { photo -> controller.updatePhoto(campsiteName, user, photo) } } else null,

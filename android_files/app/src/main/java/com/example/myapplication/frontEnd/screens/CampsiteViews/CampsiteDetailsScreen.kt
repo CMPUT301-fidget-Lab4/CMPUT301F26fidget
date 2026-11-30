@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +40,10 @@ import com.example.myapplication.frontEnd.theme.AppLayout
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistAction
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistState
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistStatus
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.example.myapplication.features.profile.User
 
 /**
  * Displays the campsite selected from either list. The route supplies [campsite] and the actions
@@ -58,8 +66,13 @@ internal fun CampsiteDetailsScreen(
     onWaitlistAction: (CampsiteWaitlistAction) -> Unit,
     feedback: (@Composable () -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
-    onPhotoChosen: ((String) -> Unit)? = null
+    onPhotoChosen: ((String) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+    currentUser: User?
 ) = AdaptiveContent {
+
+    var showDeleteWarning by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -74,7 +87,9 @@ internal fun CampsiteDetailsScreen(
                 text = "Campsite not found",
                 modifier = Modifier.testTag("campsiteNotFound")
             )
-        } else {
+        }
+
+        else {
 
             CampsiteDetails(campsite, onEdit, onPhotoChosen)
             feedback?.invoke()
@@ -85,6 +100,32 @@ internal fun CampsiteDetailsScreen(
 
             Spacer(modifier = Modifier.height(AppLayout.Medium))
             CampsiteQrCode(campsite.name)
+
+            if (currentUser != null && currentUser.userType == "admin") {
+                if (onDelete != null) {
+                    Spacer(Modifier.height(AppLayout.Medium))
+                    Button(onClick = { showDeleteWarning = true }, modifier = Modifier.testTag("deleteCampsiteButton"),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White)) {
+                        Text("Delete Campsite")
+                    }
+                }
+                if (showDeleteWarning) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteWarning = false },
+                        title = { Text("Delete Campsite?") },
+                        text = { Text("This action cannot be undone.") },
+                        confirmButton = {
+                            TextButton(onClick = { showDeleteWarning = false; onDelete?.invoke() },
+                                modifier = Modifier.testTag("confirmDeleteCampsite")) { Text("Confirm") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDeleteWarning = false },
+                                modifier = Modifier.testTag("cancelCampsiteDelete")) { Text("Cancel") }
+                        }
+                    )
+                }
+
+            }
         }
 
         Spacer(modifier = Modifier.height(AppLayout.Medium))
