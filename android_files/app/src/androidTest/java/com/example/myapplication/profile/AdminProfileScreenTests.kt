@@ -64,7 +64,11 @@ class AdminProfileScreenTests {
                     AdminProfilesView(
                         navController = navController,
                         users = usersList,
-                        onDeleteUser = { selectedUser -> usersList.remove(selectedUser); com.google.android.gms.tasks.Tasks.forResult<Void>(null) }
+                        onDeleteUser = { selectedUser ->
+                            usersList.remove(selectedUser); com.google.android.gms.tasks.Tasks.forResult<Void>(
+                            null
+                        )
+                        }
                     )
                 }
             }
@@ -83,6 +87,9 @@ class AdminProfileScreenTests {
             .assertExists()
     }
 
+    /**
+     * Test navigation from profiles view to main screen behaves as intended.
+     */
     @Test
     fun adminProfileView_navigation() {
         openAdminProfiles()
@@ -94,11 +101,15 @@ class AdminProfileScreenTests {
             .assertExists()
     }
 
+    /**
+     * Verifies non-admin users are displayed as intend. Including, name, user type, email, and phone
+     * number.
+     */
     @Test
     fun adminProfileView_profileDisplay() {
         openAdminProfiles()
 
-        for (user in listOf(testUser1, testUser2, adminUser)) {
+        for (user in listOf(testUser1, testUser2)) {
             // LazyColumn items may not be composed until scrolled into view.
             composeTestRule.onNodeWithTag("adminProfilesList")
                 .performScrollToNode(hasText("Name: ${user.name}"))
@@ -110,6 +121,9 @@ class AdminProfileScreenTests {
         }
     }
 
+    /**
+     * Verify deleting a user behaves as intended, the user object is no longer listed.
+     */
     @Test
     fun adminProfileView_deleteUser_displayUpdate() {
         openAdminProfiles()
@@ -129,6 +143,9 @@ class AdminProfileScreenTests {
             .assertDoesNotExist()
     }
 
+    /**
+     * Verify canceling delete works as intended. User is still displayed after delete is canceled.
+     */
     @Test
     fun adminProfileView_cancelDeleteUser_displayUpdate() {
         openAdminProfiles()
@@ -146,5 +163,29 @@ class AdminProfileScreenTests {
         }
         composeTestRule.onNodeWithTag("test1-device-id delete")
             .assertExists()
+    }
+
+    /**
+     * Verifies that the user type filtering works as intended. When entrant button is clicked,
+     * campsite owners are displayed but not entrants.
+     */
+    @Test
+    fun adminProfileView_filterEntrantUser() {
+        openAdminProfiles()
+
+        composeTestRule.onNodeWithTag("entrantsDisplayFilter").performClick()
+        // LazyColumn items may not be composed until scrolled into view.
+        composeTestRule.onNodeWithTag("adminProfilesList")
+            .performScrollToNode(hasText("Name: ${testUser2.name}"))
+
+        composeTestRule.onNodeWithText("Name: ${testUser2.name}").assertExists()
+        composeTestRule.onNodeWithText("Type: ${testUser2.userType}").assertExists()
+        composeTestRule.onNodeWithText("Email: ${testUser2.email}").assertExists()
+        composeTestRule.onNodeWithText("Phone: ${testUser2.phoneNumber}").assertExists()
+
+        composeTestRule.onNodeWithText("Name: ${testUser1.name}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Type: ${testUser1.userType}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Email: ${testUser1.email}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Phone: ${testUser1.phoneNumber}").assertDoesNotExist()
     }
 }
