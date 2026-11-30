@@ -3,9 +3,12 @@ package com.example.myapplication.frontEnd.screens.profileViews
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
@@ -32,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 
 /**
@@ -49,6 +55,13 @@ fun AdminProfilesView(
     var deleting by remember { mutableStateOf(false) }
     var deletionError by remember { mutableStateOf<String?>(null) }
 
+    var displayEntrants by remember { mutableStateOf(true) }
+    var displayCampsiteOwners by remember { mutableStateOf(true) }
+    val displayUserTypes = listOfNotNull(
+        "entrant".takeIf { displayEntrants },
+        "campsite owner".takeIf { displayCampsiteOwners }
+    )
+
     AdaptiveContent {
         Column(
             modifier = Modifier
@@ -57,6 +70,33 @@ fun AdminProfilesView(
             verticalArrangement = Arrangement.spacedBy(AppLayout.Small),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+
+            Row(modifier = Modifier.fillMaxWidth()){
+                Button(
+                    onClick = { displayEntrants = !displayEntrants },
+                    colors = if (displayEntrants) ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) else ButtonDefaults.buttonColors(),
+                    modifier = Modifier.width(150.dp).height(35.dp).testTag("entrantsDisplayFilter")
+                ) {
+                    Text("Display Entrants")
+                }
+
+                Spacer(modifier = Modifier.width(5.dp))
+
+                Button(
+                    onClick = { displayCampsiteOwners = !displayCampsiteOwners },
+                    colors = if (displayCampsiteOwners) ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) else ButtonDefaults.buttonColors(),
+                    modifier = Modifier.width(210.dp).height(35.dp).testTag("campsiteOwnerDisplayFilter")
+                ) {
+                    Text("Display Campsite Owners")
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -64,7 +104,10 @@ fun AdminProfilesView(
                     .testTag("adminProfilesList")
             ) {
                 itemsIndexed(users) { index, user ->
-                    ProfileRow(user = user, onDeleteClick = { userToDelete = user })
+
+                    if (user.userType in displayUserTypes){
+                        ProfileRow(user = user, onDeleteClick = { userToDelete = user })
+                    }
 
                     if (index < users.lastIndex) {
                         HorizontalDivider()
