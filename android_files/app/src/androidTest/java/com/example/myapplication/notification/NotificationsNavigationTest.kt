@@ -43,6 +43,7 @@ import com.example.myapplication.data.firebase.MessageRepository
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.example.myapplication.data.firebase.ReservationRepository
 import com.example.myapplication.data.firebase.UserRepository
+import com.example.myapplication.data.firebase.UserSnapshot
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteApp
@@ -295,15 +296,23 @@ class NotificationsNavigationTest {
                 }
             }
         }
+        val users = listOfNotNull(user) + recipients
         MyApplicationTheme(dynamicColor = false) {
             CampsiteApp(
                 user = user,
-                users = listOfNotNull(user) + recipients,
+                users = users,
                 onAddUser = {},
                 onDeleteUser = { error("No profile writes in this fixture") },
                 onUpdateUser = { _, _ -> error("No profile writes in this fixture") },
                 findUser = { id -> user?.takeIf { it.deviceID == id } },
-                userRepository = remember { mockk<UserRepository>(relaxed = true) },
+                userRepository = remember(users) {
+                    mockk<UserRepository>(relaxed = true).also { repository ->
+                        every { repository.userSnapshots } returns MutableStateFlow(
+                            UserSnapshot(users.associateBy { it.deviceID }, profile.deviceID)
+                        )
+                        every { repository.getAllActiveLotteryWaitlists(any(), any()) } returns emptyList()
+                    }
+                },
                 getAndroidId = { profile.deviceID },
                 authState = auth,
                 campsiteRepository = remember {
