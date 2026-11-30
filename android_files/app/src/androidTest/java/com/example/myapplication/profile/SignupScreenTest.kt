@@ -288,4 +288,71 @@ class SignupScreenTest {
             Assert.assertNull(navController.previousBackStackEntry)
         }
     }
+
+    /** Fills in valid entrant details without submitting. */
+    private fun fillEntrantDetails() {
+        goToSignup()
+        composeTestRule.onNodeWithTag("entrantButton").performScrollTo().performClick()
+        enterText("nameTextField", "Test User")
+        enterText("emailTextField", "testuser@ualberta.ca")
+        enterText("phoneNumberTextField", "1234567890")
+        composeTestRule.waitForIdle()
+    }
+
+    /**
+     * TEST 3:
+     *
+     * Verifies that the signup form offers a profile image picker.
+     */
+    @Test
+    fun signup_showsProfileImagePicker() {
+        goToSignup()
+
+        composeTestRule.onNodeWithTag("chooseProfileImage").performScrollTo().assertExists()
+        composeTestRule.onNodeWithTag("profileImagePlaceholder").assertExists()
+    }
+
+    /**
+     * TEST 4:
+     *
+     * Verifies that an entrant without an image is asked to confirm, and that
+     * choosing "Add Image" keeps them on signup without creating a user.
+     */
+    @Test
+    fun signup_entrantWithoutImage_cancelStaysOnSignup() {
+        fillEntrantDetails()
+        submitSignup()
+
+        composeTestRule.onNodeWithText("Continue without a profile image?").assertExists()
+        composeTestRule.onNodeWithTag("cancelNoProfileImage").performClick()
+
+        composeTestRule.onNodeWithText("Continue without a profile image?").assertDoesNotExist()
+        composeTestRule.runOnIdle {
+            Assert.assertNull(createdUser)
+            Assert.assertEquals("Signup", navController.currentDestination?.route)
+        }
+    }
+
+    /**
+     * TEST 5:
+     *
+     * Verifies that an entrant who confirms continuing without an image
+     * is created with no image and reaches MainScreen.
+     */
+    @Test
+    fun signup_entrantWithoutImage_confirmCreatesUser() {
+        fillEntrantDetails()
+        submitSignup()
+
+        composeTestRule.onNodeWithTag("confirmNoProfileImage").performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            composeTestRule.onAllNodesWithText("Welcome Test User!").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.runOnIdle {
+            val user = requireNotNull(createdUser)
+            Assert.assertEquals("entrant", user.userType)
+            Assert.assertEquals("", user.profileImage)
+        }
+    }
 }
