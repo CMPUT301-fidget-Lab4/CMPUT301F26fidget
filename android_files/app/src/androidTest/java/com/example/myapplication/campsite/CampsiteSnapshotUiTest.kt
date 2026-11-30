@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasImeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.input.ImeAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.myapplication.core.datetime.AlbertaTime
@@ -25,6 +27,7 @@ import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.campsite.CampsiteLocation
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteRoute
 import com.google.firebase.firestore.CollectionReference
@@ -32,6 +35,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.GeoPoint
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
@@ -62,6 +66,21 @@ class CampsiteSnapshotUiTest {
 
             compose.runOnIdle { fixture.campsite(4) }
             rowText("campsiteCapacity").assertTextEquals("Campsite capacity: 4 people")
+            compose.onNodeWithTag("campsiteRow_$OTHER_CAMPSITE_ID").assertDoesNotExist()
+            listNode("registerNewCampsite").assertExists()
+            listNode("campsiteSearchQuery").performTextReplacement("Lake")
+            compose.onNodeWithText("No campsites match your search.").assertExists()
+            listNode("clearCampsiteSearch").performClick()
+
+            listNode("campsiteSearchMap").performClick()
+            compose.onNodeWithTag("campsiteMapPin_$OTHER_CAMPSITE_ID").assertDoesNotExist()
+            compose.onNodeWithTag("registerNewCampsite").assertExists()
+            compose.onNodeWithTag("campsiteMapPin_$CAMPSITE_ID").performClick()
+            compose.onNodeWithTag("campsiteMapOpenDetails").performClick()
+            compose.onNodeWithTag("campsiteDetailsOccupancy").assertTextEquals("4")
+            compose.onNodeWithTag("returnFromCampsiteDetails").performScrollTo().performClick()
+            compose.onNodeWithTag("campsiteSearchList").performClick()
+
             compose.runOnIdle { fixture.campsite(6) }
             rowText("campsiteCapacity").assertTextEquals("Campsite capacity: 6 people")
 
@@ -82,19 +101,20 @@ class CampsiteSnapshotUiTest {
             compose.onNodeWithText("No active lottery", useUnmergedTree = true).assertExists()
 
             val date = LocalDate.of(2035, 1, 7)
-            listNode("filterDate").performClick()
+            listNode("searchFilters").performClick()
+            compose.onNodeWithTag("searchFirstNight").performScrollTo().performClick()
             selectDate(date)
-            listNode("filterApply").performClick()
+            compose.onNodeWithTag("applySearchFilters").performClick()
             val checking = "Checking date availability. Showing matches without date filtering."
             scrollListTo(hasText(checking))
             compose.onNodeWithText(checking).assertExists()
 
             compose.runOnIdle { fixture.schedule(date.minusDays(1), date.plusDays(2)) }
-            scrollListTo(hasText("Displaying 1 campsites"))
+            scrollListTo(hasText("Displaying 1 campsite"))
             listNode("campsiteRow_$CAMPSITE_ID").assertExists()
 
             compose.runOnIdle { fixture.schedule(date.plusDays(2), date.plusDays(5)) }
-            scrollListTo(hasText("Displaying 0 campsites"))
+            scrollListTo(hasText("No campsites with availability for these dates match your search."))
             compose.onNodeWithTag("campsiteRow_$CAMPSITE_ID").assertDoesNotExist()
         }
     }
@@ -110,7 +130,8 @@ class CampsiteSnapshotUiTest {
         val pattern = DateFormat.getBestDateTimePattern(locale, "yMd")
             .replace(Regex("y+"), "yyyy").replace(Regex("M+"), "MM").replace(Regex("d+"), "dd")
         val dateDigits = date.format(DateTimeFormatter.ofPattern(pattern, locale)).filter(Char::isDigit)
-        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+        val dateInput = hasSetTextAction() and hasImeAction(ImeAction.Done) and hasAnyAncestor(isDialog())
+        compose.onNode(dateInput, useUnmergedTree = true)
             .performTextReplacement(dateDigits)
         compose.onNodeWithText("OK").performScrollTo().performClick()
     }
@@ -159,13 +180,22 @@ class CampsiteSnapshotUiTest {
         }
 
         fun campsite(occupancy: Int) {
-            val model = Campsite(name = CAMPSITE_ID, ownerID = OWNER_ID, occupancy = occupancy)
-            val document = mockk<DocumentSnapshot> {
-                every { id } returns CAMPSITE_ID
+            val own = Campsite(
+                name = CAMPSITE_ID, ownerID = OWNER_ID, occupancy = occupancy,
+                location = CampsiteLocation("Canmore, AB", GeoPoint(51.1, -115.4))
+            )
+            val other = Campsite(
+                name = OTHER_CAMPSITE_ID, ownerID = "other-owner", occupancy = 4,
+                location = CampsiteLocation("Calgary, AB", GeoPoint(51.0, -114.1))
+            )
+            campsiteListener.onEvent(snapshot(campsiteDocument(own), campsiteDocument(other)), null)
+        }
+
+        private fun campsiteDocument(model: Campsite): DocumentSnapshot =
+            mockk {
+                every { id } returns model.name
                 every { toObject(Campsite::class.java) } returns model
             }
-            campsiteListener.onEvent(snapshot(document), null)
-        }
 
         fun lottery(waitlistCount: Int, drawn: Boolean = false) {
             val now = LocalDateTime.now(AlbertaTime.zone)
@@ -207,13 +237,13 @@ class CampsiteSnapshotUiTest {
             return document
         }
 
-        private fun snapshot(document: DocumentSnapshot): QuerySnapshot {
+        private fun snapshot(vararg entries: DocumentSnapshot): QuerySnapshot {
             val snapshotMetadata = mockk<SnapshotMetadata> {
                 every { isFromCache } returns false
                 every { hasPendingWrites() } returns false
             }
             return mockk {
-                every { documents } returns listOf(document)
+                every { documents } returns entries.toList()
                 every { metadata } returns snapshotMetadata
             }
         }
@@ -226,6 +256,7 @@ class CampsiteSnapshotUiTest {
 
     companion object {
         private const val CAMPSITE_ID = "Pine Ridge"
+        private const val OTHER_CAMPSITE_ID = "Lake View"
         private const val OWNER_ID = "owner"
         private const val LOTTERY_ID = "lottery"
     }

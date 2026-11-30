@@ -147,7 +147,7 @@ class LotteryInformationScreenTests {
         compose.setContent { app(profile, emptyList(), sites = sites) }
 
         node("viewMyCampsites").performScrollTo().performClick()
-        compose.onNodeWithText("Displaying 1 campsites").assertExists()
+        compose.onNodeWithText("Displaying 1 campsite").assertExists()
         val rowTag = "campsiteRow_${site.name}"
         node("campsiteListScroll").performScrollToNode(hasTestTag(rowTag))
         node(rowTag).performClick()
