@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Decodes a Base64 profile image off the main thread. Holds null while decoding or when [image] is empty. */
+@Composable
+internal fun rememberProfileBitmap(image: String): State<ImageBitmap?> = key(image) {
+    produceState<ImageBitmap?>(null) {
+        if (image.isNotEmpty()) {
+            value = withContext(Dispatchers.Default) { PhotoCodec.decode(image)?.asImageBitmap() }
+        }
+    }
+}
+
 @Composable
 internal fun ProfileImageSection(
     image: String,
@@ -49,13 +60,7 @@ internal fun ProfileImageSection(
     onImageChanged: (String) -> Unit,
     onProcessingChanged: (Boolean) -> Unit
 ) {
-    val bitmap by key(image) {
-        produceState<ImageBitmap?>(null) {
-            if (image.isNotEmpty()) {
-                value = withContext(Dispatchers.Default) { PhotoCodec.decode(image)?.asImageBitmap() }
-            }
-        }
-    }
+    val bitmap by rememberProfileBitmap(image)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var error by remember(editing) { mutableStateOf<String?>(null) }

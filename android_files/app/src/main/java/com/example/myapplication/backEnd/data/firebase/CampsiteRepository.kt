@@ -208,10 +208,8 @@ class CampsiteRepository(
      * @param photo The new photo, encoded as a string.
      * @return true if the update was sent, false if the campsite does not exist.
      */
-    fun updateCampsitePhoto(campsiteName: String, photo: String): Boolean {
-        if (!campsiteExists(campsiteName)) return false
-        campsiteRef.document(campsiteName).update("photo", photo)
-        return true
+    fun updateCampsitePhoto(campsiteName: String, photo: String): Task<Void> {
+        return campsiteRef.document(campsiteName).update("photo", photo)
     }
 
     /**

@@ -40,12 +40,14 @@ import com.example.myapplication.frontEnd.screens.ReservationBookingViews.Reserv
 import com.example.myapplication.frontEnd.screens.mainViews.HomeScreen
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
 import com.example.myapplication.frontEnd.screens.mainViews.Signup
+import com.example.myapplication.frontEnd.screens.profileViews.AdminImageView
 import com.example.myapplication.frontEnd.screens.profileViews.AdminProfilesView
 import com.example.myapplication.frontEnd.screens.profileViews.ProfileScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationListScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.ConversationScreen
 import com.example.myapplication.frontEnd.screens.MessageViews.MessageLogScreen
 import com.example.myapplication.data.firebase.FeedbackRepository
+import com.example.myapplication.frontEnd.screens.campsiteViews.AdminCampsiteImageView
 import com.example.myapplication.frontEnd.screens.ReservationBookingViews.ReservedDatesScreen
 import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationLogScreen
 import com.google.android.gms.tasks.Task
@@ -116,6 +118,11 @@ fun CampsiteApp(
             MainScreen(navController, currentProfile, notificationPreviews.unseen(inbox))
         }
         composable("AdminProfilesView") { AdminProfilesView(navController, currentUsers.value, onDeleteUser) }
+        composable("AdminImageView") {
+            AdminImageView(navController, currentUsers.value) { user ->
+                onUpdateUser(user.copy(profileImage = ""), user)
+            }
+        }
         composable("ProfileScreen") {
             ProfileScreen(
                 navController,
@@ -133,7 +140,8 @@ fun CampsiteApp(
                 lotteryRepository = lotteryRepository,
                 userRepository = userRepository,
                 feedbackRepository = feedbackRepository,
-                onBack = goBack
+                onBack = goBack,
+                onAdminImageView = { navController.navigate("AdminCampsiteImageView") }
             )
         }
         // "View my campsites" shows only the campsites you own.
@@ -145,7 +153,8 @@ fun CampsiteApp(
                 lotteryRepository = lotteryRepository,
                 userRepository = userRepository,
                 feedbackRepository = feedbackRepository,
-                onBack = goBack
+                onBack = goBack,
+                onAdminImageView = { navController.navigate("AdminCampsiteImageView") }
             )
         }
         composable("$CAMPSITE_DETAILS_ROUTE/{campsiteName}") { entry ->
@@ -158,7 +167,8 @@ fun CampsiteApp(
                 userRepository = userRepository,
                 feedbackRepository = feedbackRepository,
                 onBack = goBack,
-                initialCampsiteName = campsiteName
+                initialCampsiteName = campsiteName,
+                onAdminImageView = { navController.navigate("AdminCampsiteImageView") }
             )
         }
         composable("$CAMPSITE_REVIEW_ROUTE/{campsiteName}") { entry ->
@@ -171,7 +181,8 @@ fun CampsiteApp(
                 userRepository = userRepository,
                 feedbackRepository = feedbackRepository,
                 onBack = goBack,
-                reviewCampsiteName = campsiteName
+                reviewCampsiteName = campsiteName,
+                onAdminImageView = { navController.navigate("AdminCampsiteImageView") }
             )
         }
 
@@ -307,5 +318,7 @@ fun CampsiteApp(
         composable("MessageLog") {
             MessageLogScreen(navController, currentProfile, currentFindUser, messageRepository)
         }
+
+        composable("AdminCampsiteImageView") { AdminCampsiteImageView(navController, campsites, campsiteRepository::updateCampsitePhoto ) }
     }
 }

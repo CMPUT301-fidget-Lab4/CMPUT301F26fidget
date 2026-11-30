@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
+import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteListScreen
 import com.example.myapplication.frontEnd.theme.MyApplicationTheme
 import com.google.firebase.firestore.GeoPoint
@@ -45,6 +46,8 @@ class CampsiteSearchUiTest {
 
     /** Hosts the campsite browsing screen and exposes its semantics to the tests. */
     @get:Rule val compose = createComposeRule()
+
+    val testUser: User = User("entrant", "test user", "test@ualberta.ca", "1234567890")
 
     /** Supplies duplicate names, a smaller matching campsite, and a campsite without coordinates. */
     private val campsites = linkedMapOf(
@@ -189,7 +192,9 @@ class CampsiteSearchUiTest {
                         onOpenCampsite = onOpen,
                         onBack = {},
                         currentLottery = { null },
-                        enableSearch = true
+                        enableSearch = true,
+                        onAdminImageView = { },
+                        currentUser = testUser
                     )
                 }
             }
