@@ -1,6 +1,7 @@
 package com.example.myapplication.RepoTests
 
 import com.example.myapplication.backEnd.firebaseRepositories.AuthState
+import com.example.myapplication.backEnd.firebaseRepositories.ImageRepository
 import com.example.myapplication.backEnd.firebaseRepositories.UserRepository
 import com.example.myapplication.backEnd.userModels.User
 import com.google.firebase.firestore.*
@@ -20,7 +21,7 @@ class UserRepositoryTests {
             listener = call.getArgument(1)
             mock(ListenerRegistration::class.java)
         }.`when`(collection).addSnapshotListener(eq(MetadataChanges.INCLUDE), org.mockito.ArgumentMatchers.any())
-        return UserRepository("current", db)
+        return UserRepository("current", db, mock(ImageRepository::class.java))
     }
 
     private fun emit(cached: Boolean, vararg users: User) {
@@ -71,7 +72,7 @@ class UserRepositoryTests {
         val registration = mock(ListenerRegistration::class.java)
         `when`(db.collection("users")).thenReturn(collection)
         `when`(collection.addSnapshotListener(eq(MetadataChanges.INCLUDE), org.mockito.ArgumentMatchers.any())).thenReturn(registration)
-        UserRepository("current", db).close()
+        UserRepository("current", db, mock(ImageRepository::class.java)).close()
         verify(registration).remove()
     }
 }

@@ -98,7 +98,7 @@ class CampsiteTest {
         assertEquals("Forest site with a fire pit", fullCampsite.description)
         assertEquals(6, fullCampsite.occupancy)
         assertEquals("photo-reference", fullCampsite.photo)
-        assertEquals(listOf("forest, hiking"), fullCampsite.tags)
+        assertEquals(listOf("forest", "hiking"), fullCampsite.tags)
         assertEquals("device-456", fullCampsite.ownerID)
         assertEquals(4.5, fullCampsite.rating, 0.0001)
         assertEquals("No fires after 10 PM", fullCampsite.termsAndConditions)

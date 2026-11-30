@@ -1,5 +1,6 @@
 package com.example.myapplication.UserDependentScreensTest
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,9 +17,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.backEnd.firebaseRepositories.AuthState
 import com.example.myapplication.backEnd.userModels.User
+import com.example.myapplication.frontEnd.screens.ProfileViews.ProfileScreen
 import com.example.myapplication.frontEnd.screens.mainViews.HomeScreen
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
-import com.example.myapplication.frontEnd.screens.profileViews.ProfileScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert
 import org.junit.Before
@@ -76,10 +77,18 @@ class ProfileScreenTests {
                             currentUser = updatedUser
                             authFlow.value = AuthState.LoggedIn(updatedUser)
                         },
-                        onDeleteUser = { _ ->
+                        onDeleteUser = { _->
                             currentUser = null
                             authFlow.value = AuthState.NotRegistered
-                            com.google.android.gms.tasks.Tasks.forResult<Void>(null)
+                            com.google.android.gms.tasks.Tasks.forResult(null)
+                        },
+                        onDeleteImage = { _ ->
+                            currentUser!!.image = null
+                            com.google.android.gms.tasks.Tasks.forResult(null)
+                        },
+                        updateImage = { _, image: Uri ->
+                            currentUser!!.image!!.imageURIString = image.toString()
+                            com.google.android.gms.tasks.Tasks.forResult(null)
                         }
                     )
                 }

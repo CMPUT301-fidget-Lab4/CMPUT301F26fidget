@@ -33,7 +33,7 @@ class CampsiteDetailsTests {
 
     private fun makeCampsite(
         photo: String = "",
-        tags: String = "hiking, lake",
+        tags: List<String> = listOf("hiking", "lake"),
         rating: Double = 0.0,
         termsAndConditions: String = "",
         inLottery: Boolean = false
@@ -168,7 +168,7 @@ class CampsiteDetailsTests {
      */
     @Test
     fun blankOptionalDetailsAreHidden_Test() {
-        showScreen(makeCampsite(tags = "", termsAndConditions = ""))
+        showScreen(makeCampsite(tags = emptyList(), termsAndConditions = ""))
 
         composeTestRule.onNodeWithTag("campsiteDetailsTags").assertDoesNotExist()
         composeTestRule.onNodeWithTag("campsiteDetailsRules").assertDoesNotExist()

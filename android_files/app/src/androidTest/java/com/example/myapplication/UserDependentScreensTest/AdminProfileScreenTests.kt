@@ -13,7 +13,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.myapplication.backEnd.userModels.User
 import com.example.myapplication.frontEnd.screens.mainViews.MainScreen
-import com.example.myapplication.frontEnd.screens.profileViews.AdminProfilesView
+import com.example.myapplication.frontEnd.screens.ProfileViews.AdminProfilesView
 import org.junit.Assert
 import org.junit.Before
 import org.junit.Rule

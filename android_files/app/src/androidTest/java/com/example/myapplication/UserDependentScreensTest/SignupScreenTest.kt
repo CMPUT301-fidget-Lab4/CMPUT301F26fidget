@@ -83,8 +83,9 @@ class SignupScreenTest {
                     Signup(
                         navController = navController,
 
-                        onAddUser = { newUser ->
+                        onAddUser = { newUser, _ ->
                             createdUser = newUser
+                            com.google.android.gms.tasks.Tasks.forResult(null)
                         },
 
                         getAndroidId = { _ ->

@@ -59,9 +59,10 @@ class HomeScreenTests {
                 composable("Signup") {
                     Signup(
                         navController = navController,
-                        onAddUser = { newUser ->
+                        onAddUser = { newUser, _ ->
                             currentUser = newUser
                             authFlow.value = AuthState.LoggedIn(newUser)
+                            com.google.android.gms.tasks.Tasks.forResult(null)
                         },
                         getAndroidId = { _ -> testUser.deviceID }
                     )
