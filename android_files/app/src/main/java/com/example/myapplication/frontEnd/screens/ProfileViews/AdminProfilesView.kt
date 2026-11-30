@@ -91,7 +91,7 @@ fun AdminProfilesView(
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     ) else ButtonDefaults.buttonColors(),
-                    modifier = Modifier.width(210.dp).height(35.dp).testTag("entrantsDisplayFilter").testTag("entrantsDisplayFilter")
+                    modifier = Modifier.width(210.dp).height(35.dp).testTag("campsiteOwnerDisplayFilter")
                 ) {
                     Text("Display Campsite Owners")
                 }
