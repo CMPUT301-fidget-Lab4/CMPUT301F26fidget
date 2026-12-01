@@ -58,19 +58,24 @@ function read(account, path, status = 200) {
   });
 }
 
-function history(account, fieldPath, profileId, status) {
+function queryWaitlistNotifications(account, query, status) {
   return request(`${firestore}/notifications/waitlist:runQuery`, {
     token: account?.token,
     body: {
       structuredQuery: {
         from: [{ collectionId: "items" }],
-        ...(profileId ? {
-          where: { fieldFilter: { field: { fieldPath }, op: "EQUAL", value: encode(profileId) } }
-        } : {})
+        ...query
       }
     },
     status
   });
+}
+
+function history(account, fieldPath, profileId, status) {
+  const query = profileId ? {
+    where: { fieldFilter: { field: { fieldPath }, op: "EQUAL", value: encode(profileId) } }
+  } : {};
+  return queryWaitlistNotifications(account, query, status);
 }
 
 function inbox(account, profileId, status = 200) {
@@ -144,7 +149,7 @@ test("waitlist notifications enforce live membership, ownership, and private dur
     await read(owner, `profileAuth/${mapped.id}`, 403);
   });
 
-  await t.test("send stores exact metadata and limits reads to its sender and recipient", async () => {
+  await t.test("sending stores exact metadata and preserves participant receipts and history", async () => {
     await send(owner, sent);
     const record = (await read(entrant, ref(sent))).fields;
     assert.deepEqual(record, {
@@ -166,7 +171,7 @@ test("waitlist notifications enforce live membership, ownership, and private dur
     await inbox(entrant, null, 403);
     await sentBy(otherOwner, owner.id, 403);
     await sentBy(entrant, owner.id, 403);
-    await sentBy(admin, owner.id, 403);
+    assert.deepEqual(notices(await sentBy(admin, owner.id)), [record]);
     await sentBy(null, owner.id, 403);
     await sentBy(owner, null, 403);
   });
@@ -408,6 +413,30 @@ test("waitlist notifications enforce live membership, ownership, and private dur
       update(primaryPath, lotteryFields(`new-${shared}`, primary, otherOwner.id, []))
     ]);
     await send(owner, notice(), 403);
+  });
+
+  await t.test("only admins can list recent waitlist notifications across recipients", async () => {
+    const newer = draft({
+      senderId: otherOwner.id, userId: outsider.id, campsiteId: otherCamp, lotteryId: otherLottery
+    });
+    await send(otherOwner, newer);
+
+    const query = {
+      orderBy: [{ field: { fieldPath: "sentAt" }, direction: "DESCENDING" }],
+      limit: 200
+    };
+    const records = notices(await queryWaitlistNotifications(admin, query));
+    const knownIds = records.map(record => record.id.stringValue)
+      .filter(id => id === sent.id || id === newer.id);
+    assert.deepEqual(knownIds, [newer.id, sent.id]);
+    for (const account of [entrant, owner, null]) {
+      await queryWaitlistNotifications(account, query, 403);
+    }
+
+    await read(admin, ref(newer), 403);
+    await commit(admin, [update(ref(newer), { read: true }, { patch: true })], 403);
+    await commit(admin, [{ delete: `${root}/${ref(newer)}` }], 403);
+    assert.deepEqual((await read(outsider, ref(newer))).fields.read, encode(false));
   });
 
   await t.test("sent history keeps the recorded name after the recipient profile is deleted", async () => {

@@ -444,6 +444,8 @@ service cloud.firestore {
     match /notifications/waitlist/items/{id} {
       allow read: if (ownsProfile(resource.data.userId) && exists(profilePath(profileId()))) ||
         (ownsProfile(resource.data.senderId) && hasWaitlistSenderRole());
+      // The admin notification log lists recent announcements across senders and recipients.
+      allow list: if isAdmin();
       allow create: if validWaitlistNotification(id, request.resource.data) &&
         maySendToWaitlistedEntrant(request.resource.data);
       allow update: if (ownsProfile(resource.data.userId) && request.resource.data.read == true &&
