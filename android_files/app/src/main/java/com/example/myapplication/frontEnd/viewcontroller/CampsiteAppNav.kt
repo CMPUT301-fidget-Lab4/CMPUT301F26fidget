@@ -95,7 +95,7 @@ fun CampsiteApp(
     val currentFindUser by rememberUpdatedState(findUser)
     val campsiteSnapshot by campsiteRepository.snapshots.collectAsState()
     val campsites by rememberUpdatedState(campsiteSnapshot.campsitesMap)
-    val notificationPreviews by rememberUpdatedState(rememberNotificationPreviews(user?.deviceID))
+    val localNotifications by rememberUpdatedState(rememberLocalNotifications(user?.deviceID))
     val goBack: () -> Unit = { navController.popBackStack() }
     val openConversation: (String) -> Unit = { reservationId ->
         navController.navigate("Conversation/${Uri.encode(reservationId)}") { launchSingleTop = true }
@@ -116,7 +116,7 @@ fun CampsiteApp(
         composable("Signup") { Signup(navController, onAddUser, getAndroidId) }
         composable(DASHBOARD_ROUTE) {
             val inbox by notificationRepository.inbox.collectAsState()
-            MainScreen(navController, currentProfile, notificationPreviews.unseen(inbox))
+            MainScreen(navController, currentProfile, localNotifications.unseen(inbox))
         }
         composable("AdminProfilesView") { AdminProfilesView(navController, currentUsers.value, onDeleteUser) }
         composable("AdminImageView") {
@@ -299,7 +299,7 @@ fun CampsiteApp(
                 currentUsers = currentUsers,
                 notificationRepository = notificationRepository,
                 lotteryRepository = lotteryRepository,
-                previews = notificationPreviews,
+                localNotifications = localNotifications,
                 onOpenConversation = openConversation
             )
         }

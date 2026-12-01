@@ -2,6 +2,7 @@ package com.example.myapplication.frontEnd.screens.NotificationViews
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,7 +73,8 @@ fun NotificationsScreen(
     onSelectSent: ((Boolean) -> Unit)? = null,
     onSendNotification: (() -> Unit)? = null,
     onOpenConversation: ((String) -> Unit)? = null,
-    onRespondToCoHostInvitation: (suspend (AppNotification, Boolean, Booking?) -> Unit)? = null
+    onRespondToCoHostInvitation: (suspend (AppNotification, Boolean, Booking?) -> Unit)? = null,
+    onClearNotifications: ((List<AppNotification>) -> Unit)? = null
 ) {
     val receivedListState = rememberLazyListState()
     val sentListState = rememberLazyListState()
@@ -82,6 +84,11 @@ fun NotificationsScreen(
     val savedResponses = remember(inbox?.userId) { mutableStateMapOf<String, CoHostInvitationStatus>() }
     val responseErrors = remember(inbox?.userId) { mutableStateMapOf<String, String>() }
     val received = inbox?.notifications.orEmpty()
+    // Pending invitations can only be accepted or declined from the inbox.
+    val dismissible = received.filterNot { it.coHostInvitation?.status == CoHostInvitationStatus.PENDING }
+    val clearReceived = onClearNotifications?.takeIf {
+        !showingSent && inbox?.loading == false && dismissible.isNotEmpty()
+    }
     fun respond(notification: AppNotification, accept: Boolean, bookingOverride: Booking? = null) {
         val submit = onRespondToCoHostInvitation ?: return
         if (respondingTo != null || notification.id in savedResponses ||
@@ -153,9 +160,29 @@ fun NotificationsScreen(
                     )
                 }
             }
-            if (onSendNotification != null) {
-                OutlinedButton(onClick = onSendNotification, modifier = Modifier.testTag("notificationsSend")) {
-                    Text("Send notification")
+            if (onSendNotification != null || clearReceived != null) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = when {
+                        onSendNotification == null -> Arrangement.End
+                        clearReceived == null -> Arrangement.Start
+                        else -> Arrangement.SpaceBetween
+                    },
+                    itemVerticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (onSendNotification != null) {
+                        OutlinedButton(onClick = onSendNotification, modifier = Modifier.testTag("notificationsSend")) {
+                            Text("Send notification")
+                        }
+                    }
+                    if (clearReceived != null) {
+                        TextButton(
+                            onClick = { clearReceived(dismissible) },
+                            modifier = Modifier.testTag("notificationsClearAll")
+                        ) {
+                            Text(if (dismissible.size == received.size) "Clear all" else "Clear other notifications")
+                        }
+                    }
                 }
             }
             LazyColumn(
