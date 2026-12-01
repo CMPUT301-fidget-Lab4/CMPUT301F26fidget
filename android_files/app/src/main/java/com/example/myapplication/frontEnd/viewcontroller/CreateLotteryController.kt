@@ -38,17 +38,22 @@ class CreateLotteryController(
     fun availableCampsiteNames(user: User, campsites: Map<String, Campsite>): List<String> =
         lotteryRepository.availableCampsiteNames(user, campsites)
 
+    fun availableCoHostInviteCampsites(user: User, campsites: Map<String, Campsite>, numWinners: Int): List<String> =
+        lotteryRepository.availableCoHostInviteCampsites(user, campsites, numWinners)
+
     /** Checks the first form step against the repository's listing rules. A null result allows the booking step to open. */
     fun validateLotteryOptions(
         user: User, campsites: Map<String, Campsite>, campsiteName: String, additionalCampsiteIds: List<String>,
         numWinnersInput: String, waitlistCapacityInput: String, registrationStartInput: String,
-        registrationEndInput: String, lotteryId: String
+        registrationEndInput: String, lotteryId: String, acceptsCoHosts: Boolean = false,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String? = lotteryRepository.validateLotteryOptions(user, campsites, campsiteName, additionalCampsiteIds,
-        numWinnersInput, waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId, LocalDateTime.now(clock))
+        numWinnersInput, waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId,
+        LocalDateTime.now(clock), acceptsCoHosts, invitedCampsiteIds)
 
     /**
      * Validates both steps through the repository, converts the valid form values,
-     * then calls its regular createLottery operation with all creation parameters.
+     * then submits the lottery, booking policy and invitations in one repository operation.
      * Firestore listeners synchronize campsite collections after persistence.
      */
     fun controllercreationLottery(
@@ -64,12 +69,16 @@ class CreateLotteryController(
         bookingEndInput: String,
         lotteryId: String,
         campsiteBookingStarts: Map<String, String>,
-        campsiteBookingEnds: Map<String, String>
+        campsiteBookingEnds: Map<String, String>,
+        acceptsCoHosts: Boolean = false,
+        invitedCampsiteIds: List<String> = emptyList(),
+        allowsCustomCoHostPeriods: Boolean = false
     ) {
         if (mutableCreationState.value.isCreating) return
         val validationError = lotteryRepository.validateCreationInputs(user, campsites, campsiteName, additionalCampsiteIds, numWinnersInput,
             waitlistCapacityInput, registrationStartInput, registrationEndInput, bookingStartInput, bookingEndInput,
-            lotteryId, campsiteBookingStarts, campsiteBookingEnds, LocalDateTime.now(clock))
+            lotteryId, campsiteBookingStarts, campsiteBookingEnds, LocalDateTime.now(clock), acceptsCoHosts,
+            invitedCampsiteIds)
         if (validationError != null) {
             finishCreation(lotteryId, Result.failure(IllegalArgumentException(validationError)))
             return
@@ -89,7 +98,10 @@ class CreateLotteryController(
             waitlistCapacity = waitlistCapacityInput.toInt(),
             bookingStart = LocalDateTime.parse(bookingStartInput),
             bookingEnd = LocalDateTime.parse(bookingEndInput),
-            campsitePeriods = campsitePeriods
+            campsitePeriods = campsitePeriods,
+            acceptsCoHosts = acceptsCoHosts,
+            invitedCampsiteIds = invitedCampsiteIds,
+            allowsCustomCoHostPeriods = allowsCustomCoHostPeriods
         ).addOnSuccessListener {
             finishCreation(lotteryId, Result.success(Unit))
         }.addOnFailureListener { exception ->

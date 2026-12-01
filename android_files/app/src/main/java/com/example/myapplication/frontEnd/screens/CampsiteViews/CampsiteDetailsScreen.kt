@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,8 +21,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,11 +38,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.JoinWaitlistResult
+import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryInfoDateFormat
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistAction
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistState
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteWaitlistStatus
+import com.example.myapplication.frontEnd.viewcontroller.CampsiteLotteryTiming
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
@@ -68,7 +73,10 @@ internal fun CampsiteDetailsScreen(
     onEdit: (() -> Unit)? = null,
     onPhotoChosen: ((String) -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
-    currentUser: User?
+    currentUser: User?,
+    coHosting: (@Composable () -> Unit)? = null,
+    deleteError: String? = null,
+    lotteryTiming: CampsiteLotteryTiming? = null
 ) = AdaptiveContent {
 
     var showDeleteWarning by remember { mutableStateOf(false) }
@@ -91,12 +99,16 @@ internal fun CampsiteDetailsScreen(
 
         else {
 
-            CampsiteDetails(campsite, onEdit, onPhotoChosen)
+            CampsiteDetails(campsite, onEdit, onPhotoChosen, showRating = feedback == null)
+            Spacer(modifier = Modifier.height(AppLayout.Medium))
+            CampsiteLotteryCard(
+                inLottery = campsite.inLottery,
+                timing = lotteryTiming,
+                waitlist = waitlist,
+                onWaitlistAction = onWaitlistAction,
+                coHosting = coHosting
+            )
             feedback?.invoke()
-            if (waitlist != null) {
-                Spacer(modifier = Modifier.height(AppLayout.Medium))
-                CampsiteWaitlist(waitlist, onWaitlistAction)
-            }
 
             Spacer(modifier = Modifier.height(AppLayout.Medium))
             CampsiteQrCode(campsite.name)
@@ -108,6 +120,9 @@ internal fun CampsiteDetailsScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color.Red, contentColor = Color.White)) {
                         Text("Delete Campsite")
                     }
+                }
+                if (deleteError != null) {
+                    Text(deleteError, color = MaterialTheme.colorScheme.error)
                 }
                 if (showDeleteWarning) {
                     AlertDialog(
@@ -138,6 +153,67 @@ internal fun CampsiteDetailsScreen(
         ) {
             Text("Back")
         }
+    }
+}
+
+@Composable
+private fun CampsiteLotteryCard(
+    inLottery: Boolean,
+    timing: CampsiteLotteryTiming?,
+    waitlist: CampsiteWaitlistState?,
+    onWaitlistAction: (CampsiteWaitlistAction) -> Unit,
+    coHosting: (@Composable () -> Unit)?
+) {
+    val showWaitlist = waitlist != null &&
+        (waitlist.status != CampsiteWaitlistStatus.UNAVAILABLE || waitlist.joinResult != null)
+    OutlinedCard(modifier = Modifier.fillMaxWidth().testTag("campsiteLotteryCard")) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(AppLayout.Medium),
+            verticalArrangement = Arrangement.spacedBy(AppLayout.Small)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Lottery", style = MaterialTheme.typography.titleMedium)
+                if (timing != null) {
+                    Text("Alberta time", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            if (timing != null) {
+                Text("Booking times", style = MaterialTheme.typography.titleSmall)
+                val booking = timing.bookingPeriod
+                if (booking != null) {
+                    LotteryTime("Starts", booking.startDate.format(lotteryInfoDateFormat), "campsiteBookingStarts")
+                    LotteryTime("Ends", booking.endDate.format(lotteryInfoDateFormat), "campsiteBookingEnds")
+                } else {
+                    Text(
+                        if (timing.checkingBookingTimes) "Loading booking times…" else "Booking times are unavailable.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                HorizontalDivider()
+                LotteryTime("Registration ends", timing.registrationEnd.format(lotteryInfoDateFormat),
+                    "campsiteRegistrationEnds")
+            } else if (!showWaitlist || (inLottery && waitlist?.status == CampsiteWaitlistStatus.LOADING)) {
+                Text(
+                    if (inLottery) "This campsite is in a lottery" else "This campsite is not in a lottery right now",
+                    modifier = Modifier.testTag("campsiteDetailsLottery")
+                )
+            }
+            if (showWaitlist && waitlist != null) CampsiteWaitlist(waitlist, onWaitlistAction)
+            coHosting?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun LotteryTime(label: String, formattedTime: String, tag: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formattedTime, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag(tag))
     }
 }
 
@@ -221,13 +297,18 @@ private fun WaitlistStatus(message: String) {
 }
 
 /**
- * Displays the campsite photo, location, amenities, occupancy, rating, and lottery flag.
+ * Displays the campsite photo, location, amenities, occupancy, and rating.
  * Tags and rules appear when the campsite supplies them.
  *
  * @param campsite Campsite whose listing details are displayed.
  */
 @Composable
-private fun CampsiteDetails(campsite: Campsite, onEdit: (() -> Unit)?, onPhotoChosen: ((String) -> Unit)?) {
+private fun CampsiteDetails(
+    campsite: Campsite,
+    onEdit: (() -> Unit)?,
+    onPhotoChosen: ((String) -> Unit)?,
+    showRating: Boolean
+) {
 
     val photo = rememberCampsitePhoto(campsite.photo)
 
@@ -289,15 +370,13 @@ private fun CampsiteDetails(campsite: Campsite, onEdit: (() -> Unit)?, onPhotoCh
         tag = "campsiteDetailsOccupancy"
     )
 
-    DetailRow(
-        label = "Rating",
-        value = if (campsite.rating > 0.0) {
-            formatCampsiteRating(campsite.rating)
-        } else {
-            "No ratings yet"
-        },
-        tag = "campsiteDetailsRating"
-    )
+    if (showRating) {
+        DetailRow(
+            label = "Rating",
+            value = if (campsite.rating > 0.0) formatCampsiteRating(campsite.rating) else "No ratings yet",
+            tag = "campsiteDetailsRating"
+        )
+    }
 
     if (campsite.tags.isNotEmpty()) {
         DetailRow(
@@ -314,16 +393,6 @@ private fun CampsiteDetails(campsite: Campsite, onEdit: (() -> Unit)?, onPhotoCh
             tag = "campsiteDetailsRules"
         )
     }
-
-    DetailRow(
-        label = "Lottery",
-        value = if (campsite.inLottery) {
-            "This campsite is in a lottery"
-        } else {
-            "This campsite is not in a lottery right now"
-        },
-        tag = "campsiteDetailsLottery"
-    )
 }
 
 /**

@@ -29,6 +29,7 @@ import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
 import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.screens.LotteryViews.lotteryInfoDateFormat
 import com.example.myapplication.frontEnd.viewcontroller.CampsiteRoute
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
@@ -119,6 +120,52 @@ class CampsiteSnapshotUiTest {
         }
     }
 
+    @Test
+    fun detailsShowOnlyTheViewedCampsitesBookingTimesFromTheActiveLottery() {
+        FirestoreSnapshots().use { fixture ->
+            val user = User(userType = "entrant", deviceID = "visitor")
+            val users = mockk<UserRepository>()
+            val registrationEnd = LocalDateTime.now(AlbertaTime.zone).plusDays(2)
+                .withHour(18).withMinute(30).withSecond(0).withNano(0)
+            val defaultStart = registrationEnd.toLocalDate().plusDays(1)
+            val defaultEnd = defaultStart.plusDays(3)
+            val campsiteStart = defaultStart.plusDays(5).atTime(14, 0)
+            val campsiteEnd = defaultStart.plusDays(8).atTime(11, 0)
+            val lotteryCampsites = listOf(CAMPSITE_ID, OTHER_CAMPSITE_ID)
+
+            compose.setContent {
+                CampsiteRoute(
+                    user, false, fixture.campsites, fixture.lotteries, users, null,
+                    onBack = {}, onAdminImageView = {}, initialCampsiteName = OTHER_CAMPSITE_ID
+                )
+            }
+
+            compose.runOnIdle {
+                fixture.campsite(4)
+                fixture.lottery(waitlistCount = 0, campsiteIds = lotteryCampsites, registrationEnd = registrationEnd)
+            }
+            compose.onNodeWithTag("campsiteDetailsName").assertTextEquals(OTHER_CAMPSITE_ID)
+            compose.onNodeWithTag("campsiteRegistrationEnds")
+                .assertTextEquals(registrationEnd.format(lotteryInfoDateFormat))
+            compose.onNodeWithTag("campsiteBookingStarts").assertDoesNotExist()
+
+            compose.runOnIdle {
+                fixture.schedule(
+                    defaultStart, defaultEnd, lotteryCampsites,
+                    overrides = mapOf(OTHER_CAMPSITE_ID to (campsiteStart to campsiteEnd)),
+                    includeOlderSchedule = true
+                )
+            }
+            compose.onNodeWithText("Booking times").assertExists()
+            compose.onNodeWithTag("campsiteBookingStarts").performScrollTo()
+                .assertTextEquals(campsiteStart.format(lotteryInfoDateFormat))
+            compose.onNodeWithTag("campsiteBookingEnds")
+                .assertTextEquals(campsiteEnd.format(lotteryInfoDateFormat))
+            compose.onNodeWithText(defaultStart.atStartOfDay().format(lotteryInfoDateFormat)).assertDoesNotExist()
+            compose.onNodeWithText(defaultEnd.atStartOfDay().format(lotteryInfoDateFormat)).assertDoesNotExist()
+        }
+    }
+
     private fun selectDate(date: LocalDate) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val switchToInput = context.getString(MaterialResources.string.m3c_date_picker_switch_to_input_mode)
@@ -197,32 +244,58 @@ class CampsiteSnapshotUiTest {
                 every { toObject(Campsite::class.java) } returns model
             }
 
-        fun lottery(waitlistCount: Int, drawn: Boolean = false) {
+        fun lottery(
+            waitlistCount: Int,
+            drawn: Boolean = false,
+            campsiteIds: List<String> = listOf(CAMPSITE_ID),
+            registrationEnd: LocalDateTime = LocalDateTime.now(AlbertaTime.zone).plusDays(1)
+        ) {
             val now = LocalDateTime.now(AlbertaTime.zone)
-            val campsiteRef = mockk<DocumentReference> {
-                every { id } returns CAMPSITE_ID
+            val documents = campsiteIds.map { campsiteId ->
+                val campsiteRef = mockk<DocumentReference> {
+                    every { id } returns campsiteId
+                }
+                val collection = mockk<CollectionReference> {
+                    every { parent } returns campsiteRef
+                }
+                val reference = mockk<DocumentReference> {
+                    every { parent } returns collection
+                }
+                val document = document("current", mapOf(
+                    "id" to LOTTERY_ID, "ownerId" to OWNER_ID, "campsiteIds" to campsiteIds,
+                    "isPrimary" to (campsiteId == campsiteIds.first()),
+                    "waitlist" to List(waitlistCount) { "guest-$it" }, "waitlistCapacity" to 5L, "drawn" to drawn,
+                    "registrationStart" to now.minusDays(1).toString(), "registrationEnd" to registrationEnd.toString()
+                ))
+                every { document.reference } returns reference
+                document
             }
-            val collection = mockk<CollectionReference> {
-                every { parent } returns campsiteRef
-            }
-            val reference = mockk<DocumentReference> {
-                every { parent } returns collection
-            }
-            val document = document("current", mapOf(
-                "id" to LOTTERY_ID, "ownerId" to OWNER_ID, "campsiteIds" to listOf(CAMPSITE_ID),
-                "waitlist" to List(waitlistCount) { "guest-$it" }, "waitlistCapacity" to 5L, "drawn" to drawn,
-                "registrationStart" to now.minusDays(1).toString(), "registrationEnd" to now.plusDays(1).toString()
-            ))
-            every { document.reference } returns reference
-            lotteryListener.onEvent(snapshot(document), null)
+            lotteryListener.onEvent(snapshot(*documents.toTypedArray()), null)
         }
 
-        fun schedule(start: LocalDate, end: LocalDate) {
-            val document = document(LOTTERY_ID, mapOf(
-                "lotteryId" to LOTTERY_ID, "ownerId" to OWNER_ID, "campsiteIds" to listOf(CAMPSITE_ID),
-                "bookingStart" to start.atStartOfDay().toString(), "bookingEnd" to end.atStartOfDay().toString()
+        fun schedule(
+            start: LocalDate,
+            end: LocalDate,
+            campsiteIds: List<String> = listOf(CAMPSITE_ID),
+            overrides: Map<String, Pair<LocalDateTime, LocalDateTime>> = emptyMap(),
+            includeOlderSchedule: Boolean = false
+        ) {
+            val active = document(LOTTERY_ID, mapOf(
+                "lotteryId" to LOTTERY_ID, "ownerId" to OWNER_ID, "campsiteIds" to campsiteIds,
+                "bookingStart" to start.atStartOfDay().toString(), "bookingEnd" to end.atStartOfDay().toString(),
+                "campsitePeriods" to overrides.mapValues { (_, dates) ->
+                    mapOf("start" to dates.first.toString(), "end" to dates.second.toString())
+                }
             ))
-            scheduleListener.onEvent(snapshot(document), null)
+            val schedules = if (includeOlderSchedule) {
+                val older = document("previous-lottery", mapOf(
+                    "lotteryId" to "previous-lottery", "ownerId" to OWNER_ID, "campsiteIds" to campsiteIds,
+                    "bookingStart" to start.minusDays(10).atStartOfDay().toString(),
+                    "bookingEnd" to start.minusDays(5).atStartOfDay().toString()
+                ))
+                snapshot(older, active)
+            } else snapshot(active)
+            scheduleListener.onEvent(schedules, null)
         }
 
         private fun document(documentId: String, fields: Map<String, Any>): DocumentSnapshot {

@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.screens.LotteryViews.CoHostPickerOption
 import com.example.myapplication.frontEnd.screens.LotteryViews.CreateLotteryScreen
 import com.example.myapplication.frontEnd.screens.LotteryViews.PickBookingPeriodsScreen
 import java.time.LocalDateTime
@@ -62,8 +63,11 @@ fun CreateLotteryFlow(
     var additionalCampsiteIds by rememberSaveable(user.deviceID) {
         mutableStateOf(emptyList<String>())
     }
+    var invitedCampsiteIds by rememberSaveable(user.deviceID) { mutableStateOf(emptyList<String>()) }
     var numWinners by rememberSaveable(user.deviceID) { mutableStateOf("1") }
     var waitlistCapacity by rememberSaveable(user.deviceID) { mutableStateOf("5") }
+    var acceptsCoHosts by rememberSaveable(user.deviceID) { mutableStateOf(false) }
+    var allowsCustomCoHostPeriods by rememberSaveable(user.deviceID) { mutableStateOf(false) }
     var registrationStart by rememberSaveable(user.deviceID) {
         mutableStateOf(defaultStart.toString())
     }
@@ -108,6 +112,10 @@ fun CreateLotteryFlow(
         PickBookingPeriodsScreen(
             campsiteName = campsiteName,
             additionalCampsiteIds = additionalCampsiteIds,
+            invitedCampsiteNames = invitedCampsiteIds.map { campsites[it]?.name ?: it },
+            acceptsCoHosts = acceptsCoHosts,
+            allowsCustomCoHostPeriods = allowsCustomCoHostPeriods,
+            onAllowsCustomCoHostPeriodsChange = { allowsCustomCoHostPeriods = it; errorMessage = null },
             numWinners = numWinners,
             registrationEnd = registrationEnd,
             bookingStart = bookingStart,
@@ -146,24 +154,38 @@ fun CreateLotteryFlow(
                         bookingEndInput = bookingEnd,
                         lotteryId = lotteryId,
                         campsiteBookingStarts = if (customPeriods) (listOf(campsiteName) + additionalCampsiteIds).associateWith { campsiteStarts[it] ?: bookingStart } else emptyMap(),
-                        campsiteBookingEnds = if (customPeriods) (listOf(campsiteName) + additionalCampsiteIds).associateWith { campsiteEnds[it] ?: bookingEnd } else emptyMap()
+                        campsiteBookingEnds = if (customPeriods) (listOf(campsiteName) + additionalCampsiteIds).associateWith { campsiteEnds[it] ?: bookingEnd } else emptyMap(),
+                        acceptsCoHosts = acceptsCoHosts,
+                        invitedCampsiteIds = invitedCampsiteIds,
+                        allowsCustomCoHostPeriods = allowsCustomCoHostPeriods
                     )
                 }
             }
         )
     } else {
+        val availableCampsites = controller.availableCampsiteNames(user, campsites)
+        val canInvite = acceptsCoHosts && campsiteName in availableCampsites &&
+            campsites[campsiteName]?.ownerID == user.deviceID
+        val availableInvitations = if (canInvite) {
+            controller.availableCoHostInviteCampsites(user, campsites, numWinners.toIntOrNull() ?: 0)
+        } else emptyList()
+        val slotsRemaining = LotteryRepository.MAX_CO_HOSTED_LOTTERY_CAMPSITES -
+            1 - additionalCampsiteIds.size - invitedCampsiteIds.size
         CreateLotteryScreen(
             campsiteName = campsiteName,
             additionalCampsiteIds = additionalCampsiteIds,
             numWinners = numWinners,
             waitlistCapacity = waitlistCapacity,
+            acceptsCoHosts = acceptsCoHosts,
+            maxCoHostedCampsites = LotteryRepository.MAX_CO_HOSTED_LOTTERY_CAMPSITES,
             registrationStart = registrationStart,
             registrationEnd = registrationEnd,
-            campsiteNames = controller.availableCampsiteNames(user, campsites),
+            campsiteNames = availableCampsites,
             errorMessage = errorMessage,
             onCampsiteChange = { selectedName ->
                 campsiteName = selectedName
                 additionalCampsiteIds = additionalCampsiteIds.filterNot { it == selectedName }
+                if (campsites[selectedName]?.ownerID != user.deviceID) invitedCampsiteIds = emptyList()
                 errorMessage = null
             },
             onAdditionalCampsitesChange = {
@@ -176,6 +198,14 @@ fun CreateLotteryFlow(
             },
             onWaitlistCapacityChange = {
                 waitlistCapacity = it
+                errorMessage = null
+            },
+            onAcceptsCoHostsChange = {
+                acceptsCoHosts = it
+                if (!it) {
+                    invitedCampsiteIds = emptyList()
+                    allowsCustomCoHostPeriods = false
+                }
                 errorMessage = null
             },
             onRegistrationStartChange = {
@@ -196,11 +226,31 @@ fun CreateLotteryFlow(
                     waitlistCapacityInput = waitlistCapacity,
                     registrationStartInput = registrationStart,
                     registrationEndInput = registrationEnd,
-                    lotteryId = lotteryId
+                    lotteryId = lotteryId,
+                    acceptsCoHosts = acceptsCoHosts,
+                    invitedCampsiteIds = invitedCampsiteIds
                 )
                 if (errorMessage == null) pickingBookingPeriod = true
             },
-            onBack = goBack
+            onBack = goBack,
+            coHostChoices = if (canInvite) (availableInvitations + invitedCampsiteIds).distinct().map { id ->
+                val selected = id in invitedCampsiteIds
+                CoHostPickerOption(
+                    campsiteId = id,
+                    name = campsites[id]?.name?.ifBlank { id } ?: id,
+                    supportingText = if (id in availableInvitations) null else "Unavailable. Tap to remove.",
+                    selected = selected,
+                    enabled = selected || slotsRemaining > 0
+                )
+            } else emptyList(),
+            onCoHostChoice = { option ->
+                if (option.campsiteId in invitedCampsiteIds) {
+                    invitedCampsiteIds = invitedCampsiteIds - option.campsiteId
+                } else if (canInvite && slotsRemaining > 0 && option.campsiteId in availableInvitations) {
+                    invitedCampsiteIds = invitedCampsiteIds + option.campsiteId
+                }
+                errorMessage = null
+            }
         )
     }
 }

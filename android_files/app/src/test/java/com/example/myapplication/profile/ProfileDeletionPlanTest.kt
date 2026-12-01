@@ -75,6 +75,21 @@ class ProfileDeletionPlanTest {
         assertTrue(plan.containsKey("notifications/system/items/n"))
         assertFalse(plan.containsKey("campsites/a"))
     }
+
+    @Test fun deletionKeepsTheContributionListInSyncWithRemainingCampsites() {
+        val copies = listOf("campsites/a/lottery/current", "campsites/b/lottery/current")
+        val docs = fixture().mapValues { (path, fields) ->
+            if (path in copies) fields + ("coHostedCampsiteIds" to listOf("b")) else fields
+        }
+        val hostDeletion = ProfileDeletionPlan.build("owner", docs).changes.getValue(copies[1])!!
+        assertEquals(true, hostDeletion["isPrimary"])
+        assertEquals(emptyList<String>(), hostDeletion["coHostedCampsiteIds"])
+
+        val contributorDeletion = ProfileDeletionPlan.build("survivor", docs).changes.getValue(copies[0])!!
+        assertEquals(listOf("a"), contributorDeletion["campsiteIds"])
+        assertEquals(emptyList<String>(), contributorDeletion["coHostedCampsiteIds"])
+    }
+
     @Test fun deletionIsIdempotentAndPreservesUnrelatedData() {
         val docs = fixture()
         val plan = ProfileDeletionPlan.build("owner", docs).changes

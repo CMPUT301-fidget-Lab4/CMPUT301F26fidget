@@ -298,6 +298,7 @@ fun CampsiteApp(
                 currentProfile = currentProfileState,
                 currentUsers = currentUsers,
                 notificationRepository = notificationRepository,
+                lotteryRepository = lotteryRepository,
                 previews = notificationPreviews,
                 onOpenConversation = openConversation
             )

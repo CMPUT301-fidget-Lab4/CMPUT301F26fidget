@@ -325,7 +325,7 @@ import java.util.concurrent.TimeUnit
         val snapshot = tx.get(scheduleDoc)
         val schedule = BookingScheduleRepository.fromSnapshot(snapshot) ?: return false
         if (schedule.registration.id != reservation.lotteryId || !change(schedule)) return false
-        val fields = BookingScheduleRepository.toMap(schedule)
+        val fields = BookingScheduleRepository.toMap(schedule) + BookingScheduleRepository.coHostMetadata(snapshot)
         // Make legacy schedules with bookings discoverable by campsite after their first update.
         if (snapshot.get("campsiteIds") == null) {
             val legacyCampsites = schedule.getBookings().map { it.campsiteId }.distinct()

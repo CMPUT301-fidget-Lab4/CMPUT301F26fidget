@@ -2,6 +2,8 @@ package com.example.myapplication.lottery
 
 import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.booking.BookingSchedule.Booking
+import com.example.myapplication.features.campsite.Campsite
+import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.Registration
 import com.example.myapplication.features.profile.User
 import com.google.android.gms.tasks.Task
@@ -20,6 +22,7 @@ class LotteryListingRepositoryTest {
     private val campCollection = mock(CollectionReference::class.java)
     private val scheduleCollection = mock(CollectionReference::class.java)
     private val copies = mutableMapOf<String, DocumentReference>()
+    private val campsiteRefs = mutableMapOf<String, DocumentReference>()
     private val parents = mutableMapOf<String, DocumentSnapshot>()
     private val records = mutableMapOf<String, DocumentSnapshot>()
     private val schedule = mock(DocumentSnapshot::class.java)
@@ -38,6 +41,7 @@ class LotteryListingRepositoryTest {
             val parent = mock(DocumentSnapshot::class.java)
             val record = mock(DocumentSnapshot::class.java)
             copies[id] = copy; parents[id] = parent; records[id] = record
+            campsiteRefs[id] = parentRef
             `when`(campCollection.document(id)).thenReturn(parentRef)
             `when`(parentRef.collection("lottery")).thenReturn(subcollection)
             `when`(subcollection.document("current")).thenReturn(copy)
@@ -215,27 +219,35 @@ class LotteryListingRepositoryTest {
             assertFalse(fields.value.containsKey("winners"))
         }
     }
-    @Test fun creationPersistsActualCreatorAndCampsiteOwnerOnEveryCopy() {
-        records.values.forEach { `when`(it.exists()).thenReturn(false) }
-        `when`(schedule.exists()).thenReturn(false)
+    private fun withScheduleQuery(campsiteIds: List<String>, documents: List<DocumentSnapshot> = emptyList(),
+        operation: () -> Unit) {
         val query = mock(Query::class.java)
-        `when`(scheduleCollection.whereArrayContainsAny("campsiteIds", listOf("a", "b"))).thenReturn(query)
+        `when`(scheduleCollection.whereArrayContainsAny("campsiteIds", campsiteIds)).thenReturn(query)
         @Suppress("UNCHECKED_CAST")
         val read = mock(Task::class.java) as Task<QuerySnapshot>
         @Suppress("UNCHECKED_CAST")
         val aggregate = mock(Task::class.java) as Task<List<QuerySnapshot>>
         `when`(query.get(Source.SERVER)).thenReturn(read)
-        val empty = mock(QuerySnapshot::class.java)
-        `when`(empty.documents).thenReturn(emptyList())
+        val queryResult = mock(QuerySnapshot::class.java)
+        `when`(queryResult.documents).thenReturn(documents)
         mockStatic(com.google.android.gms.tasks.Tasks::class.java).use { tasks ->
             tasks.`when`<Task<List<QuerySnapshot>>> {
                 com.google.android.gms.tasks.Tasks.whenAllSuccess<QuerySnapshot>(listOf(read))
             }.thenReturn(aggregate)
             tasks.`when`<List<QuerySnapshot>> {
                 com.google.android.gms.tasks.Tasks.await(aggregate, 15, java.util.concurrent.TimeUnit.SECONDS)
-            }.thenReturn(listOf(empty))
+            }.thenReturn(listOf(queryResult))
+            operation()
+        }
+    }
+
+    @Test fun creationPersistsOptInAndActualCreatorOnEveryCopy() {
+        records.values.forEach { `when`(it.exists()).thenReturn(false) }
+        `when`(schedule.exists()).thenReturn(false)
+        withScheduleQuery(listOf("a", "b")) {
             repository.createLottery(User(deviceID = "admin-creator", userType = "admin"), "lot", listOf("a", "b"),
-                Registration(start, start.plusDays(2)), 2, 5, start.plusDays(5), start.plusDays(8))
+                Registration(start, start.plusDays(2)), 2, 5, start.plusDays(5), start.plusDays(8),
+                acceptsCoHosts = true)
         }
         copies.forEach { (id, ref) ->
             @Suppress("UNCHECKED_CAST")
@@ -246,6 +258,177 @@ class LotteryListingRepositoryTest {
             assertEquals("lot", fields.value["id"])
             assertEquals(listOf("a", "b"), fields.value["campsiteIds"])
             assertEquals(id == "a", fields.value["isPrimary"])
+            assertEquals(true, fields.value["acceptsCoHosts"])
+            assertEquals(false, fields.value["allowsCustomCoHostPeriods"])
+            assertEquals(emptyList<String>(), fields.value["coHostedCampsiteIds"])
+            assertTrue(fields.value["registrationStartAt"] is com.google.firebase.Timestamp)
         }
+    }
+
+    private val contributor = User(userType = "campsite owner", deviceID = "contributor")
+
+    @Test fun creationNotifiesTheInvitedOwnerWithoutAddingTheirCampsite() {
+        records.values.forEach { `when`(it.exists()).thenReturn(false) }
+        `when`(schedule.exists()).thenReturn(false)
+        `when`(parents.getValue("b").getString("ownerID")).thenReturn(contributor.deviceID)
+        val notifications = mock(CollectionReference::class.java)
+        val invitation = mock(DocumentReference::class.java)
+        `when`(db.collection("notifications/system/items")).thenReturn(notifications)
+        `when`(notifications.document("cohost_lot_b")).thenReturn(invitation)
+
+        withScheduleQuery(listOf("a", "b")) {
+            repository.createLottery(owner, "lot", listOf("a"), Registration(start, start.plusDays(2)), 2, 5,
+                start.plusDays(5), start.plusDays(8), acceptsCoHosts = true, invitedCampsiteIds = listOf("b"))
+        }
+        @Suppress("UNCHECKED_CAST")
+        val noticeFields = ArgumentCaptor.forClass(Map::class.java) as ArgumentCaptor<Map<String, Any>>
+        verify(tx).set(eq(invitation), noticeFields.capture())
+        assertEquals("CO_HOST_INVITATION", noticeFields.value["type"])
+        assertEquals("PENDING", noticeFields.value["inviteStatus"])
+        assertEquals(contributor.deviceID, noticeFields.value["userId"])
+        assertEquals(start.plusDays(5).toString(), noticeFields.value["bookingStart"])
+        assertEquals(start.plusDays(8).toString(), noticeFields.value["bookingEnd"])
+        assertEquals(start.toString(), noticeFields.value["registrationStart"])
+        assertEquals(start.plusDays(2).toString(), noticeFields.value["registrationEnd"])
+        assertEquals(false, noticeFields.value["allowsCustomCoHostPeriods"])
+        verify(tx, never()).set(eq(copies.getValue("b")), any<Any>())
+        verify(tx, never()).update(eq(campsiteRefs.getValue("b")), eq("inLottery"), any<Any>())
+    }
+
+    private fun coHostingSetup(contributed: Boolean) {
+        val campsiteIds = if (contributed) listOf("a", "b") else listOf("a")
+        val primary = records.getValue("a")
+        `when`(primary.getBoolean("acceptsCoHosts")).thenReturn(true)
+        `when`(primary.get("waitlist")).thenReturn(emptyList<String>())
+        `when`(primary.get("campsiteIds")).thenReturn(campsiteIds)
+        `when`(primary.get("coHostedCampsiteIds")).thenReturn(if (contributed) listOf("b") else emptyList<String>())
+        `when`(primary.data).thenReturn(mapOf("id" to "lot", "isPrimary" to true, "waitlist" to emptyList<String>()))
+        `when`(parents.getValue("b").getString("ownerID")).thenReturn(contributor.deviceID)
+        `when`(records.getValue("b").exists()).thenReturn(contributed)
+        `when`(schedule.get("campsiteIds")).thenReturn(campsiteIds)
+    }
+
+    @Test fun contributorCanOnlyEditTheirOwnFlexiblePeriodAfterRegistrationCloses() {
+        coHostingSetup(contributed = true)
+        val custom = Booking(campsiteId = "b", startDate = start.plusDays(4), endDate = start.plusDays(7))
+        val primary = records.getValue("a")
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateCoHostedBookingPeriod(contributor, "lot", "a", custom)
+        }
+        `when`(primary.getBoolean("allowsCustomCoHostPeriods")).thenReturn(true)
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateCoHostedBookingPeriod(owner, "lot", "a", custom)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            repository.updateCoHostedBookingPeriod(contributor, "lot", "a",
+                custom.copy(startDate = start, endDate = start.plusDays(2)))
+        }
+        withScheduleQuery(listOf("b")) {
+            repository.updateCoHostedBookingPeriod(contributor, "lot", "a", custom)
+        }
+        verify(tx).update(scheduleRef, FieldPath.of("coHostPeriodEditCampsiteId"), "b",
+            FieldPath.of("campsitePeriods", "b"), mapOf(
+                "start" to custom.startDate.toString(), "end" to custom.endDate.toString()
+            ))
+    }
+
+    @Test fun contributionCommitsTheSharedListingAndScheduleMembership() {
+        coHostingSetup(contributed = false)
+        withScheduleQuery(listOf("b")) {
+            repository.changeCoHostedCampsite(contributor, "lot", "a", "b", add = true,
+                expectedBookingStart = start.plusDays(5), expectedBookingEnd = start.plusDays(8))
+        }
+        val changes = mapOf(
+            "campsiteIds" to listOf("a", "b"),
+            "coHostedCampsiteIds" to listOf("b"),
+            "coHostChangeCampsiteId" to "b"
+        )
+        verify(tx).update(copies.getValue("a"), changes)
+        verify(tx).set(copies.getValue("b"), changes + mapOf(
+            "id" to "lot", "isPrimary" to false, "waitlist" to emptyList<String>(), "campsiteOwnerId" to "contributor"
+        ))
+        verify(tx).update(campsiteRefs.getValue("b"), "inLottery", true)
+        verify(tx).update(scheduleRef, "campsiteIds", listOf("a", "b"))
+    }
+
+    @Test fun withdrawalClearsOnlyTheContributedCampsite() {
+        coHostingSetup(contributed = true)
+        repository.changeCoHostedCampsite(contributor, "lot", "a", "b", add = false)
+
+        verify(tx).delete(copies.getValue("b"))
+        verify(tx).update(copies.getValue("a"), mapOf(
+            "campsiteIds" to listOf("a"), "coHostedCampsiteIds" to emptyList<String>(),
+            "coHostChangeCampsiteId" to "b"
+        ))
+        verify(tx).update(campsiteRefs.getValue("b"), "inLottery", false)
+        verify(tx).update(scheduleRef, "campsiteIds", listOf("a"))
+    }
+
+    @Test fun withdrawalAlsoClearsAnyCampsiteSpecificStayWindow() {
+        coHostingSetup(contributed = true)
+        `when`(schedule.get("campsitePeriods")).thenReturn(mapOf("b" to mapOf(
+            "start" to start.plusDays(5).toString(), "end" to start.plusDays(7).toString()
+        )))
+        repository.changeCoHostedCampsite(contributor, "lot", "a", "b", add = false)
+
+        verify(tx).update(eq(scheduleRef), eq(FieldPath.of("campsiteIds")), eq(listOf("a")),
+            eq(FieldPath.of("campsitePeriods", "b")), any())
+    }
+
+    @Test fun contributionRejectsChangedDatesAndAnotherOwnersCampsite() {
+        coHostingSetup(contributed = false)
+        assertThrows(IllegalStateException::class.java) {
+            repository.changeCoHostedCampsite(contributor, "lot", "a", "b", add = true,
+                expectedBookingStart = start.plusDays(6))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            repository.changeCoHostedCampsite(contributor.copy(deviceID = "other"), "lot", "a", "b", add = true)
+        }
+        assertNoWrites()
+        verify(tx, never()).set(eq(copies.getValue("b")), any<Any>())
+    }
+
+    @Test fun contributionRejectsAnOverlappingStayFromAnEarlierLottery() {
+        coHostingSetup(contributed = false)
+        val earlier = mock(DocumentSnapshot::class.java)
+        val earlierRef = mock(DocumentReference::class.java)
+        `when`(earlier.id).thenReturn("earlier")
+        `when`(earlier.reference).thenReturn(earlierRef)
+        `when`(earlier.exists()).thenReturn(true)
+        `when`(earlier.getString("lotteryId")).thenReturn("earlier")
+        `when`(earlier.getString("bookingStart")).thenReturn(start.plusDays(6).toString())
+        `when`(earlier.getString("bookingEnd")).thenReturn(start.plusDays(10).toString())
+        `when`(earlier.get("campsiteIds")).thenReturn(listOf("b"))
+        `when`(tx.get(earlierRef)).thenReturn(earlier)
+        withScheduleQuery(listOf("b"), listOf(earlier)) {
+            val failure = assertThrows(IllegalStateException::class.java) {
+                repository.changeCoHostedCampsite(contributor, "lot", "a", "b", add = true)
+            }
+            assertEquals("The booking period overlaps an existing schedule for b.", failure.message)
+        }
+        assertNoWrites()
+    }
+
+    @Test fun optInRequiresFutureRegistrationAndFitsTheSharedWaitlistLimit() {
+        val sites = (1..9).associate { "camp$it" to Campsite(ownerID = owner.deviceID, occupancy = 4) }
+        val registrationEnd = start.plusDays(1).toString()
+        assertNotNull(repository.validateLotteryOptions(owner, sites, "camp1", emptyList(), "1", "5",
+            start.toString(), registrationEnd, "lot", now = start, acceptsCoHosts = true))
+        assertNotNull(repository.validateLotteryOptions(owner, sites, "camp1", sites.keys.drop(1), "1", "5",
+            start.toString(), registrationEnd, "lot", now = start.minusDays(1), acceptsCoHosts = true))
+        assertNull(repository.validateLotteryOptions(owner, sites, "camp1", sites.keys.drop(1), "1", "5",
+            start.toString(), registrationEnd, "lot", now = start))
+    }
+
+    @Test fun sharedSettingsBelongToTheHostAndContributionClosesAtRegistration() {
+        val lottery = Lottery(id = "lot", ownerId = owner.deviceID, createdById = owner.deviceID,
+            period = Registration(start, start.plusDays(1)), campsiteIds = listOf("a", "b"),
+            acceptsCoHosts = true, coHostedCampsiteIds = listOf("b"))
+        val campsites = mapOf("a" to Campsite(ownerID = owner.deviceID), "b" to Campsite(ownerID = contributor.deviceID))
+        assertTrue(LotteryRepository.canEditLotteryListing(owner, lottery, campsites))
+        assertFalse(LotteryRepository.canEditLotteryListing(contributor, lottery, campsites))
+        assertTrue(lottery.isAcceptingCoHosts(start.minusSeconds(1)))
+        assertFalse(lottery.isAcceptingCoHosts(start))
+        assertFalse(lottery.copy(acceptsCoHosts = false).isAcceptingCoHosts(start.minusSeconds(1)))
     }
 }

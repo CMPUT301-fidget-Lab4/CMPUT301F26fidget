@@ -81,4 +81,16 @@ class CampsiteOwnershipWritesTest {
             verify(transaction).delete(site)
         }
     }
+
+    @Test fun deletionCannotBreakAnActiveCoHostLottery() {
+        `when`(transaction.get(site).exists()).thenReturn(true)
+        `when`(transaction.get(site).getString("ownerID")).thenReturn(campsite.ownerID)
+        val lottery = site.collection("lottery").document("current")
+        `when`(transaction.get(lottery).getBoolean("acceptsCoHosts")).thenReturn(true)
+        `when`(transaction.get(lottery).getBoolean("drawn")).thenReturn(false)
+
+        assertTrue(repository.deleteCampsite(campsite).exception is IllegalStateException)
+        verify(transaction, never()).delete(site)
+        verify(transaction, never()).update(eq(owner), eq("campsiteIds"), any())
+    }
 }

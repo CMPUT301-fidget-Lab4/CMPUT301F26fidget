@@ -335,7 +335,8 @@ internal fun CampsiteSearch(
     onRegisterCampsite: (() -> Unit)?,
     onBack: () -> Unit,
     onAdminImageView: () -> Unit,
-    currentUser: User?
+    currentUser: User?,
+    coHostOpportunities: Set<String> = emptySet()
 ) {
     var query by rememberSaveable(stateSaver = QuerySaver) { mutableStateOf(CampsiteSearchQuery()) }
     var filters by rememberSaveable(stateSaver = FiltersSaver) { mutableStateOf(CampsiteSearchFilters()) }
@@ -452,6 +453,7 @@ internal fun CampsiteSearch(
                             locationRequest = locationRequest,
                             onOpenCampsite = onOpenCampsite,
                             modifier = Modifier.fillMaxWidth().weight(1f),
+                            coHostOpportunities = coHostOpportunities
                         )
                     }
                 }
@@ -480,7 +482,8 @@ internal fun CampsiteSearch(
                         id = result.id,
                         address = result.campsite.location?.address?.takeIf {
                             result.campsite.name.searchKey() in duplicateNames
-                        }
+                        },
+                        acceptingCoHosts = result.id in coHostOpportunities
                     )
                 }
             }
@@ -1093,7 +1096,8 @@ internal fun CampsiteSearchMap(
     nearby: Coordinates?,
     locationRequest: Int,
     onOpenCampsite: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    coHostOpportunities: Set<String> = emptySet()
 ) {
     val context = LocalContext.current.applicationContext
     val uriHandler = LocalUriHandler.current
@@ -1262,6 +1266,7 @@ internal fun CampsiteSearchMap(
                         pin.campsite.location?.address?.takeIf(String::isNotBlank)?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall)
                         }
+                        if (pin.id in coHostOpportunities) CoHostOpportunityBadge(pin.id)
                         val tag = if (displayedPins.size == 1) "campsiteMapOpenDetails" else "campsiteMapOpenDetails_${pin.id}"
                         TextButton(onClick = { onOpenCampsite(pin.id) }, modifier = Modifier.testTag(tag)) {
                             Text("View campsite")

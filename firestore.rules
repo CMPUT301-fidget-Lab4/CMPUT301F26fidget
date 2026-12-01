@@ -17,6 +17,10 @@ service cloud.firestore {
       return /databases/$(database)/documents/campsites/$(campsiteId)/lottery/$(recordId);
     }
 
+    function bookingSchedulePath(id) {
+      return /databases/$(database)/documents/bookingSchedules/$(id);
+    }
+
     function profileId() {
       let binding = /databases/$(database)/documents/profileAuth/$(request.auth.uid);
       return exists(binding) ? get(binding).data.profileId : request.auth.uid;
@@ -77,6 +81,12 @@ service cloud.firestore {
         request.resource.data.rating == (count > 0 ? total / (1.0 * count) : 0.0);
     }
 
+    function canDeleteCampsiteLottery(id) {
+      let current = lotteryPath(id, 'current');
+      return !exists(current) || !get(current).data.get('acceptsCoHosts', false) ||
+        get(current).data.get('drawn', false) || !existsAfter(current);
+    }
+
     match /campsites/{id} {
       allow read: if signedIn();
       allow create: if ownsProfile(request.resource.data.ownerID) &&
@@ -89,15 +99,32 @@ service cloud.firestore {
           (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rating', 'ratingTotal', 'ratingCount']) &&
             (isDeletingOwnProfile() || updatesOwnRatingTotals(id)))
         );
-      allow delete: if signedIn() && (isAdmin() || resource.data.ownerID == profileId());
+      allow delete: if signedIn() && (isAdmin() || resource.data.ownerID == profileId()) &&
+        canDeleteCampsiteLottery(id);
     }
 
     function newLottery(campsiteId) {
       let next = request.resource.data;
       let campsite = get(campsitePath(campsiteId)).data;
+      let invites = next.get('invitedCampsiteIds', []);
       return managesCampsite(campsiteId) && next.createdById == profileId() &&
         next.campsiteOwnerId == campsite.ownerID && campsiteId in next.campsiteIds &&
-        next.waitlist == [] && next.winners == [] && next.drawn == false && !next.get('isHistorical', false);
+        next.waitlist == [] && next.winners == [] && next.drawn == false && !next.get('isHistorical', false) &&
+        next.get('coHostedCampsiteIds', []) == [] && !('coHostChangeCampsiteId' in next) &&
+        invites is list && invites.size() == invites.toSet().size() && !invites.hasAny(next.campsiteIds) &&
+        (invites.size() == 0 || next.get('acceptsCoHosts', false)) &&
+        (!('allowsCustomCoHostPeriods' in next) || newCoHostBookingPolicy(next)) &&
+        (!next.get('acceptsCoHosts', false) ||
+          (next.registrationStartAt is timestamp && request.time < next.registrationStartAt &&
+            next.registrationEndAt is timestamp && next.registrationStartAt < next.registrationEndAt &&
+            next.campsiteIds.size() + invites.size() <= 8));
+    }
+
+    function newCoHostBookingPolicy(lottery) {
+      let schedule = getAfter(bookingSchedulePath(lottery.bookingScheduleId)).data;
+      return lottery.get('acceptsCoHosts', false) && lottery.allowsCustomCoHostPeriods is bool &&
+        schedule.coHostPrimaryCampsiteId == lottery.campsiteIds[0] &&
+        schedule.lotteryId == lottery.id && schedule.campsiteIds == lottery.campsiteIds;
     }
 
     function archiveLottery(campsiteId, recordId) {
@@ -105,6 +132,147 @@ service cloud.firestore {
       return managesCampsite(campsiteId) && current.drawn == true &&
         recordId == 'history_' + current.id && request.resource.data.isHistorical == true &&
         request.resource.data.diff(current).affectedKeys().hasOnly(['isHistorical']);
+    }
+
+    function isLotteryHost(data, actor) {
+      let creator = data.get('createdById', '');
+      return creator == actor || (creator == '' && data.get('ownerId', '') == actor);
+    }
+
+    function coHostRegistrationPending(data) {
+      return data.get('acceptsCoHosts', false) && request.time < data.registrationStartAt &&
+        !data.get('drawn', false) && data.waitlist == [] && data.winners == [];
+    }
+
+    function coHostMembershipDelta(before, after, campsiteId, adding) {
+      let contributed = before.get('coHostedCampsiteIds', []);
+      return after.id == before.id && after.coHostChangeCampsiteId == campsiteId &&
+        ((adding && !(campsiteId in before.campsiteIds) && before.campsiteIds.size() < 8 &&
+            after.campsiteIds == before.campsiteIds.concat([campsiteId]) &&
+            after.coHostedCampsiteIds == contributed.concat([campsiteId])) ||
+          (!adding && campsiteId in contributed && campsiteId != before.campsiteIds[0] &&
+            after.campsiteIds == before.campsiteIds.removeAll([campsiteId]) &&
+            after.coHostedCampsiteIds == contributed.removeAll([campsiteId])));
+    }
+
+    function coHostCopyMatches(primary, copy) {
+      return copy.isPrimary == false &&
+        copy.diff(primary).affectedKeys().hasOnly(['isPrimary', 'campsiteOwnerId']);
+    }
+
+    function coHostCopyMatchesAt(primary, index) {
+      return index >= primary.campsiteIds.size() ||
+        coHostCopyMatches(primary, getAfter(lotteryPath(primary.campsiteIds[index], 'current')).data);
+    }
+
+    function coHostScheduleMatches(before, after, campsiteId, adding) {
+      let path = bookingSchedulePath(before.bookingScheduleId);
+      let saved = get(path).data;
+      let schedule = getAfter(path).data;
+      let changed = schedule.diff(saved).affectedKeys();
+      let periods = schedule.get('campsitePeriods', {});
+      return saved.campsiteIds == before.campsiteIds && schedule.campsiteIds == after.campsiteIds &&
+        ((!periods.keys().hasAny([campsiteId]) && (changed.hasOnly(['campsiteIds']) ||
+            (!adding && changed.hasOnly(['campsiteIds', 'campsitePeriods']) &&
+              periods.diff(saved.get('campsitePeriods', {})).affectedKeys().hasOnly([campsiteId])))) ||
+          (adding && before.get('allowsCustomCoHostPeriods', false) &&
+            changed.hasOnly(['campsiteIds', 'campsitePeriods']) &&
+            periods.diff(saved.get('campsitePeriods', {})).affectedKeys().hasOnly([campsiteId]) &&
+            validCoHostPeriod(periods.get(campsiteId, {}), before.registrationEnd)));
+    }
+
+    function isoLocalBookingTime(value) {
+      return value is string &&
+        value.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9]([.][0-9]{1,9})?)?');
+    }
+
+    function validCoHostPeriod(period, registrationEnd) {
+      return period is map && period.keys().hasAll(['start', 'end']) &&
+        period.keys().hasOnly(['start', 'end']) && isoLocalBookingTime(period.start) &&
+        isoLocalBookingTime(period.end) && period.start >= registrationEnd && period.end > period.start;
+    }
+
+    function coHostChangedCopy(before, campsiteId, adding) {
+      let path = lotteryPath(campsiteId, 'current');
+      return (adding && (!exists(path) || (get(path).data.id != before.id && get(path).data.get('drawn', false)))) ||
+        (!adding && exists(path) && !existsAfter(path));
+    }
+
+    function coHostPrimaryUpdate(campsiteId, before, after) {
+      let changed = after.coHostChangeCampsiteId;
+      let adding = changed in after.campsiteIds;
+      // The target create/delete separately verifies live ownership. The primary
+      // verifies that the same atomic write updates every current copy and the schedule.
+      return before.campsiteIds[0] == campsiteId && after.campsiteIds.size() <= 8 &&
+        validId(changed) && coHostRegistrationPending(before) &&
+        (adding || get(campsitePath(changed)).data.ownerID == profileId()) &&
+        coHostMembershipDelta(before, after, changed, adding) &&
+        coHostChangedCopy(before, changed, adding) && coHostScheduleMatches(before, after, changed, adding) &&
+        coHostCopyMatchesAt(after, 1) && coHostCopyMatchesAt(after, 2) &&
+        coHostCopyMatchesAt(after, 3) && coHostCopyMatchesAt(after, 4) &&
+        coHostCopyMatchesAt(after, 5) && coHostCopyMatchesAt(after, 6) &&
+        coHostCopyMatchesAt(after, 7);
+    }
+
+    function coHostSecondaryUpdate(campsiteId, before, after) {
+      let primary = lotteryPath(before.campsiteIds[0], 'current');
+      let hostBefore = get(primary).data;
+      let hostAfter = getAfter(primary).data;
+      return before.campsiteIds[0] != campsiteId && before.id == hostBefore.id &&
+        campsiteId in hostBefore.campsiteIds && campsiteId in hostAfter.campsiteIds &&
+        before.campsiteIds != after.campsiteIds && coHostCopyMatches(hostAfter, after);
+    }
+
+    function coHostMembershipUpdate(campsiteId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.get('acceptsCoHosts', false) &&
+        after.diff(before).affectedKeys().hasOnly(['campsiteIds', 'coHostedCampsiteIds', 'coHostChangeCampsiteId']) &&
+        ((before.campsiteIds[0] == campsiteId && coHostPrimaryUpdate(campsiteId, before, after)) ||
+          (before.campsiteIds[0] != campsiteId && coHostSecondaryUpdate(campsiteId, before, after)));
+    }
+
+    function acceptsOwnAdminCoHostInvitation(campsiteId, lotteryId, actor) {
+      let id = 'cohost_' + lotteryId + '_' + campsiteId;
+      let path = /databases/$(database)/documents/notifications/system/items/$(id);
+      let invitation = get(path);
+      // An admin's own campsite can join through an invitation accepted in this write.
+      return invitation != null && isCoHostInvitation(invitation.data) &&
+        invitation.data.userId == actor && invitation.data.inviteStatus == 'PENDING' &&
+        getAfter(path).data.inviteStatus == 'ACCEPTED';
+    }
+
+    function changesOwnedCoHostSite(campsiteId, copy, adding) {
+      let primary = lotteryPath(copy.campsiteIds[0], 'current');
+      let before = get(primary).data;
+      let after = getAfter(primary).data;
+      let site = campsitePath(campsiteId);
+      let actor = profileId();
+      let actorRole = role();
+      return copy.get('acceptsCoHosts', false) &&
+        (actorRole == 'campsite owner' ||
+          (actorRole == 'admin' && (!adding || acceptsOwnAdminCoHostInvitation(campsiteId, copy.id, actor)))) &&
+        !isLotteryHost(before, actor) && get(site).data.ownerID == actor &&
+        getAfter(site).data.inLottery == adding && coHostRegistrationPending(before) &&
+        coHostMembershipDelta(before, after, campsiteId, adding) &&
+        ((adding && coHostCopyMatches(after, copy) && copy.campsiteOwnerId == actor &&
+          get(site).data.occupancy >= before.numWinners) ||
+          (!adding && campsiteId in copy.coHostedCampsiteIds));
+    }
+
+    function editsLotterySettings(campsiteId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changed = after.diff(before).affectedKeys();
+      let settings = ['registrationStart', 'registrationEnd', 'registrationEndAt', 'numWinners', 'waitlistCapacity'];
+      let coHost = before.get('acceptsCoHosts', false);
+      return !before.get('drawn', false) &&
+        ((coHost && changed.hasOnly(settings.concat(['registrationStartAt'])) &&
+            (isAdmin() || (role() == 'campsite owner' && isLotteryHost(before, profileId()))) &&
+            (!changed.hasAny(['registrationStart', 'registrationStartAt']) ||
+              (after.registrationStartAt is timestamp &&
+                (request.time < before.registrationStartAt || after.registrationStartAt <= request.time)))) ||
+          (!coHost && changed.hasOnly(settings) && managesCampsite(campsiteId)));
     }
 
     function belongsToAnotherOwnerAt(campsites, index, actorId) {
@@ -148,6 +316,7 @@ service cloud.firestore {
           (id != previous.get('ownerId', '') && id != previous.get('createdById', '') &&
             id != get(campsitePath(campsiteId)).data.ownerID && !(id in ids(previous, 'winners')) &&
             (capacity <= 0 || before.size() < capacity) &&
+            (!previous.get('acceptsCoHosts', false) || request.time >= previous.registrationStartAt) &&
             (!('registrationEndAt' in previous) || request.time < previous.registrationEndAt) &&
             after == before.union([id].toSet()) &&
             (actorRole != 'campsite owner' || joinsAnotherOwnersLottery(campsiteId, previous, id))));
@@ -171,8 +340,12 @@ service cloud.firestore {
       let winnersAfter = ids(next, 'winners');
       let actor = [profileId()].toSet();
       return next.diff(previous).affectedKeys().hasOnly([
-          'waitlist', 'winners', 'campsiteIds', 'ownerId', 'isPrimary', 'createdById'
+          'waitlist', 'winners', 'campsiteIds', 'ownerId', 'isPrimary', 'createdById', 'coHostedCampsiteIds'
         ]) && ids(previous, 'campsiteIds').hasAll(ids(next, 'campsiteIds')) &&
+        ((!previous.get('acceptsCoHosts', false) && !next.diff(previous).affectedKeys().hasAny(['coHostedCampsiteIds'])) ||
+          (previous.get('acceptsCoHosts', false) && next.campsiteIds.size() > 0 &&
+            next.get('coHostedCampsiteIds', []) == previous.get('coHostedCampsiteIds', []).removeAll(
+              previous.campsiteIds.removeAll(next.campsiteIds).concat([next.campsiteIds[0]])))) &&
         waitlistBefore.hasAll(waitlistAfter) && winnersBefore.hasAll(winnersAfter) &&
         (isAdmin() || (isDeletingOwnProfile() && actor.hasAll(waitlistBefore.difference(waitlistAfter)) &&
           actor.hasAll(winnersBefore.difference(winnersAfter))));
@@ -184,22 +357,30 @@ service cloud.firestore {
     }
 
     match /campsites/{campsiteId}/lottery/{recordId} {
-      allow create: if signedIn() && ((recordId == 'current' && newLottery(campsiteId)) ||
-        archiveLottery(campsiteId, recordId));
+      allow create: if signedIn() && (
+        (recordId == 'current' && (newLottery(campsiteId) ||
+          (request.resource.data.get('coHostChangeCampsiteId', '') == campsiteId &&
+            changesOwnedCoHostSite(campsiteId, request.resource.data, true)))) ||
+        (recordId != 'current' && archiveLottery(campsiteId, recordId))
+      );
       allow update: if signedIn() && (
         (recordId == 'current' && (
+          coHostMembershipUpdate(campsiteId) || editsLotterySettings(campsiteId) ||
           changesOwnWaitlistMembership(campsiteId) || legacyDraw() ||
-          (managesCampsite(campsiteId) && !resource.data.get('drawn', false) &&
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'registrationStart', 'registrationEnd', 'registrationEndAt', 'numWinners', 'waitlistCapacity'
-            ])) ||
-          (resource.data.get('drawn', false) && newLottery(campsiteId) &&
+          (resource.data.get('drawn', false) &&
             request.resource.data.id != resource.data.id &&
+            (newLottery(campsiteId) ||
+              (request.resource.data.get('coHostChangeCampsiteId', '') == campsiteId &&
+                changesOwnedCoHostSite(campsiteId, request.resource.data, true))) &&
             existsAfter(lotteryPath(campsiteId, 'history_' + resource.data.id)))
         )) || removesProfileMembership()
       );
-      allow delete: if signedIn() && (isAdmin() || (isDeletingOwnProfile() &&
-        (!existsAfter(campsitePath(campsiteId)) || resource.data.ownerId == profileId())));
+      allow delete: if signedIn() && (
+        (recordId == 'current' && campsiteId in resource.data.get('coHostedCampsiteIds', []) &&
+          changesOwnedCoHostSite(campsiteId, resource.data, false)) ||
+        isAdmin() || (isDeletingOwnProfile() &&
+          (!existsAfter(campsitePath(campsiteId)) || resource.data.ownerId == profileId()))
+      );
     }
 
     function validId(value) {
@@ -378,9 +559,100 @@ service cloud.firestore {
       allow delete: if signedIn() && (ownsProfile(resource.data.entrantId) || isAdmin() || isDeletingOwnProfile());
     }
 
-    // Foreground draw delivery and profile cleanup also use these system records.
-    match /notifications/system/{collection}/{id} {
-      allow read, write: if signedIn() && collection in ['items', 'pendingDraws'];
+    function isCoHostInvitation(data) {
+      return data.get('type', '') == 'CO_HOST_INVITATION';
+    }
+
+    function linksNewCoHostLottery(notice) {
+      let primaryPath = lotteryPath(notice.primaryCampsiteId, 'current');
+      let previous = get(primaryPath);
+      let primary = getAfter(primaryPath).data;
+      let site = get(campsitePath(notice.campsiteId)).data;
+      let current = get(lotteryPath(notice.campsiteId, 'current'));
+      let schedule = getAfter(bookingSchedulePath(primary.bookingScheduleId)).data;
+      return primary.id == notice.lotteryId && primary.isPrimary == true &&
+        primary.campsiteIds[0] == notice.primaryCampsiteId && primary.createdById == profileId() &&
+        primary.campsiteOwnerId == profileId() &&
+        (previous == null || previous.data.id != primary.id) &&
+        coHostRegistrationPending(primary) && notice.campsiteId in primary.invitedCampsiteIds &&
+        !(notice.campsiteId in primary.campsiteIds) &&
+        site.ownerID == notice.userId && site.ownerID != profileId() && site.occupancy >= primary.numWinners &&
+        (current == null || current.data.get('drawn', false) == true) &&
+        schedule.lotteryId == notice.lotteryId && schedule.campsiteIds == primary.campsiteIds &&
+        schedule.bookingStart == notice.bookingStart && schedule.bookingEnd == notice.bookingEnd &&
+        validInvitationBookingPolicy(notice, primary);
+    }
+
+    function validInvitationBookingPolicy(notice, primary) {
+      let fields = ['registrationStart', 'registrationEnd', 'allowsCustomCoHostPeriods'];
+      return (!primary.keys().hasAny(['allowsCustomCoHostPeriods']) && !notice.keys().hasAny(fields)) ||
+        (notice.keys().hasAll(fields) && notice.registrationStart == primary.registrationStart &&
+          notice.registrationEnd == primary.registrationEnd &&
+          notice.allowsCustomCoHostPeriods == primary.get('allowsCustomCoHostPeriods', false));
+    }
+
+    function validNewCoHostInvitation(id, notice) {
+      let fields = ['id', 'userId', 'lotteryId', 'type', 'message', 'read', 'createdAt', 'campsiteId',
+        'primaryCampsiteId', 'bookingStart', 'bookingEnd', 'inviteStatus'];
+      return notice.keys().hasAll(fields) &&
+        notice.keys().hasOnly(fields.concat(['registrationStart', 'registrationEnd', 'allowsCustomCoHostPeriods'])) &&
+        role() == 'campsite owner' &&
+        validId(notice.userId) && validId(notice.lotteryId) && validId(notice.campsiteId) &&
+        validId(notice.primaryCampsiteId) && notice.id == id &&
+        id == 'cohost_' + notice.lotteryId + '_' + notice.campsiteId &&
+        notice.inviteStatus == 'PENDING' && notice.read == false &&
+        notice.createdAt is int && notice.createdAt >= 0 &&
+        notice.bookingStart is string && notice.bookingEnd is string &&
+        notice.message == 'The owner of ' + notice.primaryCampsiteId + ' invited ' + notice.campsiteId + ' to co-host.' &&
+        linksNewCoHostLottery(notice);
+    }
+
+    function invitationAcceptedOnMatchingSchedule(notice) {
+      let primary = getAfter(lotteryPath(notice.primaryCampsiteId, 'current')).data;
+      let copy = getAfter(lotteryPath(notice.campsiteId, 'current')).data;
+      let site = getAfter(campsitePath(notice.campsiteId)).data;
+      let schedule = getAfter(bookingSchedulePath(primary.bookingScheduleId)).data;
+      let period = schedule.get('campsitePeriods', {}).get(notice.campsiteId, {});
+      return primary.id == notice.lotteryId && primary.isPrimary == true &&
+        coHostRegistrationPending(primary) && notice.campsiteId in primary.coHostedCampsiteIds &&
+        copy.id == notice.lotteryId && copy.campsiteOwnerId == notice.userId && site.ownerID == notice.userId &&
+        role() in ['campsite owner', 'admin'] && schedule.campsiteIds == primary.campsiteIds &&
+        notice.get('allowsCustomCoHostPeriods', false) == primary.get('allowsCustomCoHostPeriods', false) &&
+        ((notice.get('allowsCustomCoHostPeriods', false) && period != {} &&
+            validCoHostPeriod(period, primary.registrationEnd)) ||
+          (schedule.bookingStart == notice.bookingStart && schedule.bookingEnd == notice.bookingEnd &&
+            (period == {} || (period.start == notice.bookingStart && period.end == notice.bookingEnd))));
+    }
+
+    function updatesOwnCoHostInvitation() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let changes = after.diff(before).affectedKeys();
+      return ownsProfile(before.userId) && after.read == true &&
+        (changes.hasOnly(['read']) || (before.inviteStatus == 'PENDING' &&
+          changes.hasOnly(['read', 'inviteStatus']) &&
+          (after.inviteStatus == 'DECLINED' ||
+            (after.inviteStatus == 'ACCEPTED' && invitationAcceptedOnMatchingSchedule(before)))));
+    }
+
+    function removesCoHostInvitation(notice) {
+      return isAdmin() || (isDeletingOwnProfile() &&
+        (profileId() == notice.userId || !existsAfter(campsitePath(notice.campsiteId)) ||
+          !existsAfter(campsitePath(notice.primaryCampsiteId))));
+    }
+
+    match /notifications/system/items/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && (!isCoHostInvitation(request.resource.data) ||
+        validNewCoHostInvitation(id, request.resource.data));
+      allow update: if signedIn() && ((!isCoHostInvitation(resource.data) &&
+        !isCoHostInvitation(request.resource.data)) ||
+        (isCoHostInvitation(resource.data) && updatesOwnCoHostInvitation()));
+      allow delete: if signedIn() && (!isCoHostInvitation(resource.data) || removesCoHostInvitation(resource.data));
+    }
+
+    match /notifications/system/pendingDraws/{id} {
+      allow read, write: if signedIn();
     }
 
     match /reservations/{id} {
@@ -393,11 +665,112 @@ service cloud.firestore {
       );
     }
 
-    // These records still support schedules, conversations, and profile cleanup.
-    match /{collection}/{id} {
-      allow read, write: if signedIn() && collection in [
-        'bookingSchedules', 'messages'
-      ];
+    function protectedCoHostSchedule(data) {
+      return 'coHostPrimaryCampsiteId' in data;
+    }
+
+    function createsCoHostSchedule(id, schedule) {
+      let primaryId = schedule.coHostPrimaryCampsiteId;
+      let primaryPath = lotteryPath(primaryId, 'current');
+      let before = get(primaryPath);
+      let after = getAfter(primaryPath).data;
+      return validId(primaryId) && schedule.lotteryId == id &&
+        after.id == id && after.bookingScheduleId == id && after.isPrimary == true &&
+        after.get('acceptsCoHosts', false) && after.allowsCustomCoHostPeriods is bool &&
+        isLotteryHost(after, profileId()) && (before == null || before.data.id != id) &&
+        schedule.campsiteIds == after.campsiteIds;
+    }
+
+    function updatesCoHostScheduleMembership(before, after) {
+      let path = lotteryPath(before.coHostPrimaryCampsiteId, 'current');
+      let primaryBefore = get(path).data;
+      let primaryAfter = getAfter(path).data;
+      let site = primaryAfter.coHostChangeCampsiteId;
+      return primaryBefore.id == before.lotteryId && primaryBefore.bookingScheduleId == before.lotteryId &&
+        before.campsiteIds == primaryBefore.campsiteIds && after.campsiteIds == primaryAfter.campsiteIds &&
+        before.campsiteIds != after.campsiteIds && coHostRegistrationPending(primaryBefore) &&
+        get(campsitePath(site)).data.ownerID == profileId() &&
+        coHostMembershipDelta(primaryBefore, primaryAfter, site, site in primaryAfter.campsiteIds);
+    }
+
+    function editsOwnCoHostPeriod(before, after) {
+      let primary = get(lotteryPath(before.coHostPrimaryCampsiteId, 'current')).data;
+      let site = after.get('coHostPeriodEditCampsiteId', '');
+      let previous = before.get('campsitePeriods', {});
+      let periods = after.get('campsitePeriods', {});
+      let changed = periods.diff(previous).affectedKeys();
+      return validId(site) && primary.id == before.lotteryId &&
+        primary.get('allowsCustomCoHostPeriods', false) && coHostRegistrationPending(primary) &&
+        site in primary.coHostedCampsiteIds && site in before.campsiteIds &&
+        changed.hasOnly([site]) && get(campsitePath(site)).data.ownerID == profileId() &&
+        role() in ['campsite owner', 'admin'] && validCoHostPeriod(periods.get(site, {}), primary.registrationEnd);
+    }
+
+    function editsCoHostScheduleAsManager(before, after) {
+      let current = get(lotteryPath(before.coHostPrimaryCampsiteId, 'current'));
+      let primary = current != null && current.data.id == before.lotteryId
+        ? current.data : get(lotteryPath(before.coHostPrimaryCampsiteId, 'history_' + before.lotteryId)).data;
+      let previous = before.get('campsitePeriods', {});
+      let periodChanges = after.get('campsitePeriods', {}).diff(previous).affectedKeys();
+      let contributed = primary.get('coHostedCampsiteIds', []);
+      return primary.id == before.lotteryId &&
+        (isAdmin() || (isLotteryHost(primary, profileId()) && contributed == [])) &&
+        !periodChanges.hasAny(contributed) &&
+        ((after.bookingStart == before.bookingStart && after.bookingEnd == before.bookingEnd) ||
+          (primary.get('invitedCampsiteIds', []) == [] && previous.keys().hasAll(contributed)));
+    }
+
+    function coHostScheduleRemovedSiteIsDeleted(sites, removed, index) {
+      return index >= sites.size() || !(sites[index] in removed) || !existsAfter(campsitePath(sites[index]));
+    }
+
+    function adminRemovesDeletedCoHostSites(sites, removed) {
+      return removed.size() > 0 && sites.size() <= 8 && isAdmin() &&
+        coHostScheduleRemovedSiteIsDeleted(sites, removed, 0) && coHostScheduleRemovedSiteIsDeleted(sites, removed, 1) &&
+        coHostScheduleRemovedSiteIsDeleted(sites, removed, 2) && coHostScheduleRemovedSiteIsDeleted(sites, removed, 3) &&
+        coHostScheduleRemovedSiteIsDeleted(sites, removed, 4) && coHostScheduleRemovedSiteIsDeleted(sites, removed, 5) &&
+        coHostScheduleRemovedSiteIsDeleted(sites, removed, 6) && coHostScheduleRemovedSiteIsDeleted(sites, removed, 7);
+    }
+
+    function cleansUpCoHostSchedule(before, after, fields) {
+      let removed = ids(before, 'campsiteIds').difference(ids(after, 'campsiteIds'));
+      let periods = after.get('campsitePeriods', {});
+      return fields.hasOnly(['bookings', 'campsiteIds', 'campsitePeriods', 'coHostPrimaryCampsiteId', 'ownerId']) &&
+        ids(before, 'campsiteIds').hasAll(ids(after, 'campsiteIds')) &&
+        removed.hasAll(periods.diff(before.get('campsitePeriods', {})).affectedKeys()) &&
+        !periods.keys().toSet().hasAny(removed) &&
+        (!fields.hasAny(['coHostPrimaryCampsiteId']) ||
+          (!existsAfter(campsitePath(before.coHostPrimaryCampsiteId)) &&
+            after.coHostPrimaryCampsiteId == after.campsiteIds[0])) &&
+        (isDeletingOwnProfile() || adminRemovesDeletedCoHostSites(before.campsiteIds, removed));
+    }
+
+    function updatesCoHostSchedule(before, after) {
+      let fields = after.diff(before).affectedKeys();
+      return (after.coHostPrimaryCampsiteId == before.coHostPrimaryCampsiteId &&
+        (fields.hasOnly(['bookings']) ||
+          (fields.hasAll(['campsiteIds']) && fields.hasOnly(['campsiteIds', 'campsitePeriods']) &&
+            updatesCoHostScheduleMembership(before, after)) ||
+          (fields.hasOnly(['campsitePeriods', 'coHostPeriodEditCampsiteId']) && editsOwnCoHostPeriod(before, after)) ||
+          (fields.hasOnly(['bookings', 'bookingStart', 'bookingEnd', 'campsitePeriods']) &&
+            editsCoHostScheduleAsManager(before, after)))) ||
+        cleansUpCoHostSchedule(before, after, fields);
+    }
+
+    match /bookingSchedules/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && (!protectedCoHostSchedule(request.resource.data) ||
+        createsCoHostSchedule(id, request.resource.data));
+      allow update: if signedIn() &&
+        ((!protectedCoHostSchedule(resource.data) && !protectedCoHostSchedule(request.resource.data)) ||
+          (protectedCoHostSchedule(resource.data) && protectedCoHostSchedule(request.resource.data) &&
+            updatesCoHostSchedule(resource.data, request.resource.data)));
+      allow delete: if signedIn() && (!protectedCoHostSchedule(resource.data) || isAdmin() ||
+        (isDeletingOwnProfile() && !existsAfter(campsitePath(resource.data.coHostPrimaryCampsiteId))));
+    }
+
+    match /messages/{id} {
+      allow read, write: if signedIn();
     }
   }
 }

@@ -9,6 +9,9 @@ import androidx.lifecycle.ViewModelStoreOwner
 import com.example.myapplication.features.notification.AndroidLotteryNotificationPresenter
 import com.example.myapplication.app.LotteryNotificationViewModel
 import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.CO_HOST_INVITATION_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.CoHostInvitation
+import com.example.myapplication.features.notification.CoHostInvitationStatus
 import com.example.myapplication.features.notification.MESSAGE_NOTIFICATION_TYPE
 import com.example.myapplication.features.notification.MESSAGE_NOTIFICATIONS
 import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
@@ -55,6 +58,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
+import java.time.LocalDateTime
 import java.util.Date
 
 class LotteryNotificationDeliveryTest {
@@ -255,6 +259,63 @@ class LotteryNotificationDeliveryTest {
         }
         verify(fixture.registration).remove()
         verify(fixture.waitlistRegistration).remove()
+    }
+
+    @Test
+    fun coHostInvitationPreservesItsDatesAndStatusInTheInboxAndAlert() = runBlocking {
+        val fixture = InboxFixture()
+        val bookingStart = LocalDateTime.of(2032, 7, 3, 14, 0)
+        val bookingEnd = LocalDateTime.of(2032, 7, 6, 10, 0)
+        val registrationStart = LocalDateTime.of(2032, 6, 26, 9, 0)
+        val registrationEnd = LocalDateTime.of(2032, 7, 2, 14, 0)
+        val document = mock(DocumentSnapshot::class.java)
+        val reference = mock(DocumentReference::class.java)
+        `when`(document.id).thenReturn("invite-1")
+        `when`(document.reference).thenReturn(reference)
+        mapOf(
+            "type" to CO_HOST_INVITATION_NOTIFICATION_TYPE,
+            "userId" to "entrant",
+            "lotteryId" to "lottery",
+            "message" to "Riverside invited your Pine campsite to co-host.",
+            "campsiteId" to "Pine",
+            "primaryCampsiteId" to "Riverside",
+            "bookingStart" to bookingStart.toString(),
+            "bookingEnd" to bookingEnd.toString(),
+            "registrationStart" to registrationStart.toString(),
+            "registrationEnd" to registrationEnd.toString(),
+            "inviteStatus" to CoHostInvitationStatus.PENDING.name
+        ).forEach { (key, value) -> `when`(document.getString(key)).thenReturn(value) }
+        `when`(document.getBoolean("read")).thenReturn(false)
+        `when`(document.getBoolean("allowsCustomCoHostPeriods")).thenReturn(true)
+        `when`(document.getLong("createdAt")).thenReturn(10L)
+        `when`(reference.update("read", true)).thenReturn(Tasks.forResult(null))
+        val posted = CompletableDeferred<AppNotification>()
+        val monitoring = launch {
+            fixture.repository.observeInbox("entrant", post = { _, notification ->
+                posted.complete(notification)
+                true
+            })
+        }
+        try {
+            withTimeout(5_000) {
+                fixture.listener.await().onEvent(fixture.snapshot(listOf(document)), null)
+                val inbox = fixture.repository.inbox.first { !it.loading && it.notifications.isNotEmpty() }
+                val notification = inbox.notifications.single()
+                assertFalse(inbox.loadFailed)
+                assertEquals("invite-1", notification.id)
+                assertEquals("Co-host invitation", notification.displayTitle())
+                assertEquals(
+                    CoHostInvitation(
+                        "Pine", "Riverside", bookingStart, bookingEnd, CoHostInvitationStatus.PENDING,
+                        registrationStart, registrationEnd, allowsCustomCoHostPeriods = true
+                    ),
+                    notification.coHostInvitation
+                )
+                assertEquals(notification, posted.await())
+            }
+        } finally {
+            monitoring.cancelAndJoin()
+        }
     }
 
     @Test

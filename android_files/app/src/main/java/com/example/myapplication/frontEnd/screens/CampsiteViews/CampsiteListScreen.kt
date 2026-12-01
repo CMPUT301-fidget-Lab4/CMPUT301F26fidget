@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.myapplication.core.datetime.AlbertaTime
 import com.example.myapplication.data.firebase.BookingScheduleRepository
+import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.features.booking.BookingSchedule
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.lottery.Lottery
@@ -39,6 +40,7 @@ import com.example.myapplication.frontEnd.screens.LotteryViews.waitlistSummary
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AdaptiveDatePickerDialog
 import com.example.myapplication.frontEnd.theme.AppLayout
+import com.example.myapplication.frontEnd.viewcontroller.isCoHostOpportunityFor
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -67,10 +69,22 @@ fun CampsiteListScreen(
     onAdminImageView: () -> Unit,
     currentUser: User?
 ) {
+    val coHostLotteries = if (currentUser?.userType?.trim().equals("campsite owner", ignoreCase = true)) {
+        campsites.mapNotNull { (id, campsite) ->
+            currentLottery(campsite)?.takeIf {
+                it.acceptsCoHosts && it.campsiteIds.size < LotteryRepository.MAX_CO_HOSTED_LOTTERY_CAMPSITES
+            }?.let { id to it }
+        }
+    } else emptyList()
+    val now = coHostAvailabilityTime(coHostLotteries.map { it.second.period.registrationStart }.distinct())
+    val coHostOpportunities = coHostLotteries.filter { (_, lottery) ->
+        lottery.isCoHostOpportunityFor(currentUser, now)
+    }.map { it.first }.toSet()
     if (enableSearch) {
         CampsiteSearch(
             campsites, bookingSchedules, onRetrySchedules, currentLottery,
-            onOpenCampsite, onRegisterCampsite, onBack, currentUser = currentUser, onAdminImageView =  onAdminImageView
+            onOpenCampsite, onRegisterCampsite, onBack, currentUser = currentUser,
+            onAdminImageView = onAdminImageView, coHostOpportunities = coHostOpportunities
         )
         return
     }
@@ -143,7 +157,8 @@ fun CampsiteListScreen(
                     occupancy = campsite.occupancy,
                     lottery = currentLottery(campsite),
                     onOpenCampsite = onOpenCampsite,
-                    id = id
+                    id = id,
+                    acceptingCoHosts = id in coHostOpportunities
                 )
             }
         }
@@ -171,7 +186,8 @@ internal fun CampsiteListRow(
     lottery: Lottery?,
     onOpenCampsite: (String) -> Unit,
     id: String,
-    address: String? = null
+    address: String? = null,
+    acceptingCoHosts: Boolean = false
 ) {
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -180,6 +196,7 @@ internal fun CampsiteListRow(
     ) {
         Text(name)
         if (!address.isNullOrBlank()) Text(address)
+        if (acceptingCoHosts) CoHostOpportunityBadge(id)
         Text("Campsite capacity: $occupancy people", modifier = Modifier.testTag("campsiteCapacity_$id"))
         if (lottery == null) {
             Text("No active lottery")

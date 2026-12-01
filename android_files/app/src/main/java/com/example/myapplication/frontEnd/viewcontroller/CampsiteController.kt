@@ -8,6 +8,7 @@ import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
 import com.example.myapplication.data.firebase.FeedbackRepository
 import com.example.myapplication.data.firebase.LotteryRepository
+import com.example.myapplication.features.booking.BookingSchedule.Booking
 import com.example.myapplication.features.campsite.AddressGeocoder
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.campsite.CampsiteLocation
@@ -20,8 +21,10 @@ import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedbackState
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -102,6 +105,126 @@ internal class CampsiteController(
 
     /** Supplies the current undrawn lottery summary for a campsite row. */
     fun currentLottery(campsite: Campsite): Lottery? = LotteryRepository.currentCampsiteLottery(campsite)
+
+    /** Resolves the displayed lottery's stay window for the selected campsite. */
+    fun lotteryTiming(
+        catalog: BookingScheduleRepository.Catalog,
+        lottery: Lottery,
+        campsiteId: String
+    ): CampsiteLotteryTiming {
+        val schedule = catalog.schedules?.firstOrNull {
+            it.registration.id == lottery.bookingSchedule.id &&
+                (it.registration.campsiteIds.isEmpty() || campsiteId in it.registration.campsiteIds)
+        }
+        return CampsiteLotteryTiming(
+            registrationEnd = lottery.period.registrationEnd,
+            bookingPeriod = schedule?.periodFor(campsiteId),
+            checkingBookingTimes = catalog.checking
+        )
+    }
+
+    /** Prepares the owner’s available and already contributed campsites for the displayed lottery. */
+    fun coHostingOptions(
+        snapshot: CampsiteRepository.Snapshot,
+        lottery: Lottery?,
+        user: User?,
+        now: LocalDateTime
+    ): CampsiteCoHostingOptions? {
+        val repository = lotteryRepository ?: return null
+        if (lottery == null || user == null || !lottery.isCoHostOpportunityFor(user, now)) return null
+        val primaryCampsiteId = lottery.campsiteIds.firstOrNull() ?: return null
+        val campsites = snapshot.campsitesMap
+        val schedules = snapshot.bookingSchedules
+        val window = schedules.schedules?.firstOrNull { it.registration.id == lottery.id }?.periodFor("")
+        val remainingSlots = (LotteryRepository.MAX_CO_HOSTED_LOTTERY_CAMPSITES - lottery.campsiteIds.size)
+            .coerceAtLeast(0)
+        val available = if (window == null || remainingSlots == 0) emptyList() else {
+            repository.availableCampsiteNames(user, campsites)
+                .filter { id ->
+                    id !in lottery.campsiteIds && campsites.getValue(id).occupancy >= lottery.numWinners &&
+                        schedules.byCampsite?.get(id).orEmpty().none {
+                            it.registration.id != lottery.id && window.overlaps(it.periodFor(id))
+                        }
+                }
+                .map { id -> CoHostCampsiteChoice(id, campsites.getValue(id).name) }
+        }
+        val contributed = lottery.coHostedCampsiteIds.mapNotNull { id ->
+            campsites[id]?.takeIf { isOwner(it, user) }?.let { CoHostCampsiteChoice(id, it.name) }
+        }
+        return CampsiteCoHostingOptions(
+            lottery.id, primaryCampsiteId, window, remainingSlots, available, contributed
+        )
+    }
+
+    /** Returns management actions for the viewer's contributed campsite until registration opens. */
+    fun coHostManagement(
+        snapshot: CampsiteRepository.Snapshot,
+        lottery: Lottery?,
+        campsiteId: String,
+        user: User?,
+        now: LocalDateTime
+    ): CampsiteCoHostManagement? {
+        if (lotteryRepository == null || lottery == null || user == null ||
+            user.userType.trim().lowercase() !in setOf("campsite owner", "admin") ||
+            !lottery.isAcceptingCoHosts(now) || lottery.hostId == user.deviceID ||
+            campsiteId !in lottery.coHostedCampsiteIds || !isOwner(snapshot.campsitesMap[campsiteId], user)
+        ) return null
+        return CampsiteCoHostManagement(
+            lotteryId = lottery.id,
+            primaryCampsiteId = lottery.campsiteIds.firstOrNull() ?: return null,
+            campsiteId = campsiteId,
+            registrationEnd = lottery.period.registrationEnd,
+            editablePeriod = if (lottery.allowsCustomCoHostPeriods) {
+                lotteryTiming(snapshot.bookingSchedules, lottery, campsiteId).bookingPeriod
+            } else null
+        )
+    }
+
+    /** Saves [period] for the owner's campsite, or withdraws the campsite when [period] is null. */
+    suspend fun changeCoHostManagement(user: User, management: CampsiteCoHostManagement, period: Booking?) {
+        val repository = checkNotNull(lotteryRepository)
+        if (period == null) {
+            repository.changeCoHostedCampsite(
+                user, management.lotteryId, management.primaryCampsiteId, management.campsiteId, add = false
+            ).await()
+        } else {
+            repository.updateCoHostedBookingPeriod(user, management.lotteryId, management.primaryCampsiteId, period).await()
+        }
+    }
+
+    /** Applies each campsite change independently and reports its outcome if the batch partly succeeds. */
+    suspend fun changeCoHostedCampsites(
+        user: User,
+        options: CampsiteCoHostingOptions,
+        selected: List<CoHostCampsiteChoice>,
+        add: Boolean
+    ): String {
+        val repository = checkNotNull(lotteryRepository)
+        val changed = mutableListOf<String>()
+        val failures = mutableListOf<String>()
+        for (campsite in selected) {
+            try {
+                repository.changeCoHostedCampsite(
+                    user, options.lotteryId, options.primaryCampsiteId, campsite.id, add,
+                    expectedBookingStart = options.stayWindow?.startDate?.takeIf { add },
+                    expectedBookingEnd = options.stayWindow?.endDate?.takeIf { add }
+                ).await()
+                changed.add(campsite.name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val reason = if (error is FirebaseFirestoreException) null else error.message
+                val action = if (add) "add" else "remove"
+                val extra = reason?.takeIf { it.isNotBlank() } ?: "Refresh the lottery and try again."
+                failures.add("Could not $action ${campsite.name}. $extra")
+            }
+        }
+        val confirmation = changed.takeIf { it.isNotEmpty() }?.let {
+            val action = if (add) "Added" else "Removed"
+            "$action ${it.joinToString()}."
+        }
+        return (listOfNotNull(confirmation) + failures).joinToString("\n")
+    }
 
     /** Campsite owners and admins may register a new site. */
     fun canRegister(user: User?): Boolean = user?.userType == "campsite owner" || user?.userType == "admin"
@@ -497,6 +620,30 @@ internal class CampsiteController(
 
 private val reviewCheckInFormat = DateTimeFormatter.ofPattern("MMM d, yyyy 'at' h:mm a")
 
+internal fun Lottery.isCoHostOpportunityFor(user: User?, now: LocalDateTime): Boolean =
+    user != null && user.deviceID.isNotBlank() && user.deviceID != hostId &&
+        user.userType.trim().equals("campsite owner", ignoreCase = true) && isAcceptingCoHosts(now)
+
+internal data class CoHostCampsiteChoice(val id: String, val name: String)
+
+internal data class CampsiteCoHostingOptions(
+    val lotteryId: String,
+    val primaryCampsiteId: String,
+    val stayWindow: Booking?,
+    val remainingSlots: Int,
+    val available: List<CoHostCampsiteChoice>,
+    val contributed: List<CoHostCampsiteChoice>
+)
+
+/** Identifies the contribution to manage. A null [editablePeriod] leaves withdrawal as the only action. */
+internal data class CampsiteCoHostManagement(
+    val lotteryId: String,
+    val primaryCampsiteId: String,
+    val campsiteId: String,
+    val registrationEnd: LocalDateTime,
+    val editablePeriod: Booking?
+)
+
 /**
  * Drives the waitlist section of the campsite details screen. [CampsiteController.waitlistState]
  * selects one status for the displayed lottery and user. Only [OPEN] and [JOINED] display buttons.
@@ -556,6 +703,12 @@ internal data class CampsiteWaitlistState(
     val refreshFailed: Boolean,
     val joinResult: JoinWaitlistResult?,
     val leaveResult: Boolean?
+)
+
+internal data class CampsiteLotteryTiming(
+    val registrationEnd: LocalDateTime,
+    val bookingPeriod: Booking?,
+    val checkingBookingTimes: Boolean
 )
 
 /**

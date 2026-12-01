@@ -32,11 +32,14 @@ import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.UserRepository
 import com.example.myapplication.data.geocoding.AndroidAddressGeocoder
 import com.example.myapplication.features.profile.User
+import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteCoHostSection
+import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteCoHostManagementActions
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteDetailsScreen
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteFeedbackSection
 import com.example.myapplication.frontEnd.screens.campsiteViews.CampsiteListScreen
 import com.example.myapplication.frontEnd.screens.campsiteViews.EditCampsiteScreen
 import com.example.myapplication.frontEnd.screens.campsiteViews.RegisterCampsiteScreen
+import com.example.myapplication.frontEnd.screens.campsiteViews.coHostAvailabilityTime
 import com.example.myapplication.frontEnd.theme.AdaptiveContent
 import com.example.myapplication.frontEnd.theme.AppLayout
 import kotlinx.coroutines.CancellationException
@@ -203,6 +206,11 @@ internal fun CampsiteDetailsStep(
 
     val snapshot by controller.snapshots.collectAsState()
     val lotterySnapshot = controller.lotterySnapshots?.collectAsState()?.value
+    val lottery = snapshot.campsitesMap[campsiteName]?.let(controller::currentLottery)
+    val deadline = lottery?.takeIf { it.acceptsCoHosts }?.period?.registrationStart
+    val now = coHostAvailabilityTime(listOfNotNull(deadline))
+    val coHosting = controller.coHostingOptions(snapshot, lottery, user, now)
+    val management = controller.coHostManagement(snapshot, lottery, campsiteName, user, now)
     val (campsite, waitlist, canEdit) = controller.detailsState(snapshot, lotterySnapshot, campsiteName, user)
     DisposableEffect(controller, campsiteName, user?.deviceID) {
         onDispose { controller.clearWaitlist() }
@@ -212,18 +220,38 @@ internal fun CampsiteDetailsStep(
     CampsiteDetailsScreen(
         campsite = campsite,
         waitlist = waitlist,
+        lotteryTiming = lottery?.let { controller.lotteryTiming(snapshot.bookingSchedules, it, campsiteName) },
         onBack = onBack,
         onDelete = {
-                controller.deleteCampsite(campsiteName, user).addOnCompleteListener { task ->
-                    if (task.isSuccessful) onDeleted() else deleteError = "Could not delete the campsite. Try again."
+            deleteError = null
+            controller.deleteCampsite(campsiteName, user).addOnCompleteListener { task ->
+                if (task.isSuccessful) {
+                    onDeleted()
+                } else {
+                    deleteError = (task.exception as? IllegalStateException)?.message
+                        ?: "Could not delete the campsite. Try again."
                 }
-            },
+            }
+        },
+        deleteError = deleteError,
         currentUser = user,
         onWaitlistAction = { action -> controller.changeWaitlist(action, campsiteName, user, waitlist?.lotteryId) },
         onEdit = if (canEdit) { { onEditCampsite(campsiteName) } } else null,
         onPhotoChosen = if (canEdit) { { photo -> controller.updatePhoto(campsiteName, user, photo) } } else null,
         feedback = if (campsite != null && controller.hasFeedback) {
             { CampsiteFeedbackStep(campsiteName, user, controller, canEdit) }
+        } else null,
+        coHosting = if (user != null) {
+            {
+                CampsiteCoHostSection(coHosting?.copy(contributed = coHosting.contributed.filterNot {
+                    it.id == management?.campsiteId
+                })) { options, selected, add ->
+                    controller.changeCoHostedCampsites(user, options, selected, add)
+                }
+                CampsiteCoHostManagementActions(management) { scope, period ->
+                    controller.changeCoHostManagement(user, scope, period)
+                }
+            }
         } else null
     )
 }
