@@ -19,7 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import com.example.myapplication.R
 import com.example.myapplication.features.campsite.CampsiteScanResult
 import com.example.myapplication.features.campsite.resolveCampsiteScan
 import com.example.myapplication.frontEnd.theme.AppIcons
@@ -30,7 +32,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 /**
  * A button that scans a campsite's QR code and opens its details (US 01.12.01).
  *
- * Opens ZXing's scanning screen, which asks for camera permission itself the first
+ * Opens the campsite scanner, which asks for camera permission itself the first
  * time. A valid code calls [onCampsiteFound]; an invalid code, a missing campsite or
  * a refused camera permission shows an error message under the button.
  *
@@ -53,6 +55,7 @@ fun ScanCampsiteButton(
     campsiteExists: ((String) -> Boolean)? = null
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scanPrompt = stringResource(R.string.campsite_scan_prompt)
 
     val launcher = rememberLauncherForActivityResult(ScanContract()) { result ->
         val permissionDenied =
@@ -79,8 +82,9 @@ fun ScanCampsiteButton(
                 errorMessage = null
                 launcher.launch(
                     ScanOptions()
+                        .setCaptureActivity(CampsiteScannerActivity::class.java)
                         .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setPrompt("Scan a campsite QR code")
+                        .setPrompt(scanPrompt)
                         .setBeepEnabled(false)
                         .setOrientationLocked(false)
                 )
@@ -95,7 +99,7 @@ fun ScanCampsiteButton(
                 modifier = Modifier.size(ButtonDefaults.IconSize)
             )
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-            Text("Scan campsite QR code", textAlign = TextAlign.Center)
+            Text(stringResource(R.string.campsite_scan_title), textAlign = TextAlign.Center)
         }
 
         errorMessage?.let {

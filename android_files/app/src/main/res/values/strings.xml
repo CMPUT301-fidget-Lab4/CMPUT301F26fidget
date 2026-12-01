@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">My Application</string>
+    <string name="campsite_scan_title">Scan campsite QR code</string>
+    <string name="campsite_scan_back">Back</string>
+    <string name="campsite_scan_prompt">Position the QR code inside the frame.</string>
 </resources>

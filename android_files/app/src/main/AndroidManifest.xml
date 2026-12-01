@@ -16,11 +16,10 @@
         android:theme="@style/Theme.MyApplication"
         android:name=".app.MyApplication">
 
-        <!-- QR scanner screen (ZXing); fullSensor lets it rotate with the phone -->
         <activity
-            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:name=".frontEnd.screens.campsiteViews.CampsiteScannerActivity"
+            android:exported="false"
             android:screenOrientation="fullSensor"
-            tools:replace="screenOrientation"
             tools:ignore="DiscouragedApi" />
 
         <activity
