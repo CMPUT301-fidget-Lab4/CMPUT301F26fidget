@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.DeviceConfigurationOverride
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,9 @@ import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.profile.AuthState
 import com.example.myapplication.data.firebase.BookingScheduleRepository
 import com.example.myapplication.data.firebase.CampsiteRepository
+import com.example.myapplication.features.notification.CO_HOST_INVITATION_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.CoHostInvitation
+import com.example.myapplication.features.notification.CoHostInvitationStatus
 import com.example.myapplication.features.notification.LotteryNotificationInbox
 import com.example.myapplication.features.notification.MESSAGE_NOTIFICATION_TYPE
 import com.example.myapplication.features.notification.SentNotificationHistory
@@ -56,6 +62,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.LocalDateTime
 import java.util.UUID
 
 @OptIn(ExperimentalTestApi::class)
@@ -121,6 +128,7 @@ class NotificationsNavigationTest {
             message = "Welcome to the River waitlist.",
             campsiteName = "Pine River"
         )
+        val lotteryResult = results.first().copy(id = UUID.randomUUID().toString())
         val history = SentNotificationHistory(
             notifications = listOf(
                 SentWaitlistNotification("z2", "zoe", "Zoe at send time", "Pine", "Pack a lantern.", 3000L),
@@ -134,7 +142,7 @@ class NotificationsNavigationTest {
                 owner,
                 sentHistory = history,
                 recipients = listOf(User(deviceID = "zoe", name = "Zoe")),
-                received = listOf(incoming, results.first())
+                received = listOf(incoming, lotteryResult)
             )
         }
         compose.onNodeWithText("Waitlist update · Pine River").assertIsDisplayed()
@@ -142,10 +150,11 @@ class NotificationsNavigationTest {
         compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
         openInbox()
         compose.onNodeWithText(incoming.message).assertIsDisplayed()
-        compose.onNodeWithText(results.first().message).assertIsDisplayed()
+        compose.onNodeWithText(lotteryResult.message).assertIsDisplayed()
         compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
         compose.onNodeWithTag("notificationsSentTab").performClick()
 
+        compose.onNodeWithTag("notificationsClearAll").assertDoesNotExist()
         val ada = compose.onNodeWithTag("sentRecipient_ada")
         val zoe = compose.onNodeWithTag("sentRecipient_zoe")
         assertTrue(ada.getUnclippedBoundsInRoot().top < zoe.getUnclippedBoundsInRoot().top)
@@ -158,21 +167,85 @@ class NotificationsNavigationTest {
         compose.onNodeWithTag("notificationsReceivedTab").performClick()
         compose.onNodeWithText(incoming.message).assertIsDisplayed()
         compose.onNodeWithText("Pack a lantern.").assertDoesNotExist()
+        compose.onNodeWithTag("notificationsClearAll").assertIsDisplayed().performClick()
+        compose.onNodeWithText("No notifications yet.").assertIsDisplayed()
+        compose.onNodeWithText(incoming.message).assertDoesNotExist()
+        compose.onNodeWithText(lotteryResult.message).assertDoesNotExist()
+
+        compose.onNodeWithTag("notificationsSentTab").performClick()
+        compose.onNodeWithText("Pack a lantern.").assertIsDisplayed()
+        compose.onNodeWithText("Check-in starts at noon.").assertIsDisplayed()
+        compose.onNodeWithText("The south gate is open.").assertIsDisplayed()
+    }
+
+    @Test
+    fun ownerCanClearOtherNotificationsAndStillRespondToPendingCoHostInvitation() {
+        val owner = profile.copy(userType = "campsite owner")
+        val standard = results.first().copy(id = UUID.randomUUID().toString())
+        val invitation = CoHostInvitation(
+            campsiteId = "Pine",
+            primaryCampsiteId = "Riverside",
+            bookingStart = LocalDateTime.of(2032, 7, 3, 14, 0),
+            bookingEnd = LocalDateTime.of(2032, 7, 6, 10, 0),
+            status = CoHostInvitationStatus.PENDING
+        )
+        val pending = AppNotification(
+            id = UUID.randomUUID().toString(),
+            userId = owner.deviceID,
+            lotteryId = "riverside-lottery",
+            type = CO_HOST_INVITATION_NOTIFICATION_TYPE,
+            message = "Riverside invited Pine to co-host a lottery.",
+            coHostInvitation = invitation
+        )
+        val declined = pending.copy(
+            id = UUID.randomUUID().toString(),
+            lotteryId = "oak-lottery",
+            message = "Oak invited Pine to co-host a lottery.",
+            coHostInvitation = invitation.copy(primaryCampsiteId = "Oak", status = CoHostInvitationStatus.DECLINED)
+        )
+        compose.setContent { notificationApp(owner, received = listOf(standard, declined, pending)) }
+
+        openInbox()
+        val list = compose.onNodeWithTag("notificationsList")
+        compose.onNodeWithText(standard.message).assertIsDisplayed()
+        list.performScrollToKey(declined.id)
+        compose.onNodeWithText("Invitation declined").assertIsDisplayed()
+        compose.onNodeWithText("Clear other notifications").assertIsDisplayed()
+        compose.onNodeWithTag("notificationsClearAll").performClick()
+
+        list.performScrollToKey(pending.id)
+        compose.onNodeWithText(pending.message).assertIsDisplayed()
+        compose.onNodeWithTag("acceptCoHostInvitation_${pending.id}").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithTag("declineCoHostInvitation_${pending.id}").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText(standard.message).assertDoesNotExist()
+        compose.onNodeWithText(declined.message).assertDoesNotExist()
+        compose.onNodeWithTag("notificationsClearAll").assertDoesNotExist()
+
+        compose.onNodeWithTag("acceptCoHostInvitation_${pending.id}").performClick()
+        compose.onNodeWithText("Accept co-host invitation?").assertIsDisplayed()
     }
 
     @Test
     fun adminCanViewSentHistoryAndOpenTheSendingFlow() {
         val admin = profile.copy(userType = "admin")
         val sent = SentWaitlistNotification("admin-sent", "sam", "Sam", "Pine", "Bring a map.", 3000L)
+        val incoming = results.first().copy(id = UUID.randomUUID().toString())
         compose.setContent {
-            notificationApp(admin, sentHistory = SentNotificationHistory(listOf(sent), loading = false))
+            notificationApp(
+                admin,
+                sentHistory = SentNotificationHistory(listOf(sent), loading = false),
+                received = listOf(incoming)
+            )
         }
         openInbox()
-        compose.onNodeWithText(results.first().message).assertIsDisplayed()
+        compose.onNodeWithText(incoming.message).assertIsDisplayed()
         compose.onNodeWithText(sent.message).assertDoesNotExist()
+        compose.onNodeWithTag("notificationsClearAll").assertIsDisplayed().performClick()
+        compose.onNodeWithText("No notifications yet.").assertIsDisplayed()
         compose.onNodeWithTag("notificationsSentTab").performClick()
+        compose.onNodeWithTag("notificationsClearAll").assertDoesNotExist()
         compose.onNodeWithText(sent.message).assertIsDisplayed()
-        compose.onNodeWithText(results.first().message).assertDoesNotExist()
+        compose.onNodeWithText(incoming.message).assertDoesNotExist()
         compose.onNodeWithTag("notificationsSend").performClick()
         compose.onNodeWithText("All active lotteries").assertIsDisplayed()
 
@@ -217,6 +290,50 @@ class NotificationsNavigationTest {
         openInbox()
         compose.onNodeWithText(first.message).assertIsDisplayed()
         compose.onNodeWithText(next.message).assertIsDisplayed()
+    }
+
+    @Test
+    fun entrantCanClearAllReceivedAlertsAndStillSeeNewArrivals() {
+        val lotteryResult = results.first().copy(id = UUID.randomUUID().toString())
+        val waitlist = AppNotification(
+            id = UUID.randomUUID().toString(),
+            userId = profile.deviceID,
+            type = WAITLIST_NOTIFICATION_TYPE,
+            message = "Check-in opens at noon."
+        )
+        val message = AppNotification(
+            id = UUID.randomUUID().toString(),
+            userId = profile.deviceID,
+            type = MESSAGE_NOTIFICATION_TYPE,
+            message = "You received a reservation message."
+        )
+        val received = listOf(lotteryResult, waitlist, message)
+        val inbox = MutableStateFlow(LotteryNotificationInbox(profile.deviceID, listOf(lotteryResult)))
+        val appInstance = mutableStateOf(0)
+        compose.setContent {
+            key(appInstance.value) { notificationApp(receivedUpdates = inbox) }
+        }
+
+        openInbox()
+        compose.onNodeWithTag("notificationsClearAll").assertDoesNotExist()
+        compose.runOnIdle { inbox.value = inbox.value.copy(notifications = received, loading = false) }
+        received.forEach { compose.onNodeWithText(it.message).assertIsDisplayed() }
+        compose.onNodeWithTag("notificationsClearAll").assertIsDisplayed().performClick()
+        compose.onNodeWithText("No notifications yet.").assertIsDisplayed()
+        compose.onNodeWithTag("notificationsClearAll").assertDoesNotExist()
+        received.forEach { compose.onNodeWithText(it.message).assertDoesNotExist() }
+
+        compose.runOnIdle { appInstance.value++ }
+        compose.onNodeWithTag("latestReceivedNotification").assertDoesNotExist()
+        openInbox()
+        compose.onNodeWithText("No notifications yet.").assertIsDisplayed()
+        received.forEach { compose.onNodeWithText(it.message).assertDoesNotExist() }
+
+        val newResult = lotteryResult.copy(id = UUID.randomUUID().toString(), message = "A new lottery update.")
+        compose.runOnIdle { inbox.value = inbox.value.copy(notifications = listOf(newResult) + received) }
+        compose.onNodeWithText(newResult.message).assertIsDisplayed()
+        received.forEach { compose.onNodeWithText(it.message).assertDoesNotExist() }
+        compose.onNodeWithTag("notificationsClearAll").assertIsDisplayed()
     }
 
     @Test

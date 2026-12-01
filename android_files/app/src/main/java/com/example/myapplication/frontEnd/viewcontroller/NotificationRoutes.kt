@@ -27,29 +27,56 @@ import com.example.myapplication.frontEnd.screens.NotificationViews.Notification
 import kotlinx.coroutines.tasks.await
 
 private const val NOTIFICATION_PREVIEW_PREFERENCES = "notification_preview"
+private const val NOTIFICATION_DISMISSAL_PREFERENCES = "notification_dismissals"
 
-/** Shares the current profile's local preview history between Home and Notifications. */
+/** Shares the current profile's locally seen and dismissed notifications with the dashboard. */
 @Composable
-internal fun rememberNotificationPreviews(profileId: String?): NotificationPreviews {
+internal fun rememberLocalNotifications(profileId: String?): LocalNotifications {
     val context = LocalContext.current.applicationContext
-    val preferences = remember(context) {
+    val previewPreferences = remember(context) {
         context.getSharedPreferences(NOTIFICATION_PREVIEW_PREFERENCES, Context.MODE_PRIVATE)
     }
-    return remember(preferences, profileId) { NotificationPreviews(profileId, preferences) }
+    val dismissalPreferences = remember(context) {
+        context.getSharedPreferences(NOTIFICATION_DISMISSAL_PREFERENCES, Context.MODE_PRIVATE)
+    }
+    return remember(previewPreferences, dismissalPreferences, profileId) {
+        LocalNotifications(profileId, previewPreferences, dismissalPreferences)
+    }
 }
 
-internal class NotificationPreviews(private val profileId: String?, private val preferences: SharedPreferences) {
-    private var seenIds by mutableStateOf(profileId?.let { preferences.getStringSet(it, null)?.toSet() }.orEmpty())
+internal class LocalNotifications(
+    private val profileId: String?,
+    private val previewPreferences: SharedPreferences,
+    private val dismissalPreferences: SharedPreferences
+) {
+    private var seenIds by mutableStateOf(profileId?.let { previewPreferences.getStringSet(it, null)?.toSet() }.orEmpty())
+    private var dismissedIds by mutableStateOf(
+        profileId?.let { dismissalPreferences.getStringSet(it, null)?.toSet() }.orEmpty()
+    )
+
+    fun received(inbox: LotteryNotificationInbox): LotteryNotificationInbox? =
+        inbox.takeIf { profileId != null && it.userId == profileId }?.let {
+            it.copy(notifications = it.notifications.filterNot { notification -> notification.id in dismissedIds })
+        }
 
     fun unseen(inbox: LotteryNotificationInbox): List<AppNotification> =
-        inbox.takeIf { it.userId == profileId }?.notifications.orEmpty().filterNot { it.id in seenIds }
+        received(inbox)?.notifications.orEmpty().filterNot { it.id in seenIds }
 
     fun markSeen(notifications: List<AppNotification>) {
         val userId = profileId ?: return
         val updatedIds = seenIds + notifications.map { it.id }
         if (updatedIds != seenIds) {
             seenIds = updatedIds
-            preferences.edit().putStringSet(userId, updatedIds).apply()
+            previewPreferences.edit().putStringSet(userId, updatedIds).apply()
+        }
+    }
+
+    fun dismiss(userId: String, notifications: List<AppNotification>) {
+        if (userId != profileId) return
+        val updatedIds = dismissedIds + notifications.map { it.id }
+        if (updatedIds != dismissedIds) {
+            dismissedIds = updatedIds
+            dismissalPreferences.edit().putStringSet(userId, updatedIds).apply()
         }
     }
 }
@@ -63,7 +90,7 @@ internal fun NotificationsRoute(
     currentUsers: State<List<User>>,
     notificationRepository: NotificationRepository,
     lotteryRepository: LotteryRepository,
-    previews: NotificationPreviews,
+    localNotifications: LocalNotifications,
     onOpenConversation: (String) -> Unit
 ) {
     val inbox by notificationRepository.inbox.collectAsState()
@@ -73,7 +100,7 @@ internal fun NotificationsRoute(
     val role = profile?.userType?.trim()?.lowercase()
     val senderId = userId?.takeIf { it.isNotBlank() && role in setOf("campsite owner", "admin") }
     var showingSent by rememberSaveable(senderId) { mutableStateOf(false) }
-    val receivedInbox = inbox.takeIf { userId != null && it.userId == userId }?.let { saved ->
+    val receivedInbox = localNotifications.received(inbox)?.let { saved ->
         saved.copy(notifications = saved.notifications.map { notification ->
             val invitation = notification.coHostInvitation
             val registration = lotteries.allLotteries[notification.lotteryId]?.period
@@ -94,7 +121,7 @@ internal fun NotificationsRoute(
         ) return@LaunchedEffect
 
         // Tray delivery uses its own read flag. Viewing Received only clears the welcome preview.
-        previews.markSeen(receivedInbox.notifications)
+        localNotifications.markSeen(receivedInbox.notifications)
     }
     val sentHistory = if (senderId != null && showingSent) {
         key(senderId) {
@@ -145,6 +172,13 @@ internal fun NotificationsRoute(
                     bookingOverride = bookingOverride
                 ).await()
             }
-        } else null
+        } else null,
+        onClearNotifications = receivedInbox?.userId?.let { recipientId ->
+            { notifications ->
+                if (currentProfile.value?.deviceID == recipientId) {
+                    localNotifications.dismiss(recipientId, notifications)
+                }
+            }
+        }
     )
 }
