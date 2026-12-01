@@ -3,6 +3,7 @@ package com.example.myapplication.features.lottery
 import com.example.myapplication.features.campsite.Campsite
 import com.example.myapplication.features.profile.User
 import com.google.firebase.firestore.Exclude
+import java.time.LocalDateTime
 
 /** Identifies the Firestore document at `bookingSchedules/{id}` that holds this lottery's stay windows and bookings. */
 data class BookingScheduleReference(val id: String)
@@ -23,6 +24,10 @@ data class BookingScheduleReference(val id: String)
  * @property winners Device IDs selected by the draw.
  * @property drawn Whether the draw has taken place, including a draw with no winners.
  * @property bookingSchedule Reference used to load the dates winners can book.
+ * @property acceptsCoHosts Whether owners can contribute campsites before registration opens.
+ * @property coHostedCampsiteIds Sites contributed by other owners. Pending invitations are separate.
+ * @property allowsCustomCoHostPeriods Whether each contributor may set their own site's booking times.
+ * Older lotteries default to using the shared booking window.
  *
  * major role - central part
  * implements - contains logic for story
@@ -49,16 +54,30 @@ data class Lottery(
     var drawn: Boolean = false,
     @get:Exclude val bookingSchedule: BookingScheduleReference = BookingScheduleReference(id),
     /** User who created the lottery; distinct from the primary campsite owner. Empty for legacy records. */
-    val createdById: String = ""
+    val createdById: String = "",
+    val acceptsCoHosts: Boolean = false,
+    val coHostedCampsiteIds: List<String> = emptyList(),
+    val allowsCustomCoHostPeriods: Boolean = false
 ) {
     /** Builds the maps from stored IDs. Their values stay null until the corresponding records are resolved. */
     constructor(
         id: String = "", ownerId: String = "", campsiteIds: List<String> = emptyList(),
         period: Registration = Registration(), numWinners: Int = 1, waitlistCapacity: Int = 0,
         waitlist: List<String> = emptyList(), winners: List<String> = emptyList(), drawn: Boolean = false,
-        bookingSchedule: BookingScheduleReference = BookingScheduleReference(id), createdById: String = ""
+        bookingSchedule: BookingScheduleReference = BookingScheduleReference(id), createdById: String = "",
+        acceptsCoHosts: Boolean = false, coHostedCampsiteIds: List<String> = emptyList(),
+        allowsCustomCoHostPeriods: Boolean = false
     ) : this(id, ownerId, campsiteIds.associateWith { null }, period, numWinners, waitlistCapacity,
-        waitlist.associateWith { null }, winners, drawn, bookingSchedule, createdById)
+        waitlist.associateWith { null }, winners, drawn, bookingSchedule, createdById, acceptsCoHosts,
+        coHostedCampsiteIds, allowsCustomCoHostPeriods)
+
+    /** Identity allowed to manage shared settings. Older lotteries only record [ownerId]. */
+    @get:Exclude
+    val hostId: String get() = createdById.ifBlank { ownerId }
+
+    /** Additions and withdrawals close as soon as entrant registration starts. */
+    fun isAcceptingCoHosts(now: LocalDateTime): Boolean = acceptsCoHosts && !drawn &&
+        waitlist.isEmpty() && winners.isEmpty() && now.isBefore(period.registrationStart)
 
     /** Lists the participating campsite IDs. Replacing the IDs retains the loaded objects for keys that still exist. */
     @get:Exclude

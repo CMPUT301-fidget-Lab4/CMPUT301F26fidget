@@ -1,6 +1,9 @@
 package com.example.myapplication.data.firebase
 
 import com.example.myapplication.features.notification.AppNotification
+import com.example.myapplication.features.notification.CO_HOST_INVITATION_NOTIFICATION_TYPE
+import com.example.myapplication.features.notification.CoHostInvitation
+import com.example.myapplication.features.notification.CoHostInvitationStatus
 import com.example.myapplication.features.notification.LotteryNotificationInbox
 import com.example.myapplication.features.notification.MAX_WAITLIST_NOTIFICATION_LENGTH
 import com.example.myapplication.features.notification.MESSAGE_NOTIFICATIONS
@@ -46,6 +49,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import com.google.firebase.firestore.ListenerRegistration
+import java.time.LocalDateTime
 
 private const val TAG = "LotteryNotifications"
 private const val RETRY_DELAY_MS = 5_000L
@@ -286,7 +290,7 @@ class NotificationRepository(
                 }
                 system = snapshot?.documents.orEmpty().mapNotNull { document ->
                     try {
-                        document.toObject(AppNotification::class.java)?.copy(id = document.id)
+                        document.systemNotification()?.copy(id = document.id)
                     } catch (_: RuntimeException) {
                         null
                     }
@@ -362,7 +366,7 @@ class NotificationRepository(
                             when (collection) {
                                 WAITLIST_NOTIFICATIONS -> document.waitlistNotification()
                                 MESSAGE_NOTIFICATIONS -> document.messageNotification()
-                                else -> document.toObject(AppNotification::class.java)?.takeUnless {
+                                else -> document.systemNotification()?.takeUnless {
                                     it.type == WAITLIST_NOTIFICATION_TYPE || it.type == MESSAGE_NOTIFICATION_TYPE
                                 }
                             }
@@ -400,6 +404,42 @@ class NotificationRepository(
                 }
             }
         }
+    }
+
+    /** Decodes the invitation's wire fields and keeps non-invitation records compatible. */
+    private fun DocumentSnapshot.systemNotification(): AppNotification? {
+        if (getString("type") != CO_HOST_INVITATION_NOTIFICATION_TYPE) {
+            return toObject(AppNotification::class.java)
+        }
+        val savedStatus = getString("inviteStatus") ?: return null
+        val status = CoHostInvitationStatus.entries.find { it.name == savedStatus } ?: return null
+        val campsiteId = getString("campsiteId") ?: return null
+        val primaryCampsiteId = getString("primaryCampsiteId") ?: return null
+        val lotteryId = getString("lotteryId") ?: return null
+        if (listOf(campsiteId, primaryCampsiteId, lotteryId).any { it.isBlank() || '/' in it } ||
+            campsiteId == primaryCampsiteId
+        ) return null
+        val bookingStart = getString("bookingStart")?.let(LocalDateTime::parse) ?: return null
+        val bookingEnd = getString("bookingEnd")?.let(LocalDateTime::parse) ?: return null
+        if (!bookingStart.isBefore(bookingEnd)) return null
+        val registrationStart = getString("registrationStart")?.let(LocalDateTime::parse)
+        val registrationEnd = getString("registrationEnd")?.let(LocalDateTime::parse)
+        if (registrationStart != null && registrationEnd != null && !registrationStart.isBefore(registrationEnd)) {
+            return null
+        }
+        return AppNotification(
+            id = id,
+            userId = getString("userId") ?: return null,
+            lotteryId = lotteryId,
+            type = CO_HOST_INVITATION_NOTIFICATION_TYPE,
+            message = getString("message") ?: return null,
+            read = getBoolean("read") ?: return null,
+            createdAt = getLong("createdAt") ?: return null,
+            coHostInvitation = CoHostInvitation(
+                campsiteId, primaryCampsiteId, bookingStart, bookingEnd, status,
+                registrationStart, registrationEnd, getBoolean("allowsCustomCoHostPeriods") == true
+            )
+        )
     }
 
     /** Converts the committed Firestore timestamp to the inbox's existing sort key. */

@@ -99,10 +99,15 @@ internal fun CampsiteFeedbackSection(
 
         Text("Ratings and reviews", style = MaterialTheme.typography.titleMedium)
 
-        val average = if (ratings.isEmpty()) 0.0 else ratings.map { it.stars }.average()
         Text(
-            text = if (ratings.isEmpty()) "No ratings yet"
-            else "${formatCampsiteRating(average)} from ${ratings.size} ${if (ratings.size == 1) "rating" else "ratings"}",
+            text = if (ratings.isEmpty()) {
+                if (reviews.isEmpty()) "No ratings or reviews yet." else "No ratings yet."
+            } else {
+                val average = formatCampsiteRating(ratings.map { it.stars }.average())
+                val count = if (ratings.size == 1) "1 rating" else "${ratings.size} ratings"
+                val summary = "$average from $count"
+                if (reviews.isEmpty()) "$summary · No reviews yet." else summary
+            },
             modifier = Modifier.testTag("ratingSummary")
         )
 
@@ -157,12 +162,8 @@ internal fun CampsiteFeedbackSection(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        if (!canModerate) Text("Reviews", fontWeight = FontWeight.Bold)
-
-        if (entrants.isEmpty()) {
-            Text("No reviews yet.", modifier = Modifier.testTag("noReviews"))
-        } else {
+        if (entrants.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 entrants.forEach { entrantId ->
                     val review = reviewsByEntrant[entrantId]

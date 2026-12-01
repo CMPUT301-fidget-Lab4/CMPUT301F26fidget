@@ -110,6 +110,12 @@ class BookingScheduleRepository(private val db: FirebaseFirestore = Firebase.fir
 
     companion object {
 
+        /** Preserves co-host security fields when an existing schedule is rewritten. */
+        internal fun coHostMetadata(doc: DocumentSnapshot): Map<String, String> = buildMap {
+            doc.getString("coHostPrimaryCampsiteId")?.let { put("coHostPrimaryCampsiteId", it) }
+            doc.getString("coHostPeriodEditCampsiteId")?.let { put("coHostPeriodEditCampsiteId", it) }
+        }
+
         /**
          * Turns a schedule into the data saved in Firestore.
          */

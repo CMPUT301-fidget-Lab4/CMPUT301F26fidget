@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavController
+import com.example.myapplication.data.firebase.LotteryRepository
 import com.example.myapplication.data.firebase.NotificationRepository
 import com.example.myapplication.features.notification.AppNotification
 import com.example.myapplication.features.notification.LotteryNotificationInbox
@@ -23,6 +24,7 @@ import com.example.myapplication.features.notification.SentNotificationHistory
 import com.example.myapplication.features.profile.User
 import com.example.myapplication.frontEnd.screens.NotificationViews.NOTIFICATIONS_ROUTE
 import com.example.myapplication.frontEnd.screens.NotificationViews.NotificationsScreen
+import kotlinx.coroutines.tasks.await
 
 private const val NOTIFICATION_PREVIEW_PREFERENCES = "notification_preview"
 
@@ -60,16 +62,31 @@ internal fun NotificationsRoute(
     currentProfile: State<User?>,
     currentUsers: State<List<User>>,
     notificationRepository: NotificationRepository,
+    lotteryRepository: LotteryRepository,
     previews: NotificationPreviews,
     onOpenConversation: (String) -> Unit
 ) {
     val inbox by notificationRepository.inbox.collectAsState()
+    val lotteries by lotteryRepository.snapshots.collectAsState()
     val profile = currentProfile.value
     val userId = profile?.deviceID
     val role = profile?.userType?.trim()?.lowercase()
     val senderId = userId?.takeIf { it.isNotBlank() && role in setOf("campsite owner", "admin") }
     var showingSent by rememberSaveable(senderId) { mutableStateOf(false) }
-    val receivedInbox = inbox.takeIf { userId != null && it.userId == userId }
+    val receivedInbox = inbox.takeIf { userId != null && it.userId == userId }?.let { saved ->
+        saved.copy(notifications = saved.notifications.map { notification ->
+            val invitation = notification.coHostInvitation
+            val registration = lotteries.allLotteries[notification.lotteryId]?.period
+            if (invitation == null || registration == null) {
+                notification
+            } else {
+                notification.copy(coHostInvitation = invitation.copy(
+                    registrationStart = registration.registrationStart,
+                    registrationEnd = registration.registrationEnd
+                ))
+            }
+        })
+    }
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     LaunchedEffect(userId, receivedInbox?.notifications, showingSent, lifecycleState) {
         if (userId == null || receivedInbox == null || (senderId != null && showingSent) ||
@@ -109,6 +126,25 @@ internal fun NotificationsRoute(
         onSendNotification = if (senderId != null) {
             { navController.navigate(if (role == "admin") "AllActiveLotteries" else "MyCampsiteLotteries") }
         } else null,
-        onOpenConversation = onOpenConversation.takeIf { userId != null }
+        onOpenConversation = onOpenConversation.takeIf { userId != null },
+        onRespondToCoHostInvitation = if (profile != null && senderId != null) {
+            { notification, accept, bookingOverride ->
+                val invitation = checkNotNull(notification.coHostInvitation)
+                check(currentProfile.value?.deviceID == profile.deviceID && notification.userId == profile.deviceID) {
+                    "Sign in as the invited campsite owner to respond."
+                }
+                lotteryRepository.respondToCoHostInvitation(
+                    user = profile,
+                    invitationId = notification.id,
+                    lotteryId = notification.lotteryId,
+                    primaryCampsiteId = invitation.primaryCampsiteId,
+                    campsiteId = invitation.campsiteId,
+                    bookingStart = invitation.bookingStart,
+                    bookingEnd = invitation.bookingEnd,
+                    accept = accept,
+                    bookingOverride = bookingOverride
+                ).await()
+            }
+        } else null
     )
 }

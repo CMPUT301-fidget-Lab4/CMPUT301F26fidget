@@ -9,6 +9,7 @@ internal const val RESERVATION_CONFIRMED_NOTIFICATION_TYPE = "RESERVATION_CONFIR
 internal const val RESERVATION_CANCELLED_NOTIFICATION_TYPE = "RESERVATION_CANCELLED"
 internal const val WAITLIST_NOTIFICATION_TYPE = "WAITLIST_MESSAGE"
 internal const val MESSAGE_NOTIFICATION_TYPE = "RESERVATION_MESSAGE"
+internal const val CO_HOST_INVITATION_NOTIFICATION_TYPE = "CO_HOST_INVITATION"
 internal const val MAX_WAITLIST_NOTIFICATION_LENGTH = 2000
 
 /** An inbox item for [userId], with a [type] for its title and a [message] for its details.
@@ -34,7 +35,8 @@ data class AppNotification(
     var read: Boolean = false,
     var createdAt: Long = System.currentTimeMillis(),
     @get:Exclude val reservationId: String? = null,
-    @get:Exclude val campsiteName: String? = null
+    @get:Exclude val campsiteName: String? = null,
+    @get:Exclude val coHostInvitation: CoHostInvitation? = null
 ) {
     internal fun displayTitle(): String = when (type) {
         "WIN" -> "You won!"
@@ -43,9 +45,35 @@ data class AppNotification(
         RESERVATION_CANCELLED_NOTIFICATION_TYPE -> "Reservation cancelled"
         WAITLIST_NOTIFICATION_TYPE -> "Waitlist update"
         MESSAGE_NOTIFICATION_TYPE -> "New message"
+        CO_HOST_INVITATION_NOTIFICATION_TYPE -> "Co-host invitation"
         else -> "Lottery result"
     }
 }
+
+/**
+ * The offer shown to the invited campsite owner before they accept.
+ *
+ * @property campsiteId The invitee's campsite, distinct from [primaryCampsiteId].
+ * @property bookingStart Start of the offered default stay window.
+ * @property bookingEnd End of the offered default stay window.
+ * @property status The recipient's persisted response.
+ * @property registrationStart The contribution cutoff. Older invitations may omit it.
+ * @property registrationEnd The earliest allowed start of a custom stay.
+ * @property allowsCustomCoHostPeriods Whether the recipient may replace the default window for their site.
+ */
+data class CoHostInvitation(
+    val campsiteId: String,
+    val primaryCampsiteId: String,
+    val bookingStart: LocalDateTime,
+    val bookingEnd: LocalDateTime,
+    val status: CoHostInvitationStatus,
+    val registrationStart: LocalDateTime? = null,
+    val registrationEnd: LocalDateTime? = null,
+    val allowsCustomCoHostPeriods: Boolean = false
+)
+
+/** An invitation is pending until the recipient accepts or declines it. */
+enum class CoHostInvitationStatus { PENDING, ACCEPTED, DECLINED }
 
 /** Builds one WIN notification per winner and one LOSE per remaining entrant. */
 fun buildResultNotifications(

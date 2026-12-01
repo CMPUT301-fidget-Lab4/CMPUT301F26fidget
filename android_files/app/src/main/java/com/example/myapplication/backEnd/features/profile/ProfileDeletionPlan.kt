@@ -196,6 +196,9 @@ internal object ProfileDeletionPlan {
             val fields = linkedMapOf<String, Any?>()
             if (change != null) {
                 if (change.campsiteIds != lottery.ids("campsiteIds")) fields["campsiteIds"] = change.campsiteIds
+                val contributed = lottery.ids("coHostedCampsiteIds")
+                val remainingContributions = contributed.filter { it in change.campsiteIds && it != change.primaryCampsiteId }
+                if (remainingContributions != contributed) fields["coHostedCampsiteIds"] = remainingContributions
                 if (change.ownerId != lottery["ownerId"]) fields["ownerId"] = change.ownerId
                 val isPrimary = change.primaryCampsiteId == campsiteId
                 if (lottery["isPrimary"] != isPrimary) fields["isPrimary"] = isPrimary
@@ -248,6 +251,11 @@ internal object ProfileDeletionPlan {
                         }
                         if (scheduleChange != null && scheduleChange.ownerId != data["ownerId"]) {
                             fields["ownerId"] = scheduleChange.ownerId
+                        }
+                        val coHostPrimary = data.id("coHostPrimaryCampsiteId")
+                        val updatedPrimary = scheduleChange?.primaryCampsiteId
+                        if (coHostPrimary != null && updatedPrimary != null && updatedPrimary != coHostPrimary) {
+                            fields["coHostPrimaryCampsiteId"] = updatedPrimary
                         }
                         if (fields.isNotEmpty()) changes[path] = fields
                     }

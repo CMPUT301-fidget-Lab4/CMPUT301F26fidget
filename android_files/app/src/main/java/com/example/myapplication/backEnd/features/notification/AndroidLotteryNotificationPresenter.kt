@@ -10,9 +10,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.myapplication.R
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 private const val LOTTERY_RESULTS_CHANNEL_ID = "lottery_results"
 private const val MESSAGES_CHANNEL_ID = "reservation_messages"
+private val registrationDateFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
 /** Posts inbox alerts to Android's notification tray when the selected channel allows them.
  *
@@ -65,10 +68,21 @@ internal class AndroidLotteryNotificationPresenter(
                         channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE
                 },
                 buildNotification = { notification ->
+                    val invitation = notification.coHostInvitation
+                    val start = invitation?.registrationStart
+                    val end = invitation?.registrationEnd
                     NotificationCompat.Builder(context, channelId)
                         .setSmallIcon(R.drawable.ic_launcher_foreground)
                         .setContentTitle(notification.displayTitle())
                         .setContentText(notification.message)
+                        .apply {
+                            if (start != null && end != null) {
+                                val opens = "Registration opens ${registrationDateFormat.format(start)}"
+                                val closes = "Closes ${registrationDateFormat.format(end)} (Alberta time)"
+                                setContentText(opens)
+                                setStyle(NotificationCompat.BigTextStyle().bigText("${notification.message}\n$opens\n$closes"))
+                            }
+                        }
                         .setOnlyAlertOnce(true)
                         .setAutoCancel(true)
                         .build()

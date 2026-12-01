@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -133,6 +134,36 @@ class CampsiteDetailsTests {
     }
 
     @Test
+    fun emptyFeedbackShowsOneRatingsAndReviewsMessage() {
+        val campsite = makeCampsite()
+        val entrant = User(userType = "entrant", deviceID = "entrant")
+        val repository = mockk<FeedbackRepository>()
+        val listener = mockk<ListenerRegistration>(relaxed = true)
+        every { repository.listenToReviews(campsite.name, any()) } answers {
+            secondArg<(List<Review>) -> Unit>()(emptyList())
+            listener
+        }
+        every { repository.listenToRatings(campsite.name, any()) } answers {
+            secondArg<(List<Rating>) -> Unit>()(emptyList())
+            listener
+        }
+        every { repository.listenForCheckIn(entrant, campsite.name, any()) } answers {
+            thirdArg<(Result<LocalDateTime?>) -> Unit>()(Result.success(null))
+            listener
+        }
+        val controller = controllerFor(mapOf(campsite.name to campsite), repository)
+        composeTestRule.setContent {
+            CampsiteDetailsStep(campsite.name, entrant, controller, onBack = {})
+        }
+
+        composeTestRule.onAllNodesWithText("Ratings and reviews").assertCountEquals(1)
+        composeTestRule.onAllNodesWithText("No ratings or reviews yet.").assertCountEquals(1)
+        composeTestRule.onNodeWithText("No ratings yet").assertDoesNotExist()
+        composeTestRule.onNodeWithText("No reviews yet.").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Reviews").assertDoesNotExist()
+    }
+
+    @Test
     fun feedbackOpensWhenCheckInMovesToAnActiveStayAndListenersCloseOnExit() {
         val campsite = makeCampsite()
         val entrant = User(userType = "entrant", deviceID = "entrant")
@@ -186,7 +217,7 @@ class CampsiteDetailsTests {
         composeTestRule.onNodeWithTag("star_4").performScrollTo().performClick()
         submit.performScrollTo().performClick()
         composeTestRule.onNodeWithTag("feedbackMessage").assertTextEquals("Thanks! Your feedback was saved.")
-        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.0 / 5.0 from 1 rating")
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("4.0 / 5.0 from 1 rating · No reviews yet.")
         composeTestRule.onNodeWithTag("reviewCard").assertDoesNotExist()
         submit.assertTextEquals("Update review").assertIsNotEnabled()
 
@@ -199,7 +230,7 @@ class CampsiteDetailsTests {
 
         input.performScrollTo().performTextReplacement("")
         submit.performScrollTo().performClick()
-        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("5.0 / 5.0 from 1 rating")
+        composeTestRule.onNodeWithTag("ratingSummary").assertTextEquals("5.0 / 5.0 from 1 rating · No reviews yet.")
         composeTestRule.onNodeWithTag("reviewCard").assertDoesNotExist()
         composeTestRule.onNodeWithTag("returnFromCampsiteDetails").performScrollTo().performClick()
         composeTestRule.runOnIdle {

@@ -15,12 +15,17 @@ import com.example.myapplication.features.lottery.JoinWaitlistResult
 import com.example.myapplication.features.lottery.Lottery
 import com.example.myapplication.features.lottery.LotteryDrawOutcome
 import com.example.myapplication.features.lottery.Registration
+import com.example.myapplication.features.notification.CO_HOST_INVITATION_NOTIFICATION_TYPE
 import com.example.myapplication.features.notification.PENDING_NOTIFICATION_DRAWS
+import com.example.myapplication.features.notification.SYSTEM_NOTIFICATIONS
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
@@ -592,6 +597,17 @@ class LotteryRepository(
         }.keys.sorted()
     }
 
+    /** Other owners' open campsites that can receive an invitation for this winner count. */
+    fun availableCoHostInviteCampsites(user: User, campsites: Map<String, Campsite>, numWinners: Int): List<String> {
+        if (!user.userType.trim().equals("campsite owner", ignoreCase = true) ||
+            !isValidDocumentId(user.deviceID) || numWinners < 1
+        ) return emptyList()
+        return campsites.filter { (id, campsite) ->
+            isValidDocumentId(id) && isValidDocumentId(campsite.ownerID) && campsite.ownerID != user.deviceID &&
+                !hasActiveLottery(campsite) && campsite.occupancy >= numWinners
+        }.keys.sorted()
+    }
+
     /** Returns a message for invalid options, or null when the booking step can be opened. */
     fun validateLotteryOptions(
         user: User,
@@ -603,7 +619,9 @@ class LotteryRepository(
         registrationStartInput: String,
         registrationEndInput: String,
         lotteryId: String,
-        now: LocalDateTime = LocalDateTime.now(registrationZone)
+        now: LocalDateTime = LocalDateTime.now(registrationZone),
+        acceptsCoHosts: Boolean = false,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String? {
         if (!canCreateLotteries(user) || !isValidDocumentId(user.deviceID)) {
             return "Only a signed-in campsite owner or admin can create a lottery."
@@ -614,6 +632,9 @@ class LotteryRepository(
         val campsiteIds = listOf(campsiteName) + additionalCampsiteIds
         if (campsiteIds.any { !isValidDocumentId(it) }) return "Please select valid additional campsites."
         if (campsiteIds.distinct().size != campsiteIds.size) return "Select each campsite only once."
+        if (acceptsCoHosts && campsiteIds.size + invitedCampsiteIds.size > MAX_CO_HOSTED_LOTTERY_CAMPSITES) {
+            return "A co-hosted lottery can list up to $MAX_CO_HOSTED_LOTTERY_CAMPSITES campsites."
+        }
 
         for (campsiteId in campsiteIds) {
             val campsite = campsites[campsiteId] ?: return "Campsite $campsiteId is no longer available."
@@ -623,6 +644,14 @@ class LotteryRepository(
 
         val numWinners = numWinnersInput.toIntOrNull()
         if (numWinners == null || numWinners < 1) return "Number of winners must be at least 1."
+        if (invitedCampsiteIds.isNotEmpty()) {
+            if (!acceptsCoHosts || campsites[campsiteName]?.ownerID != user.deviceID) {
+                return "Choose a campsite you own and allow co-hosting to invite other owners."
+            }
+            if (invitedCampsiteIds.distinct().size != invitedCampsiteIds.size ||
+                !availableCoHostInviteCampsites(user, campsites, numWinners).containsAll(invitedCampsiteIds)
+            ) return "Review the campsites available to invite."
+        }
         for (campsiteId in campsiteIds) {
             if (numWinners > checkNotNull(campsites[campsiteId]).occupancy) {
                 return "Number of winners exceeds the occupancy of $campsiteId."
@@ -637,6 +666,9 @@ class LotteryRepository(
             ?: return "Please select a valid registration end."
         if (!registrationEnd.isAfter(registrationStart)) return "Registration must end after it starts."
         if (!registrationEnd.isAfter(now)) return "Registration must end in the future."
+        if (acceptsCoHosts && !registrationStart.isAfter(now)) {
+            return "Choose a future registration start to give co-hosts time to add campsites."
+        }
         return null
     }
 
@@ -685,10 +717,13 @@ class LotteryRepository(
         numWinnersInput: String, waitlistCapacityInput: String, registrationStartInput: String, registrationEndInput: String,
         bookingStartInput: String, bookingEndInput: String, lotteryId: String,
         campsiteBookingStarts: Map<String, String>, campsiteBookingEnds: Map<String, String>,
-        now: LocalDateTime = LocalDateTime.now(registrationZone)
+        now: LocalDateTime = LocalDateTime.now(registrationZone),
+        acceptsCoHosts: Boolean = false,
+        invitedCampsiteIds: List<String> = emptyList()
     ): String? {
         val error = validateLotteryOptions(user, campsites, campsiteName, additionalCampsiteIds, numWinnersInput,
-            waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId, now)
+            waitlistCapacityInput, registrationStartInput, registrationEndInput, lotteryId, now, acceptsCoHosts,
+            invitedCampsiteIds)
             ?: validateBookingPeriod(registrationEndInput, bookingStartInput, bookingEndInput)
         if (error != null) return error
         val selectedIds = listOf(campsiteName) + additionalCampsiteIds
@@ -704,14 +739,18 @@ class LotteryRepository(
 
 
     /**
-     * Creates all lottery copies and their shared booking schedule in one transaction.
+     * Creates the lottery copies, shared booking schedule and invitation inbox records in one transaction.
      * A drawn current lottery is archived before replacement; its booking schedule is retained.
      * Rechecks ownership, occupancy, availability, and booking conflicts against Firestore.
      * No existing lottery or schedule is replaced when a check or write fails.
      *
      * [bookingStart] and [bookingEnd] define the default stay window for every campsite.
      * [campsitePeriods] contains optional overrides, not the complete list of periods.
-     * A campsite without an override uses the default, as does one added later.
+     * A campsite without an override uses the default.
+     *
+     * @param acceptsCoHosts Opens contributions until [period] starts.
+     * @param invitedCampsiteIds Campsites whose owners can accept an invitation to list them.
+     * @param allowsCustomCoHostPeriods Lets contributors choose a stay that starts at or after registration closes.
      */
     fun createLottery(
         user: User,
@@ -722,14 +761,19 @@ class LotteryRepository(
         waitlistCapacity: Int,
         bookingStart: LocalDateTime,
         bookingEnd: LocalDateTime,
-        campsitePeriods: Map<String, Booking> = emptyMap()
+        campsitePeriods: Map<String, Booking> = emptyMap(),
+        acceptsCoHosts: Boolean = false,
+        invitedCampsiteIds: List<String> = emptyList(),
+        allowsCustomCoHostPeriods: Boolean = false
     ): Task<Void> {
         val selectedCampsiteIds = campsiteIds.toList()
+        val invitations = invitedCampsiteIds.toList()
         val selectedPeriods = campsitePeriods.toMap()
         val lottery = Lottery(id = lotteryId, campsites = selectedCampsiteIds.associateWith(campsiteLookup),
             period = Registration(period.registrationStart, period.registrationEnd), numWinners = numWinners,
             waitlistCapacity = waitlistCapacity,
-            createdById = user.deviceID,
+            createdById = user.deviceID, acceptsCoHosts = acceptsCoHosts,
+            allowsCustomCoHostPeriods = acceptsCoHosts && allowsCustomCoHostPeriods,
             bookingSchedule = com.example.myapplication.features.lottery.BookingScheduleReference(lotteryId))
         val userId = user.deviceID
         val isAdmin = user.userType.equals("admin", ignoreCase = true)
@@ -744,6 +788,13 @@ class LotteryRepository(
             selectedCampsiteIds.isEmpty() || selectedCampsiteIds.any { !isValidDocumentId(it) } ||
                 selectedCampsiteIds.distinct().size != selectedCampsiteIds.size ->
                 "Select unique, valid campsites."
+            invitations.isNotEmpty() && (!acceptsCoHosts || !isOwner) ->
+                "Only campsite owners who allow co-hosting can invite other owners."
+            invitations.distinct().size != invitations.size ||
+                invitations.any { !isValidDocumentId(it) || it in selectedCampsiteIds } ->
+                "Choose unique campsites to invite."
+            acceptsCoHosts && selectedCampsiteIds.size + invitations.size > MAX_CO_HOSTED_LOTTERY_CAMPSITES ->
+                "A co-hosted lottery can list up to $MAX_CO_HOSTED_LOTTERY_CAMPSITES campsites."
             defaultBookingError != null -> defaultBookingError
             selectedPeriods.keys.any { it !in selectedCampsiteIds } -> "Booking periods must belong to selected campsites."
             selectedPeriods.any { (id, booking) -> booking.entrantId != null || booking.campsiteId != id } ->
@@ -765,24 +816,28 @@ class LotteryRepository(
         return db.runTransaction<Void> { transaction ->
             // Read campsite parents first. Concurrent creations change these documents,
             // which makes Firestore retry before committing a conflicting creation.
-            val campsiteSnapshots = selectedCampsiteIds.associateWith { campsiteId ->
+            val allCampsiteIds = selectedCampsiteIds + invitations
+            val campsiteSnapshots = allCampsiteIds.associateWith { campsiteId ->
                 transaction.get(campsitesCollection.document(campsiteId))
             }
             val existingLotterySnapshots = selectedCampsiteIds.map { campsiteId ->
                 transaction.get(lotteryDocument(campsiteId))
             }
+            val invitedListings = invitations.associateWith { transaction.get(lotteryDocument(it)) }
             check(!transaction.get(scheduleDocument).exists()) {
                 "A booking schedule already exists for this lottery."
             }
             // A start reached while filling in the form means registration opens on creation.
-            val registrationStart = maxOf(
-                requestedStart,
-                LocalDateTime.now(registrationZone)
-            )
+            val now = LocalDateTime.now(registrationZone)
+            check(!acceptsCoHosts || requestedStart.isAfter(now)) {
+                "Choose a future registration start to give co-hosts time to add campsites."
+            }
+            val registrationStart = maxOf(requestedStart, now)
             check(requestedEnd.isAfter(registrationStart)) {
                 "Registration must end in the future."
             }
-            for ((campsiteId, campsiteSnapshot) in campsiteSnapshots) {
+            for (campsiteId in selectedCampsiteIds) {
+                val campsiteSnapshot = campsiteSnapshots.getValue(campsiteId)
                 check(campsiteSnapshot.exists()) { "Campsite $campsiteId no longer exists." }
                 check(isAdmin || campsiteSnapshot.getString("ownerID") == userId) {
                     "You must own every selected campsite to create this lottery."
@@ -798,15 +853,35 @@ class LotteryRepository(
             check(existingLotterySnapshots.all { !it.exists() || it.getBoolean("drawn") == true }) {
                 "A selected campsite has an undrawn lottery. Wait until it has been drawn."
             }
+            val invitedOwners = invitations.associateWith { id ->
+                val campsite = campsiteSnapshots.getValue(id)
+                val owner = campsite.getString("ownerID").orEmpty()
+                check(campsite.exists() && isValidDocumentId(owner) && owner != userId) {
+                    "$id is no longer available to invite."
+                }
+                val listing = invitedListings.getValue(id)
+                check(!listing.exists() || listing.getBoolean("drawn") == true) {
+                    "$id is already in an active lottery."
+                }
+                check((campsite.getLong("occupancy") ?: 0L) >= numWinners) {
+                    "$id does not have room for the lottery's winner count."
+                }
+                owner
+            }
 
-            checkBookingConflicts(transaction, selectedCampsiteIds, lotteryId, bookingStart, bookingEnd, selectedPeriods)
+            val sitesUsingProposedDates = if (lottery.allowsCustomCoHostPeriods) selectedCampsiteIds else allCampsiteIds
+            checkBookingConflicts(transaction, sitesUsingProposedDates, lotteryId, bookingStart, bookingEnd, selectedPeriods)
 
-            val primaryCampsite = checkNotNull(campsiteSnapshots[selectedCampsiteIds.first()])
+            val primaryCampsiteId = selectedCampsiteIds.first()
+            val primaryCampsite = campsiteSnapshots.getValue(primaryCampsiteId)
             val ownerId = primaryCampsite.getString("ownerID").orEmpty()
             check(isValidDocumentId(ownerId)) { "The primary campsite needs a valid owner." }
-            val lotteryData = creationFields + mapOf(
-                "ownerId" to ownerId, "registrationStart" to registrationStart.toString()
-            )
+            val lotteryData = creationFields + buildMap {
+                put("ownerId", ownerId)
+                put("registrationStart", registrationStart.toString())
+                if (acceptsCoHosts) put("registrationStartAt", registrationTimestamp(registrationStart))
+                if (invitations.isNotEmpty()) put("invitedCampsiteIds", invitations)
+            }
 
             // Every read and validation has finished. These writes commit or fail together.
             existingLotterySnapshots.filter { it.exists() }.forEach { previous ->
@@ -829,10 +904,288 @@ class LotteryRepository(
                 )
                 transaction.update(campsitesCollection.document(campsiteId), mapOf("inLottery" to true))
             }
-            transaction.set(scheduleDocument, scheduleFields + ("ownerId" to ownerId))
+            transaction.set(scheduleDocument, scheduleFields + buildMap {
+                put("ownerId", ownerId)
+                if (acceptsCoHosts) put("coHostPrimaryCampsiteId", primaryCampsiteId)
+            })
+            for ((id, recipient) in invitedOwners) {
+                val noticeId = coHostInvitationId(lotteryId, id)
+                transaction.set(db.collection(SYSTEM_NOTIFICATIONS).document(noticeId), mapOf(
+                    "id" to noticeId, "userId" to recipient, "lotteryId" to lotteryId,
+                    "type" to CO_HOST_INVITATION_NOTIFICATION_TYPE,
+                    "message" to "The owner of $primaryCampsiteId invited $id to co-host.",
+                    "read" to false, "createdAt" to clock.millis(), "campsiteId" to id,
+                    "primaryCampsiteId" to primaryCampsiteId, "bookingStart" to bookingStart.toString(),
+                    "bookingEnd" to bookingEnd.toString(), "inviteStatus" to "PENDING",
+                    "registrationStart" to registrationStart.toString(), "registrationEnd" to requestedEnd.toString(),
+                    "allowsCustomCoHostPeriods" to lottery.allowsCustomCoHostPeriods
+                ))
+            }
             null
         }
     }
+
+    /**
+     * Records the recipient's response to a pending invitation.
+     * Acceptance writes the response and the campsite's membership together before registration opens.
+     * Declining leaves the lottery and schedule unchanged.
+     *
+     * @param bookingStart The start of the default window shown in the invitation.
+     * @param bookingEnd The end of the default window shown in the invitation.
+     * @param bookingOverride A flexible lottery's optional stay window for [campsiteId].
+     */
+    fun respondToCoHostInvitation(
+        user: User,
+        invitationId: String,
+        lotteryId: String,
+        primaryCampsiteId: String,
+        campsiteId: String,
+        bookingStart: LocalDateTime,
+        bookingEnd: LocalDateTime,
+        accept: Boolean,
+        bookingOverride: Booking? = null
+    ): Task<Void> {
+        if (user.userType.trim().lowercase() !in setOf("campsite owner", "admin") ||
+            !listOf(user.deviceID, lotteryId, primaryCampsiteId, campsiteId, invitationId).all(::isValidDocumentId) ||
+            invitationId != coHostInvitationId(lotteryId, campsiteId)
+        ) return Tasks.forException(IllegalArgumentException("This co-host invitation is unavailable."))
+        if (accept) {
+            return changeCoHostedCampsite(user, lotteryId, primaryCampsiteId, campsiteId, true,
+                bookingStart, bookingEnd, invitationId, bookingOverride)
+        }
+        return db.runTransaction<Void> { transaction ->
+            val notice = checkPendingCoHostInvitation(transaction, invitationId, user.deviceID, lotteryId,
+                primaryCampsiteId, campsiteId, bookingStart, bookingEnd)
+            transaction.update(notice, mapOf("inviteStatus" to "DECLINED", "read" to true))
+            null
+        }
+    }
+
+    private fun coHostInvitationId(lotteryId: String, campsiteId: String) = "cohost_${lotteryId}_$campsiteId"
+
+    private fun checkPendingCoHostInvitation(
+        transaction: Transaction,
+        invitationId: String,
+        userId: String,
+        lotteryId: String,
+        primaryCampsiteId: String,
+        campsiteId: String,
+        bookingStart: LocalDateTime?,
+        bookingEnd: LocalDateTime?
+    ): DocumentReference {
+        val ref = db.collection(SYSTEM_NOTIFICATIONS).document(invitationId)
+        val notice = transaction.get(ref)
+        check(notice.getString("type") == CO_HOST_INVITATION_NOTIFICATION_TYPE &&
+            notice.getString("userId") == userId && notice.getString("lotteryId") == lotteryId &&
+            notice.getString("primaryCampsiteId") == primaryCampsiteId && notice.getString("campsiteId") == campsiteId
+        ) { "This co-host invitation is unavailable." }
+        check(notice.getString("inviteStatus") == "PENDING") { "This invitation already has a response." }
+        check(notice.getString("bookingStart") == bookingStart?.toString() &&
+            notice.getString("bookingEnd") == bookingEnd?.toString()
+        ) { "The invitation changed. Open it again to review the stay dates." }
+        return ref
+    }
+
+    /**
+     * Adds or withdraws one owner-controlled campsite before registration. Commits the campsite's
+     * active flag, every lottery copy, and the booking schedule membership together.
+     *
+     * @param expectedBookingStart When supplied, verifies the start shown to the contributor.
+     * @param expectedBookingEnd When supplied, verifies the end shown to the contributor.
+     */
+    fun changeCoHostedCampsite(
+        user: User,
+        lotteryId: String,
+        primaryCampsiteId: String,
+        campsiteId: String,
+        add: Boolean,
+        expectedBookingStart: LocalDateTime? = null,
+        expectedBookingEnd: LocalDateTime? = null
+    ): Task<Void> = changeCoHostedCampsite(user, lotteryId, primaryCampsiteId, campsiteId, add,
+        expectedBookingStart, expectedBookingEnd, invitationId = null, bookingOverride = null)
+
+    private fun changeCoHostedCampsite(
+        user: User,
+        lotteryId: String,
+        primaryCampsiteId: String,
+        campsiteId: String,
+        add: Boolean,
+        expectedBookingStart: LocalDateTime?,
+        expectedBookingEnd: LocalDateTime?,
+        invitationId: String?,
+        bookingOverride: Booking?
+    ): Task<Void> {
+        val role = user.userType.trim().lowercase()
+        val canContribute = role == "campsite owner" || (role == "admin" && (!add || invitationId != null))
+        if (!canContribute ||
+            !listOf(user.deviceID, lotteryId, primaryCampsiteId, campsiteId).all(::isValidDocumentId) ||
+            primaryCampsiteId == campsiteId
+        ) {
+            return Tasks.forException(IllegalArgumentException("Choose a campsite you own to co-host."))
+        }
+        return db.runTransaction<Void> { transaction ->
+            val invitation = invitationId?.let {
+                checkPendingCoHostInvitation(transaction, it, user.deviceID, lotteryId, primaryCampsiteId,
+                    campsiteId, expectedBookingStart, expectedBookingEnd)
+            }
+            val copies = checkNotNull(readLotteryCopies(transaction, primaryCampsiteId, lotteryId)) {
+                "This lottery has changed. Reopen it before making changes."
+            }
+            val lottery = checkNotNull(parseLottery(copies.primarySnapshot))
+            check(lottery.campsiteIds.firstOrNull() == primaryCampsiteId && lottery.hostId != user.deviceID) {
+                "This action is for owners contributing to another owner's lottery."
+            }
+            check(lottery.isAcceptingCoHosts(LocalDateTime.now(clock))) {
+                "This lottery has closed co-hosting."
+            }
+
+            val campsiteRef = campsitesCollection.document(campsiteId)
+            val campsite = transaction.get(campsiteRef)
+            check(campsite.exists() && campsite.getString("ownerID") == user.deviceID) {
+                "You can only change campsites you own."
+            }
+            val isContribution = campsiteId in lottery.coHostedCampsiteIds
+            check(campsiteId !in copies.campsiteIds || isContribution) {
+                "Only contributed campsites can be changed here."
+            }
+            if (isContribution == add && invitation == null) return@runTransaction null
+
+            val campsiteLotteryRef = lotteryDocument(campsiteId)
+            val previous = transaction.get(campsiteLotteryRef)
+            val scheduleRef = db.collection("bookingSchedules").document(lottery.bookingSchedule.id)
+            val schedule = checkNotNull(BookingScheduleRepository.fromSnapshot(transaction.get(scheduleRef))) {
+                "The lottery's booking schedule is missing or invalid."
+            }
+            check(schedule.registration.campsiteIds == lottery.campsiteIds) {
+                "This lottery's campsite list is out of sync with its booking schedule."
+            }
+            if (add) {
+                if (bookingOverride != null) {
+                    check(lottery.allowsCustomCoHostPeriods) { "This lottery uses fixed booking times." }
+                    checkCoHostPeriod(transaction, lottery, campsiteId, bookingOverride)
+                } else {
+                    val period = if (isContribution) schedule.periodFor(campsiteId) else schedule.periodFor("")
+                    check((expectedBookingStart == null || period.startDate == expectedBookingStart) &&
+                        (expectedBookingEnd == null || period.endDate == expectedBookingEnd)
+                    ) { "The stay dates changed. Review the current booking times before confirming." }
+                }
+                if (isContribution && invitation != null) {
+                    if (bookingOverride != null) writeCoHostPeriod(transaction, scheduleRef, bookingOverride)
+                    transaction.update(invitation, mapOf("inviteStatus" to "ACCEPTED", "read" to true))
+                    return@runTransaction null
+                }
+                check(lottery.campsiteIds.size < MAX_CO_HOSTED_LOTTERY_CAMPSITES) {
+                    "This lottery already has $MAX_CO_HOSTED_LOTTERY_CAMPSITES campsites."
+                }
+                check(!previous.exists() || previous.getBoolean("drawn") == true) {
+                    "$campsiteId is already in an active lottery."
+                }
+                check((campsite.getLong("occupancy") ?: 0L) >= lottery.numWinners) {
+                    "$campsiteId does not have room for the lottery's winner count."
+                }
+                if (bookingOverride == null) {
+                    checkBookingConflicts(transaction, listOf(campsiteId), lotteryId, schedule.bookingStart,
+                        schedule.bookingEnd, emptyMap())
+                }
+            } else {
+                check(schedule.getBookings().none { it.campsiteId == campsiteId }) {
+                    "$campsiteId already has a reservation for this lottery."
+                }
+            }
+
+            val nextIds = if (add) lottery.campsiteIds + campsiteId else lottery.campsiteIds - campsiteId
+            val nextContributions = if (add) lottery.coHostedCampsiteIds + campsiteId
+                else lottery.coHostedCampsiteIds - campsiteId
+            val changes = mapOf(
+                "campsiteIds" to nextIds,
+                "coHostedCampsiteIds" to nextContributions,
+                "coHostChangeCampsiteId" to campsiteId
+            )
+            if (add) {
+                if (previous.exists()) {
+                    val previousId = checkNotNull(previous.getString("id"))
+                    transaction.set(historicalLotteryDocument(campsiteId, previousId),
+                        checkNotNull(previous.data) + ("isHistorical" to true))
+                }
+                transaction.set(campsiteLotteryRef, checkNotNull(copies.primarySnapshot.data) + changes +
+                    mapOf("isPrimary" to false, "campsiteOwnerId" to user.deviceID))
+            } else {
+                transaction.delete(campsiteLotteryRef)
+            }
+            updateLotteryCopies(transaction, copies.campsiteIds - campsiteId, changes)
+            transaction.update(campsiteRef, "inLottery", add)
+            if (bookingOverride != null) {
+                transaction.update(scheduleRef, FieldPath.of("campsiteIds"), nextIds,
+                    FieldPath.of("campsitePeriods", campsiteId), coHostPeriodFields(bookingOverride))
+            } else if (!add && campsiteId in schedule.campsitePeriods) {
+                transaction.update(scheduleRef, FieldPath.of("campsiteIds"), nextIds,
+                    FieldPath.of("campsitePeriods", campsiteId), FieldValue.delete())
+            } else {
+                transaction.update(scheduleRef, "campsiteIds", nextIds)
+            }
+            if (invitation != null) {
+                transaction.update(invitation, mapOf("inviteStatus" to "ACCEPTED", "read" to true))
+            }
+            null
+        }
+    }
+
+    /**
+     * Updates one contributed campsite's booking window before registration opens.
+     * Requires a flexible lottery, current campsite ownership, and a conflict-free stay at or after registration closes.
+     *
+     * @param period The new unassigned booking window for the contributor's campsite.
+     */
+    fun updateCoHostedBookingPeriod(
+        user: User,
+        lotteryId: String,
+        primaryCampsiteId: String,
+        period: Booking
+    ): Task<Void> {
+        val campsiteId = period.campsiteId
+        if (user.userType.trim().lowercase() !in setOf("campsite owner", "admin") ||
+            !listOf(user.deviceID, lotteryId, primaryCampsiteId, campsiteId).all(::isValidDocumentId)
+        ) return Tasks.forException(IllegalArgumentException("Choose a campsite you own to edit its booking times."))
+        return db.runTransaction<Void> { transaction ->
+            val copies = checkNotNull(readLotteryCopies(transaction, primaryCampsiteId, lotteryId)) {
+                "This lottery is no longer available."
+            }
+            val lottery = checkNotNull(parseLottery(copies.primarySnapshot))
+            check(lottery.allowsCustomCoHostPeriods) { "This lottery uses fixed booking times." }
+            check(lottery.isAcceptingCoHosts(LocalDateTime.now(clock))) { "Registration is open. Booking times are locked." }
+            check(lottery.campsiteIds.firstOrNull() == primaryCampsiteId &&
+                campsiteId in lottery.coHostedCampsiteIds && lottery.hostId != user.deviceID
+            ) { "Only a campsite you co-host can be edited here." }
+            val campsite = transaction.get(campsitesCollection.document(campsiteId))
+            check(campsite.getString("ownerID") == user.deviceID) { "You can only change campsites you own." }
+            val scheduleRef = db.collection("bookingSchedules").document(lottery.bookingSchedule.id)
+            val schedule = checkNotNull(BookingScheduleRepository.fromSnapshot(transaction.get(scheduleRef))) {
+                "The lottery's booking schedule is missing or invalid."
+            }
+            check(schedule.getBookings().none { it.campsiteId == campsiteId }) {
+                "This campsite already has a reservation for this lottery."
+            }
+            checkCoHostPeriod(transaction, lottery, campsiteId, period)
+            writeCoHostPeriod(transaction, scheduleRef, period)
+            null
+        }
+    }
+
+    private fun checkCoHostPeriod(transaction: Transaction, lottery: Lottery, campsiteId: String, period: Booking) {
+        check(period.campsiteId == campsiteId && period.entrantId == null) {
+            "Booking times must belong to your contributed campsite."
+        }
+        period.validationError(lottery.period.registrationEnd)?.let { error(it) }
+        checkBookingConflicts(transaction, listOf(campsiteId), lottery.id, period.startDate, period.endDate, emptyMap())
+    }
+
+    private fun writeCoHostPeriod(transaction: Transaction, schedule: DocumentReference, period: Booking) {
+        transaction.update(schedule, FieldPath.of("coHostPeriodEditCampsiteId"), period.campsiteId,
+            FieldPath.of("campsitePeriods", period.campsiteId), coHostPeriodFields(period))
+    }
+
+    private fun coHostPeriodFields(period: Booking) =
+        mapOf("start" to period.startDate.toString(), "end" to period.endDate.toString())
 
     /**
      * Changes stay windows without replacing bookings or lottery results.
@@ -868,7 +1221,8 @@ class LotteryRepository(
             val campsites = copies.campsiteIds.map { transaction.get(campsitesCollection.document(it)) }
             check(campsites.all { it.exists() && canEditCampsite(user, it) }) { "Only an admin or owner of every campsite may change booking periods." }
             val document = db.collection("bookingSchedules").document(lottery.id)
-            val saved = checkNotNull(BookingScheduleRepository.fromSnapshot(transaction.get(document))) { "The booking schedule is missing or invalid." }
+            val scheduleSnapshot = transaction.get(document)
+            val saved = checkNotNull(BookingScheduleRepository.fromSnapshot(scheduleSnapshot)) { "The booking schedule is missing or invalid." }
             check(periods.keys.all { it in copies.campsiteIds }) { "Booking periods must belong to selected campsites." }
             check(periods.all { (id, booking) -> booking.entrantId == null && booking.campsiteId == id }) {
                 "Campsite stay windows must be unassigned bookings for their campsite."
@@ -881,6 +1235,16 @@ class LotteryRepository(
                     ?.let { error("$id. $it") }
             }
             val updated = BookingSchedule(lottery, bookingStart, bookingEnd, periods)
+            if (scheduleSnapshot.getString("coHostPrimaryCampsiteId") != null) {
+                if (readStringList(copies.primarySnapshot, "invitedCampsiteIds").isNotEmpty()) {
+                    check(updated.bookingStart == saved.bookingStart && updated.bookingEnd == saved.bookingEnd) {
+                        "Default booking times are locked after co-host invitations are sent."
+                    }
+                }
+                check(lottery.coHostedCampsiteIds.all { updated.periodFor(it) == saved.periodFor(it) }) {
+                    "Contributors manage their own booking times when the lottery allows custom periods."
+                }
+            }
             saved.getBookings().forEach { booking ->
                 if (!admin && saved.periodFor(booking.campsiteId).contains(booking.startDate, booking.endDate)) {
                     check(updated.periodFor(booking.campsiteId).contains(booking.startDate, booking.endDate)) { "The new period excludes an existing reservation at ${booking.campsiteId}." }
@@ -888,7 +1252,8 @@ class LotteryRepository(
                 updated.restoreBooking(booking)
             }
             if (!admin) checkBookingConflicts(transaction, copies.campsiteIds, lottery.id, bookingStart, bookingEnd, periods)
-            transaction.set(document, BookingScheduleRepository.toMap(updated))
+            transaction.set(document, BookingScheduleRepository.toMap(updated) +
+                BookingScheduleRepository.coHostMetadata(scheduleSnapshot))
             // Creation reads these parents too, so concurrent period edits and creations retry safely.
             copies.campsiteIds.forEach { id ->
                 transaction.update(campsitesCollection.document(id), "bookingScheduleUpdatedAt", com.google.firebase.firestore.FieldValue.serverTimestamp())
@@ -940,7 +1305,6 @@ class LotteryRepository(
      * closing timestamp for sorting and filtering.
      */
     private fun lotteryFields(lottery: Lottery, campsiteIds: List<String>): Map<String, Any> {
-        val closingTime = lottery.period.registrationEnd.atZone(registrationZone).toInstant()
         return mapOf(
             "id" to lottery.id,
             "ownerId" to lottery.ownerId,
@@ -954,8 +1318,16 @@ class LotteryRepository(
             "drawn" to lottery.drawn,
             "registrationStart" to lottery.period.registrationStart.toString(),
             "registrationEnd" to lottery.period.registrationEnd.toString(),
-            "registrationEndAt" to Timestamp(closingTime.epochSecond, closingTime.nano)
-        )
+            "registrationEndAt" to registrationTimestamp(lottery.period.registrationEnd)
+        ) + if (lottery.acceptsCoHosts) mapOf(
+            "acceptsCoHosts" to true, "coHostedCampsiteIds" to lottery.coHostedCampsiteIds,
+            "allowsCustomCoHostPeriods" to lottery.allowsCustomCoHostPeriods
+        ) else emptyMap()
+    }
+
+    private fun registrationTimestamp(date: LocalDateTime): Timestamp {
+        val instant = date.atZone(registrationZone).toInstant()
+        return Timestamp(instant.epochSecond, instant.nano)
     }
 
     // Listing updates
@@ -975,6 +1347,10 @@ class LotteryRepository(
             return Tasks.forException(IllegalArgumentException("Invalid registration dates, winner count, or capacity."))
         }
         return editLottery(user, campsiteName, expectedLotteryId) { transaction, copies, saved ->
+            val now = LocalDateTime.now(registrationZone)
+            check(!saved.acceptsCoHosts || !start.isAfter(now) || saved.period.registrationStart.isAfter(now)) {
+                "Registration has already opened. The co-hosting period cannot reopen."
+            }
             val schedule = checkNotNull(BookingScheduleRepository.fromSnapshot(
                 transaction.get(db.collection("bookingSchedules").document(saved.bookingSchedule.id)))) {
                 "The booking schedule is missing or invalid."
@@ -985,16 +1361,16 @@ class LotteryRepository(
             validateLotteryListingDetails(saved, occupancies, schedule, start, end, numWinners, waitlistCapacity)?.let { error ->
                 throw IllegalStateException(error)
             }
-            val closing = end.atZone(registrationZone).toInstant()
-            updateLotteryCopies(transaction, copies.campsiteIds, mapOf("registrationStart" to start.toString(),
-                "registrationEnd" to end.toString(), "registrationEndAt" to Timestamp(closing.epochSecond, closing.nano),
-                "numWinners" to numWinners, "waitlistCapacity" to waitlistCapacity))
+            val changes = mapOf("registrationStart" to start.toString(),
+                "registrationEnd" to end.toString(), "registrationEndAt" to registrationTimestamp(end),
+                "numWinners" to numWinners, "waitlistCapacity" to waitlistCapacity)
+            updateLotteryCopies(transaction, copies.campsiteIds, changes +
+                if (saved.acceptsCoHosts) mapOf("registrationStartAt" to registrationTimestamp(start)) else emptyMap())
         }
     }
 
     /**
-     * Checks matching lottery IDs, ownership of every campsite (unless admin),
-     * and that the lottery is undrawn before invoking [edit].
+     * Checks that the lottery is undrawn and the actor may manage shared settings.
      * The edit must finish all its reads before performing any writes.
      */
     private fun editLottery(
@@ -1020,8 +1396,10 @@ class LotteryRepository(
             val campsiteSnapshots = lotteryCopies.campsiteIds.map { campsiteId ->
                 transaction.get(campsitesCollection.document(campsiteId))
             }
-            check(campsiteSnapshots.all { it.exists() && canEditCampsite(user, it) }) {
-                "Only an admin or an owner of every participating campsite can edit this lottery."
+            check(campsiteSnapshots.all { it.exists() } &&
+                canEditSharedSettings(user, savedLottery, campsiteSnapshots.all { canEditCampsite(user, it) })
+            ) {
+                "Only the lottery host or an administrator can edit these settings."
             }
             check(!savedLottery.drawn) { "The lottery has been drawn and cannot be edited." }
             edit(transaction, lotteryCopies, savedLottery)
@@ -1121,6 +1499,9 @@ class LotteryRepository(
             waitlist = readStringList(snapshot, "waitlist").associateWith(userLookup),
             winners = readStringList(snapshot, "winners"),
             drawn = snapshot.getBoolean("drawn") ?: false,
+            acceptsCoHosts = snapshot.getBoolean("acceptsCoHosts") ?: false,
+            coHostedCampsiteIds = readStringList(snapshot, "coHostedCampsiteIds"),
+            allowsCustomCoHostPeriods = snapshot.getBoolean("allowsCustomCoHostPeriods") ?: false,
             bookingSchedule = com.example.myapplication.features.lottery.BookingScheduleReference(
                 snapshot.getString("bookingScheduleId") ?: snapshot.getString("id").orEmpty())
         )
@@ -1175,6 +1556,9 @@ class LotteryRepository(
     }
 
     companion object {
+        /** Matches the number of campsite ownership checks supported by the waitlist rules. */
+        const val MAX_CO_HOSTED_LOTTERY_CAMPSITES = 8
+
         /**
          * Checks whether a role allows access to waitlist actions.
          *
@@ -1207,12 +1591,19 @@ class LotteryRepository(
             lottery.period.registrationIsOpen(now) &&
             entrantId !in lottery.waitlist && entrantId !in lottery.winners &&
             (lottery.waitlistCapacity <= 0 || lottery.waitlist.size < lottery.waitlistCapacity)
-        /** Owners must own every participating campsite; admins may edit undrawn listings. */
+        /** The host manages a shared listing. Other listings use their existing campsite ownership check. */
         fun canEditLotteryListing(user: User?, lottery: Lottery, campsites: Map<String, Campsite>): Boolean {
-            if (user == null || user.deviceID.isBlank() || lottery.drawn || lottery.campsiteIds.isEmpty()) return false
+            if (user == null || lottery.drawn || lottery.campsiteIds.isEmpty()) return false
+            return canEditSharedSettings(user, lottery,
+                lottery.campsiteIds.all { campsites[it]?.ownerID == user.deviceID })
+        }
+
+        private fun canEditSharedSettings(user: User, lottery: Lottery, ownsEveryCampsite: Boolean): Boolean {
+            if (user.deviceID.isBlank()) return false
             return when (user.userType.trim().lowercase()) {
                 "admin" -> true
-                "campsite owner" -> lottery.campsiteIds.all { campsites[it]?.ownerID == user.deviceID }
+                "campsite owner" -> if (lottery.acceptsCoHosts) user.deviceID == lottery.hostId
+                    else ownsEveryCampsite
                 else -> false
             }
         }

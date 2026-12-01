@@ -237,6 +237,10 @@ class CampsiteRepository(
             if (!saved.exists()) return@runTransaction null
             val ownerId = saved.getString("ownerID").orEmpty()
             check(ownerId == campsite.ownerID) { "The campsite owner has changed." }
+            val lottery = transaction.get(site.collection("lottery").document("current"))
+            check(lottery.getBoolean("acceptsCoHosts") != true || lottery.getBoolean("drawn") == true) {
+                "This campsite is in an active co-host lottery. You can delete it after the draw or after withdrawing a contribution."
+            }
             if (ownerId.isNotBlank() && '/' !in ownerId) {
                 val owner = db.collection("users").document(ownerId)
                 if (transaction.get(owner).exists()) {
